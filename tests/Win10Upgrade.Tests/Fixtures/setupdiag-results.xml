@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sample from Microsoft's SetupDiag documentation. -->
+<SetupDiag xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://learn.microsoft.com/windows/deployment/upgrade/setupdiag">
+  <Version>1.7.0.0</Version>
+  <ProfileName>FindSPFatalError</ProfileName>
+  <ProfileGuid>A4028172-1B09-48F8-AD3B-86CDD7D55852</ProfileGuid>
+  <SystemInfo>
+    <MachineName>Offline</MachineName>
+    <HostOSEdition>Professional</HostOSEdition>
+  </SystemInfo>
+  <FailureData>
+Error: SetupDiag reports Fatal Error.
+Last Setup Phase = Downlevel</FailureData>
+  <FailureDetails>Err = 0x00000057, LastOperation = Gather data, scope: EVERYTHING, LastPhase = Downlevel</FailureDetails>
+</SetupDiag>

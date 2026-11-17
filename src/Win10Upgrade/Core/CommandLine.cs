@@ -1,0 +1,155 @@
+using System;
+using System.Globalization;
+
+namespace Win10Upgrade.Core
+{
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso }
+
+    public static class ExitCode
+    {
+        public const int Ok = 0;
+        public const int Blocked = 1;
+        public const int Failed = 2;
+        public const int Error = 3;
+        public const int Cancelled = 4;
+        public const int Usage = 5;
+        public const int RestartRequired = 3010;
+    }
+
+    public sealed class Options
+    {
+        public Command Command { get; set; } = Command.Help;
+        public string Iso { get; set; }
+        public string ProKey { get; set; }
+        public string TempDrive { get; set; }
+        public bool IgnoreWarnings { get; set; }
+        public bool Yes { get; set; }
+        public bool NoRestart { get; set; }
+        public string Out { get; set; }
+        public string MsuFolder { get; set; }
+        public bool NoCatalog { get; set; }
+        public bool NoDotNet { get; set; }
+        public bool Esu { get; set; }
+        public int EsuYear { get; set; }
+        public string ResultShare { get; set; }
+        public string Error { get; set; }
+    }
+
+    public static class CommandLine
+    {
+        public const string Usage =
+@"Win10Upgrade — upgrade Windows 10 devices to 22H2, then patch and activate KMS and ESU.
+
+Usage:
+  Win10Upgrade check   /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>]
+  Win10Upgrade scan    /ISO <iso|folder> [/ProKey <key>]          Setup compatibility scan, no changes
+  Win10Upgrade upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/Yes] [/NoRestart]
+  Win10Upgrade finish                                               Run pending post-upgrade steps now
+  Win10Upgrade cleanup                                              Free space on C: before upgrading
+  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> /Out <folder> [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]
+                         [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>]
+
+  /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
+  /TempDrive      Drive letter for Setup's temporary files on low-space devices.
+  /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
+  /Yes            Don't ask for confirmation.
+  /NoRestart      Don't offer to restart when the upgrade is staged.
+  /Esu            Prompts (hidden) for the ESU MAK and stores it scrambled in the ISO.
+  /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
+
+Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 3010 restart required.";
+
+        public static Options Parse(string[] args)
+        {
+            var o = new Options();
+            int i = 0;
+            if (args.Length > 0 && !IsSwitch(args[0]))
+            {
+                if (!TryCommand(args[0], out var command)) return Fail(o, $"Unknown command '{args[0]}'.");
+                o.Command = command;
+                i = 1;
+            }
+            else if (args.Length > 0)
+            {
+                o.Command = Command.Check;
+            }
+
+            for (; i < args.Length; i++)
+            {
+                var a = args[i];
+                if (!IsSwitch(a)) return Fail(o, $"Unexpected argument '{a}'.");
+                var name = a.TrimStart('/', '-').ToLowerInvariant();
+                switch (name)
+                {
+                    case "iso": if (!Value(args, ref i, out var iso)) return Missing(o, a); o.Iso = iso; break;
+                    case "prokey": if (!Value(args, ref i, out var key)) return Missing(o, a); o.ProKey = key; break;
+                    case "tempdrive":
+                        if (!Value(args, ref i, out var drive)) return Missing(o, a);
+                        drive = drive.TrimEnd(':', '\\');
+                        if (drive.Length != 1 || !char.IsLetter(drive[0])) return Fail(o, "/TempDrive expects a drive letter, e.g. D.");
+                        o.TempDrive = drive.ToUpperInvariant();
+                        break;
+                    case "ignorewarnings": o.IgnoreWarnings = true; break;
+                    case "yes": case "y": o.Yes = true; break;
+                    case "norestart": o.NoRestart = true; break;
+                    case "out": if (!Value(args, ref i, out var output)) return Missing(o, a); o.Out = output; break;
+                    case "msufolder": if (!Value(args, ref i, out var msu)) return Missing(o, a); o.MsuFolder = msu; break;
+                    case "nocatalog": o.NoCatalog = true; break;
+                    case "nodotnet": o.NoDotNet = true; break;
+                    case "esu": o.Esu = true; break;
+                    case "esuyear":
+                        if (!Value(args, ref i, out var year)) return Missing(o, a);
+                        if (!int.TryParse(year, NumberStyles.Integer, CultureInfo.InvariantCulture, out var y) || y < 1 || y > 3)
+                            return Fail(o, "/EsuYear must be 1, 2 or 3.");
+                        o.EsuYear = y;
+                        break;
+                    case "resultshare": if (!Value(args, ref i, out var share)) return Missing(o, a); o.ResultShare = share; break;
+                    case "?": case "h": case "help": o.Command = Command.Help; break;
+                    default: return Fail(o, $"Unknown switch '{a}'.");
+                }
+            }
+
+            bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
+            if (needsIso && string.IsNullOrWhiteSpace(o.Iso)) return Fail(o, "/ISO is required.");
+            if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return Fail(o, "/Out is required for patch-iso.");
+            if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder))
+                return Fail(o, "/NoCatalog needs /MsuFolder.");
+            if (o.EsuYear != 0 && !o.Esu) return Fail(o, "/EsuYear needs /Esu.");
+            return o;
+        }
+
+        private static bool TryCommand(string value, out Command command)
+        {
+            switch (value.ToLowerInvariant())
+            {
+                case "check": command = Command.Check; return true;
+                case "scan": command = Command.Scan; return true;
+                case "upgrade": command = Command.Upgrade; return true;
+                case "finish": command = Command.Finish; return true;
+                case "register-finish": command = Command.RegisterFinish; return true;
+                case "rollback": command = Command.Rollback; return true;
+                case "cleanup": command = Command.Cleanup; return true;
+                case "patch-iso": command = Command.PatchIso; return true;
+                case "help": command = Command.Help; return true;
+                default: command = Command.Help; return false;
+            }
+        }
+
+        private static bool IsSwitch(string a) => a.StartsWith("/", StringComparison.Ordinal) || a.StartsWith("-", StringComparison.Ordinal);
+
+        private static bool Value(string[] args, ref int i, out string value)
+        {
+            if (i + 1 >= args.Length || IsSwitch(args[i + 1])) { value = null; return false; }
+            value = args[++i];
+            return true;
+        }
+
+        private static Options Missing(Options o, string name) => Fail(o, $"{name} needs a value.");
+
+        private static Options Fail(Options o, string error)
+        {
+            o.Error = error;
+            return o;
+        }
+    }
+}

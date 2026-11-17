@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shape modelled on Setup's CompatData_*.xml; not captured from a real device. -->
+<CompatReport xmlns="http://www.microsoft.com/ApplicationExperience/UpgradeAdvisor/01012009">
+  <Hardware>
+    <HardwareItem HardwareType="Setup_LowDiskSpace">
+      <CompatibilityInfo BlockingType="None" />
+    </HardwareItem>
+  </Hardware>
+  <Devices>
+    <Device Class="Display" Manufacturer="Contoso" Model="Contoso Legacy GPU">
+      <CompatibilityInfo BlockingType="Hard" Message="This display adapter isn't compatible with Windows 10 22H2." />
+    </Device>
+  </Devices>
+  <Programs>
+    <Program Name="Contoso Endpoint Agent 3.1" Id="{0F00}">
+      <CompatibilityInfo BlockingType="Hard" Title="Uninstall before upgrading" />
+    </Program>
+    <Program Name="Fabrikam Reader" Id="{0F01}">
+      <CompatibilityInfo BlockingType="Soft" />
+    </Program>
+  </Programs>
+</CompatReport>

@@ -1,0 +1,1395 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" dir="ltr" html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta http-equiv="X-UA-Compatible" content="IE=7" />
+    
+    
+<noscript>
+    <div id="thanksNoScripting" visible="true">
+        <div id="thanksNoScriptingIntro" class="textContentPageBottomSpacer">
+            <span id="ctl00_catalogHead_noscript_textScriptingError" class="contentTextItemSpacerNoBreak"><span class="contentTextInline">To obtain updates from this website, scripting must be enabled.</span></span>
+        </div>
+        <div id="thanksNoScriptingHowTo" class="textContentPageBottomSpacer">
+            <span id="ctl00_catalogHead_noscript_textScriptingIntroError" class="contentTextItemSpacerNoBreak">To use this site to find and download updates, you need to change your security settings to allow ActiveX controls and active scripting. To get updates but allow your security settings to continue blocking potentially harmful ActiveX controls and scripting from other sites, make this site a trusted website:</span>
+            <div id="listNoScriptDiv" class="listOrdered">
+                <span class="listItem">
+                    <span id="ctl00_catalogHead_noscript_textScriptingHowToError" class="contentTextItemSpacerNoBreak">In Internet Explorer, click <span class="contentTextInline">Tools</span>, and then click <span class="contentTextInline">Internet Options</span>.</span>
+                </span><span class="listItem">
+                    <span id="ctl00_catalogHead_noscript_textScriptingHowToError2" class="contentTextItemSpacerNoBreak">On the <span class="contentTextInline">Security</span> tab, click the <span class="contentTextInline">Trusted Sites</span> icon. </span>
+                </span><span class="listItem">
+                    <span id="ctl00_catalogHead_noscript_textScriptingHowToError3" class="contentTextItemSpacerNoBreak">Click <span class="contentTextInline">Sites</span> and then add these website addresses one at a time to the list:
+You can only add one address at a time and you must click <span class="contentTextInline">Add</span> after each one:</span>
+                </span>
+                <div id="listSubNoScriptDiv" class="listUnOrderedSub">
+                    <span class="listItem">
+                        <span id="ctl00_catalogHead_noscript_textScriptingHowToError3a" class="contentTextItemSpacerNoBreak">http://*.update.microsoft.com </span>
+                    </span><span class="listItem">
+                        <span id="ctl00_catalogHead_noscript_textScriptingHowToError3b" class="contentTextItemSpacerNoBreak">https://*.update.microsoft.com </span>
+                    </span><span class="listItem">
+                        <span id="ctl00_catalogHead_noscript_textScriptingHowToError3c" class="contentTextItemSpacerNoBreak">http://download.windowsupdate.com</span>
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div id="thanksNoScriptingNote" class="textContentPageBottomSpacer">
+            <span id="ctl00_catalogHead_noscript_textScriptingNoteError" class="contentTextItemSpacerNoBreak"><span class="contentTextInline">Note:</span> 
+ You might have to uncheck the <span class="contentTextInline"> Require server verification (https:) for all sites in the zone </span> option to enter all the addresses.</span>
+        </div>
+        <div id="errorNoScriptHelpOptions" class="listUnOrdered">
+            <span class="listItem"><a href="Faq.aspx" class="footerLink" >
+                <span id="ctl00_catalogHead_noscript_textSelfHelpOption1" class="contentTextItemSpacerNoBreak">Frequently Asked Questions</span>
+            </a></span><span class="listItem"><a href="Support.aspx" class="footerLink">
+                <span id="ctl00_catalogHead_noscript_textSelfHelpOption2" class="contentTextItemSpacerNoBreak">Help and Support</span>
+            </a></span>
+        </div>
+    </div>
+</noscript>
+  
+    
+
+    <title>Microsoft Update Catalog</title>
+    <link rel="stylesheet" type="text/css" href="Style/catalog.css" />
+    <link rel="search" type="application/opensearchdescription+xml" href="OpenSearch.aspx" 
+        title='Microsoft Update Catalog' />
+    <!-- <script type="text/javascript">
+	function supressError(message, url, line)
+	{
+	  var re = /^function\s*([^(]*)\s*\(([^)]*)\)/;
+	  var matches = null;
+	  if (arguments.caller != null) {
+	    matches = re.exec(arguments.caller.callee);
+	  }
+	  var argArray = new Array();
+	  var fName = 'unknown';
+	  if(matches)
+	  {
+	    if(matches[1] && matches[1].toString().length > 0)
+	       fName = matches[1].toString();
+	    if(matches[2] && matches[2].toString().length > 0)
+	    {
+	       var cleanMatches = new String(matches[2]).replace(/\s*/g,'');
+	       argArray = cleanMatches.split(',');
+	    }
+	  }
+	  var args = (argArray.length>0)?'':'none';
+	  for(var i=0; i<argArray.length; i++)
+	  {
+	    args += ((args=='')?'':', ') + argArray[i] + '(' + typeof(arguments.caller[i]) + '):';
+	    args += arguments.caller[i];
+	  }
+	  if(typeof(logger) != typeof(undefined) && logger != null)
+	    logger.log(logger.logLevelFatal, 'JavaScript Error: MESSAGE='+ message + '. URL=' + url + '. LINE='+ line + '. FUNCTION_NAME=' + fName +'. ARGUMENTS=' + args);
+	  else if(typeof(console) != typeof(undefined) && console != null)
+	    console.log('JavaScript Error: MESSAGE='+ message + '. URL=' + url + '. LINE='+ line + '. FUNCTION_NAME=' + fName +'. ARGUMENTS=' + args);
+	  var location = window.location.href.toLowerCase();
+	  if(location.indexOf('Error.aspx'.toLowerCase()) == -1)
+	    window.location.href = 'Error.aspx'  + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ErrorScriptError;
+	  return true;
+	}
+	window.onerror = supressError;
+</script> -->
+    <script type="text/javascript">
+        var internetExplorer = false;
+        var basket;
+
+        function setBasketCount() {
+            basket.syncCache();
+            var basketCount = basket.get_count();
+            headerBasketCount.innerText = basketCount;
+            if (basketCount > 0) {
+                basketControl.className = "basketControl";
+                basketImageSpan.className = "basketControl";
+            }
+            else {
+                basketControl.className = "basketControlInActive";
+                basketImageSpan.className = "basketControlInActive";
+            }
+        }
+
+        function goToBasket() {
+            var updateIDs = getUpdateIds(basket.getAllUpdates());
+            if (updateIDs.replace(/^\s+|\s+$/g, '') == "") return;
+            basketForm.updateIDs.value = updateIDs;
+            var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+            basketForm.action = Microsoft.UpdateServices.Catalog.Constants.PageViewBasket + qs.appendErrorsQS();
+            basketForm.submit();
+            return false;
+        }
+
+        function getUpdateIds(aUpdateIds) {
+            var basketUpdateIds = "";
+            for (i = 0; i < aUpdateIds.length; i++) {
+                basketUpdateIds += aUpdateIds[i].get_uid() + ",";
+            }
+
+            return basketUpdateIds;
+        }
+
+        function goToDetails(updateID) {
+            var windowName = updateID.replace(/-/g, Microsoft.UpdateServices.Catalog.Constants.EmptyString);
+            var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+            var detailsDialog = window.open(Microsoft.UpdateServices.Catalog.Constants.PageScopedViewInline + qs.appendErrorsQS("?updateid=" + updateID),
+                                            windowName, 'height=560,width=740,status=no,toolbar=no,menubar=no,location=no,scrollbars=yes,resizable=1 ');
+            if (detailsDialog == null) {
+                detailsPopup.style.display = "block";
+            }
+            else {
+                detailsDialog.focus();
+            }
+            return false;
+        }
+
+        function propogateBasketState(url) {
+            var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+            basketForm.action = url + qs.appendErrorsQS();
+            basketForm.submit();
+            event.cancelBubble = true;
+            event.returnValue = false;
+            return false;
+        }
+
+        function createMasterPageComponents(prerequisiteChecksPassed) {
+            var searchLink = $get('searchButtonLink');
+            var basketLink = $get('basketControl');
+            var basketImage = $get('basketImageSpan');
+            var searchBox = $get('ctl00$searchTextBox'.replace('$', '_'));
+            var masterContext = null;
+
+            if (navigator.language == "fr" || navigator.language == "fr-FR") {
+                document.getElementById("supportLinkBoxFrench").style.visibility = "visible";
+            }
+
+            else
+            {
+                document.getElementById("supportLinkBoxFrench").style.visibility = "hidden";
+            }
+
+            //separating out code block which requires all prerequisites checks to pass            
+            if (prerequisiteChecksPassed) {
+                var searchTextBox = new Microsoft.UpdateServices.Catalog.UI.SearchTextBox($get('ctl00$searchTextBox'.replace('$', '_')),
+                    'start your search...',
+                    searchBox.value,
+                    searchLink,
+                    'defaultSearchText'
+                    );
+                searchTextBox.initialize();
+
+                if (internetExplorer) {
+                    $addHandler(basketLink, "click", goToBasket);
+                    $addHandler(basketImage, "click", goToBasket);
+                    $addHandler(window, "focus", setBasketCount);
+                }
+
+                $addHandler(searchLink, "click", function (event) {
+                    event = event || window.event;
+                    event.cancelBubble = true;
+                    event.returnValue = false;
+                    var searchText = searchTextBox.get_searchText();
+                    if (searchText.replace(/^\s+|\s+$/g, '') == "") return false;
+                    var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+                    var searchUrl = 'Search.aspx' + qs.appendErrorsQS('?q=' + encodeURIComponent(searchText));
+                    basketForm.action = searchUrl;
+                    basketForm.submit();
+                    return false;
+                });
+
+                masterContext = new Microsoft.UpdateServices.Catalog.UI.MasterPageContext(basketForm);
+                masterContext.initialize();
+
+                if (internetExplorer) {
+                    basket = Microsoft.UpdateServices.Catalog.DownloadBasket.get_instance();
+                    basket.contentChanged.add(setBasketCount);
+                    setBasketCount();
+                }
+
+                //cancel the enter key click for the mainform so it will not do a postback
+                var mainFormElement = $get('aspnetForm');
+                mainFormElement.onkeydown = function (event) {
+                    event = event || window.event;
+                    if ((event.which || event.keyCode) == Microsoft.UpdateServices.Catalog.Constants.EnterButtonKeyCode && (event.target || event.srcElement).id == 'ctl00$searchTextBox'.replace('$', '_')) {
+                        event.cancelBubble = true;
+                        event.returnValue = false;
+                        return false;
+                    }
+                    return true;
+                }
+
+                if (Microsoft.UpdateServices.Catalog.Constants.DownloadInformation != 'search') {
+                    window.focus();
+                    (searchTextBox.get_element()).focus();
+                }
+            }
+
+            return masterContext;
+        }
+    </script>
+
+</head>
+
+<body id="ltr"><div class="noDisplay" id="outerDivID">   
+    <form id="basketForm" method ="post" action="">
+        <input type="hidden" id="updateIDs" name="updateIDs" />
+        <input type="hidden" id="updateIDsBlockedForImport" name="updateIDsBlockedForImport" />        
+        <input type="hidden" id="contentImport" name="contentImport" value=""/>
+        <input type="hidden" id="sku" name="sku" value="" />
+        <input type="hidden" id="serverName" name="serverName" value=""/>
+        <input type="hidden" id="ssl" name="ssl" value=""/>
+        <input type="hidden" id="portNumber" name="portNumber" value=""/>
+        <input type="hidden" id="version" name="version" value=""/>    
+        <input type="hidden" id="protocol" name="protocol" value=""/>                
+    </form>
+   <form method="post" action="./Search.aspx?q=2026-10+Cumulative+Update+for+Windows+10+Version+22H2+for+x64" id="aspnetForm">
+<div class="aspNetHidden">
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="TYQpxNj5PpNk9Mmb6Z6M0/NveuBIXnqpjUneq5oNYQ43KkiseQJWrhw6eIMYDWnFDOZ8kGo/KGW8u8ZE6Ozi2cDuLprz3/J0Hjb8G6K6AFR3MsazIMlD5YnqvtR4JCdmHQ6XR1qSHEayr9aa5kOO0UEwDH4glKByfpf2BwijRE7hjWhtr2LUKrZS2u9GY3RD/ViiCTr9EsKerDe/502hoPEH0Rjx8cesoU1EaQdbd4X4pWYKI+S2Z0nl+wvA8Zb1e3TzSsPQhRKfW7mqZW5unnwRjamvsruxKCipv9E0YckQgxTwBTNjBSoilLFU9BGNwdq/QKOWcUxslpwpWe4Sm/ciAX7kHc3JgdX2usafF9OOGqOT09FrDbXWCCx4v8IYBw2sSECp067qmldWuSOCuLWQkErqwNhVFOO3aHjfgyXoJ+FzqakvYm8N4sMtMpTmL/SfM62C2hAiAWwS17yduIyEJPQG0QlkWiSyKGMrJ4W205gxF7xICuw6U+nIKZjZ7FtL1f1o+OkWAGLGPqNlLhjmrUhvJDhBMQKvF2dPwd3DYhlCP9xK01ClbZOaHtdQqImJpCYIzmDB8VgGaA1a0j0ik0UUnLh52b5nCC99GnyJuVLni3Dvhnv6bEGcp4rJyp8Sgj/bU48HQaHn734TKSEMATuYrIyq7tyrsZwjRR/+FF6m3yKXpKN5EjGJemdJNf6jH1UIK4pOl+AfL/r9yF/cxJikx9NZqphe5jlUkhBj6+Jl02tKrbkYJd6PxHmzrb5ETuSPKtmMcBSqOrTN405MIxnfBxt2ATJ5d+X8IQTH1zT59xgqbXVmqyNgwySC6k/hlSXP1R/CMeYM5v1vYewe8/ympp4t0kBTCifUeNSeW2eXlRsIsCfUGjhBZvkm9SFhw7L2NTKKSMQpPwqxcQk1NrivbaUoTJQaSeLJGQYyyGxObAhv43F/E5SoUcB9R9la/ei1cqCF2JQEU96I3DcPclTAPLw5V4HgBPS1+TUGbpnYDv/L7BUtNy8+a0oNF1beKkqBZ8+3bSw7WyKYl7MIYlK/wcrrsZDMrngkfwTrpynlDbROvxSVxNm2MKNUIkSz1z3r0WA+yGnwwS/elI9hzuyIk4gA5Todhdf4vudhqWyrQvtVEdEurn8mb9HD4AFr5AtlfQjXdM2lkoogc5gZ4k77uBpAxVNjMyNh57ptE8i2v1h9Hpgk2rrmAReYYRdxfDTv/aZwG5yiPvGfOZVs5kP5g7gPMlxjHuIv4PzIsBzGMATeBRUnzi8j8kSVJq50alcoIlxzlr9c1P96xC+PYq4ZsAk0KWqsSEtWh44x6L0e0dr1yzkIp7TYG3+e4jjL7v7HDC/TwUzFgtXKDVBdpunP0AFRZJq0q+ratOm3lUCltj96MwHEBgXFioUgomCLmEjk+WYgCb5/RBum2yMpEUn4jbau3Tw1QEGffdiYnthf63WzcKidNIacebDqYw6zdpVoai5BizWGy+k/Oz/PNUyiaqNF6Dhz73BhD90bY6s9W9OvHdq3WJt8EyP3lYNVAhNb0xC2ASd2WczYSlQModfiDPKmahkTDZ/X8lfB9Y2dzz5ueQK8v2I0yahJAmXeBHRPYGkOBNzakOVK6/t9nOc/CUr8d5jesC8xN+9dSlWL+z2WGeYtIjR+aMlSLgF1tvx71sZB9/7OTSIRzb/Pqs3yroypIphaLvDTHAtF7rknCaVO8ePrZtsVeyfQXT1q9I4Ey3SxgPuwjY37zqoZ5JbNIKmKUsDm3zedvmu5JQV+awn61EZ4xm8kaZVCxplN+/pUgpDEiJVKTLdEyc9fXu0hGHyziXu18T0LxkHpU+M1OpAslWpnCm+83ZRRMSKXz8xRkxwfbHB9XutyimDX95PMJCxy/2JC846vAw1zvwM86tWSiXfHeaWpdtdKBEMWPFfuTyGRKrznO76RmyDRF4h49x2uQ2jygBcqc+WedOyYBjZhBG2yq7U6ttQKkTugE0TokKbKjDHvDYRAlP3Gj0XMGMhSowYuz1rHue6Fv285ZtCpsWKx/rZIg6SpRGUdQxG85MjeDv4/IPGMGbcf71ARpslNjezRaXWcrH26vA4gl2ol4/znRoQmlRPt7okz50kugnowE0qysZ3fWeIa7y7ZXv9esJr3u74f5rl9V0dilriJmGFmT4uORLQ8bGnVFqlVmMWUhRei0Toy3acpnVO2DEEH1n/IE0WHckL7Jknx8XndwMwsCAzLRcLmX7Xsi8KUxqMiwlu+I9GRVzkF5RSIIDHDAIc8hzuPHgbg3Fj2PStTnQMA+FlMnjbzScskxt35RldCv2VnJr/Cne/5D2Fq4OBBewSqd5QeqPyiTvMgq0avfs4Giyez2jLJBvP0lpdUviMgnIxwJwEwSFo0H6gsGV6IHWeut+h1Rqh/8lyYjDoDYMzWZRMCSpekQ+AH3h4dPyjdhnOxTTwDGaZCZvubltCbtzTvym2ZXtt2+0/qzCROjuqI13WWVNGa8EnE0pR+f2p2IQpOXJ+octhPcwxvLCV7wmxF06UX82l1LPDXPL68w78/wDyWHKfC5bNI8/dQMwdGTxJsEaAKD33GHNWy4OQvzr/qHG6eNdGiqoKeRzI2cYFjqYPdFh9h6at2nxHlgx8hTQToLS1wpa2Emeskp3sJEXzaS42MjnuQy0r2pvH5UcH5/6oY+Fjz+mdSm8NS+FsAIzQ0h0+lsvaaLRc8Ds7Hnb62QQz0MCzsWGZLrEqRYaQ6p85vBqXij5iZd9juSK7r6/gnvnz0iFwurCkBt6NnFv/x5FYVgbnw90r81L5L9DRgibtTUN/9AH1OVOFWjNXMABe8y6LzBdPgJhf/VNKFXdPKVwq6CmuJc8ey8Sl4BUtf1t//KQLTpVLlg0A2Q5MsZsyVM2OwBXzR73bzaIKtzrYvVWwsg0v7EJ5XZcn6SwM+ymSy0m5arYxyQpMqLDtbVJoHPaRtsUORuedv5GVEH1gSRG6SoWGxOOcWQcAnkotpyDvCma/5m1CLx0wmiyBDiGpDN9nTgYK1/YdbA2QOqq+mJV5PeUhG7FTxaYNMepAFnKIrCiDI75BoFJMoLWynMPB2yJL4SPcqlrUkqkKi+AQd6scOnyr3s+oYsIE4eI6DNyjYPfvM28KaOBLMLQQ8gReuWy/An4S4vuNGSp5D61eyP9CFnVR5LorRJ7dzVW/C1Xy4o7JlzOPFClTIUnRLbND+eyk9ZDdJbnUbN17LRXeJVY5CwzWRe4ZaAGSnzeXs+pKvt46SNUqheIW0Rp8eZ//P7W629ZSaTEqZ+jbEQnsr7L0+E1vf+xBuGztm4F1n80RbHP74BMBFR1S+m3TFqg/d6LYqNOsJE/7t/JyX1WMFL9KxEfMzA7WXU/+NxPH6wSs7W/6nTZqAUk28LncqMy8mRBG8wW3OjHSABLwUB3yluInpbs4x5lpoAP5t+7d0fhDIp3kCqPJPUtBOnV1P/XLN9Zf7+Ezj0mLxZQpx72sYa3s8LLjXFziiNK2kb7s0YdG1ElwBjg9UlYJhnwiuuRKJb683TVT3DOumwEvqaAZbwn2EP3uIpG4F7YQiZkvwnpJO1wFuhRK7lYxCx35Hvl/ukKstsDXD7w1h26TVWFgSTxdvcsvIXhlRjAETNMiNUPLMrCa9zx1+JnCPBHtzkkfvyIABDNVWaV/NFWuRMUDwUr9n2Ip9p5om5XLQbChb11wqoJGuPRYTefyYHYfn3h3ywnRPKOiNNd1JXv4PZkwS3mmI4SU+EdHW7ZARByJWSviHDG3T5K2EvwpuiwVuotALJlrlOUTt7ZHO1Ybt70fBJ299hK38/MsdbwDmCpl9MWTUVvxY2pUbXtYelm2SrcdyhGL9e7iae+nqItx8xvFc8e7jgBt+SZvL769/gttpKsv6ao4MVmjlwmqU6a5r2pohRM15zMtNOF4S22GtVGZPHkJ1IwSX005hwbTTxsLcGkzSMNE6pE+vHAFRGkxEOOo/1cgSuFmQxAymHMJS7fxPE0QwONzig6BF6x57rGGCtC/Pdq06yov6zq4ukR/HdVkMjfGC7jDOyNLRt+9lmSzAuAN++c3f9B/OImDJaIh9zd5r7T4jQIazFN/IUgzZ3biGpP/bxzYHpNfgadv8jtjMJagDHTGBHOlJ3N394ohkja69e47vhKmGYXd318HJwS8W5q0fmtaFAi3IGFidatr4RMZXxr9t05ejTabTSXY1uHyz/1SNr+zWL0ncHesMzdfRDm3xKIqqFebJ3I+fBj3DmMzVD7qo5/LVdGf1eO5Vu+JlPk++iyoQ1g/xz1freQ9/8sSQoDHwo0QReHVe0fmZdzdFER2peIGXnLlARExcmdTQlfLXApL/RkjRB6lJqexFS2KBGWyIYz2hlfT+EgxOuSi7+adPQ2NxPwF0qumVn5lElH3OVuhgAxGpwau0J8oq4Lqj5SWV148ZBszEQDfovK8dbE8HbBl49QEI/DEhQFcSfaoiWMek5oejNd8ZXvEMZXi33kHYJXM6Q/GONPTWrS0lXjbJVNVMs7BDEdoV4AeWBzhSd3Ix/mSZd5fhBrY9cVROrAwr1i0XJuXkqdRrzVvbfBaruCRIbhONjl4jtoTjzvLFvQRPv+C8MMMS0WhFTubka8iSVDppLEwr8JZkyLY0bP5/wMGPrNd7kTzLRmGpOyU8LUyZB4PFl6vt7Fll0BuKCKngugi28nZ/vjFtvBJT/YAO+FxNPvmKmQ9oi84uOGUh9GkruxkB43gJnIZkg8AKkUil1OavqLawO1FWpbtM/nIgrrHtUcKOPCjlsc7xgYMB1TCopbKBioEOuNC4EYLT8W9TZkPZGlk891cTe6/dbicEs3l4kfwiPLq/RSBSwA4v7aEt2HnQBOzr7af305wspzwnCJy7KR01TySEgI6qF9+CcULGtGaonrZa7CIwncVeaDFVDuNOAPuKT2k9yfiC9/15n4mTcGw4iI9/ke+7zNNt2B4xszIdV6BfQfVY1a2GQt1K77kxC17cIa71N+4UmCsklC1VWFkvjWQDzXksgJ+tZdx4UffIWDwqPx+AyHmVGUiBEI78KlGTqgyAptv+vySacNmpOwHrcP4B5B4gZLmmbgkvjaRuU0hF4PPJHsJoNrA1VTnVgxbFF1iY8K0KJh4vZa67e03F9UjQfr0oWTV9PHFQaavIC6wEUwRldTzOkQTx6XYa5oakyCwyQUsdBlWPkC+4S5CqHApTV9lXLWp8FVWLQ9uKDaUUM2tlo8MqbxZs+/+MSQmw5Efm/UCU1XMazcPw3e+biyf5irryd14EJWo2Oug5zuu8lQDhjPCMiJO2BxzMO0VUYUuUOIo+E363W7qZ70jWAiG4vPd22hUW4PXVeXiulMPiZSE5/GmhDxm/v1pdO/JBS0hogym/GnWJC7dPUZqzAeds8cIV6T9Q8UlWPS+3ZpcHJlAbtCfQOc72HLnmyQNYRsERXJ7auQ6rdFkWfZP2XUm8Ug/yAkWR8vCMSA1dXNZp6x2QV1CXdhYj340nS0aqQIBTt+DF0VVGbt9SSSmb8cvXWmfBjcTGa7oZqMl0oAFJ/5TfFgJmZABqYItDtL6RkpHHXrqIi5QmW7+YmQ5Oe94pWmOEU/I/KbAb9EZuyxSMWKD0ps76skVk/AB/seMqAsyr4M3+7yzVYTaEFb9UiRPZNVt+/CV20Z4H1AJUsVW8dL8OjQXGKwbcyTlxPYEKS168uIcHB+SjOvnvzvyTXQeIpKaOz74uYPCl4U4/xCqyJBBtnQTjOW9LABq2MnYLULZ2lzPZ0qQ1cltjX2YIuOblcVuLbdhwXLIx7dPvxJhNqubajtwgdxgFzN1WHJIkmjPlp+AizMzZU3DMr8Fl5E2vner/Sa2slaFuenEu0jbgEqc/q9dG/OkfnAFICeCLPTiAcJsMEMZ8Edk8oFA3WZ7jvb+V4k//NBipaeX3pwuVUPzV0BN+B1BvGmfe0elFboYm9khx4wePKvZUclBwXhg7rkG0QbVbMgyzphGmswp+af+Qv5pPI1AVPZUEi+QkSUzErmXVV7v2MN1FF8JzHCh9ZfIWGojlrRxClJ7vjfDIHJIQMtJq0zCyWZStewqMAoiEh8zz2Kxp7U7cWr8g8+BTnW4Fv2d5XWoKhrMShMKA0fadBqULJDMMvcvk4x/aCyFNZ+ZEoz+xHT27P8xrtiAAFp1Sc1nTwievhRWSURXZYyk1oIjo9uVwtMgXWVnx9hxjQ01G2Ibvd/WGC7F+hIf+Lzh++wTxgofeCFNlaojYlCPObXQXl2Q0uG686j7rMpmKHtHb4GxM6sZxeHTwPytJPSW6VGxYTpm8BT4/r+EPV8PTDELUCsEfWn3T4Xb35T/NoMXypfIq0ND52M3qRwxBm55590dC6w4QPicbYcTd6NmG/oHhcraqYTF3LrPIxFaR6Q0GUkXxkqJU6igpewOSwlBzUv0cvcdQuKwqKmXpw7FyGgvEODYB821JeJDAW6mv0Is5BcOq/Xl0luws6aGRnz2NmAh3Pcla86U/f/TEb68dUDxxaOS/P8h76S7P9nErYFc+GXKWT2VstVud/jzC6NwrNngCz+qAQVpFtj8FHA3RzRIeRDhgi49S1TDpGhvTB6iSfbab34LPib9Rtnil3zg0RI4iUdVS22S1IT5MCRh2g9Z8asqBWpEHcMcQ2MhlTKHC4lXT+ftudPFvBI8cfZ59uoO71JxO9N4BebA4fZ2SzxnglwAMJ+Vi14Q1xOzcGWmsA4STbOjqjcJ7coXZKtZOsJKB+wcSLmUlfZkAXAerLNc/VsOY8Nw4MoYkPgZ4c3s15dALmH5rackV9VMZTrM0rE5g1jwnoqcAux6+CoLR9cYb71eKJDYtrSSlZ5VI+MGfNRWfgjyiOuDemenReZofRTUSQIQ9FEG93cGWlUanxoxy4sPHkQ9Rav63cbjo5dBx2XPN01xT18iugLXny/Szl0z/xY4iZCnBf96bxRkoe2ZonnlFg+TDSGgGkRu/8P4HMvI6U1D7hvEPNbM8vFwRvQkgsg57uWTPVXEv5Di9vc2UEAICsktOkP8+xiIUL41UeOQeHFyAR7gqvqmIY43z75QqUpHDljQfjC6sIMXIRPQxByRtljjI/gTJ9XbP6nL3S8BL7eg/l37qi/RrLnirJWu7xCR3dmWGscx0cla/Y2oqPqELUqbh5OKntNd0RsxJHjsyLE9+LrFSBAxythvvD+orfeG2ZVFog1yPRyNsqW4V6FAWXRcHYnPRnOAex802i6H632NejtqHb9Zk74hg4RiV4Oendy3KmdfziQU3pluSE7+gvW5gOFFeAkrb937XqFH3X2FgxysnGcYAq0UkiJp5GytMdegwjVUgAZ3rWGl8DXxKcOGxVdOHWxq1hVniW0aURVntBMSuW5hqrXa+Ibn17aBousSBYmyjVzDXeISyR0kZ2H26grUyuUMO52TgofdXolUVat3kWmjukI7nIxztyaF/FVczk/7u0YVdfSGX2tDMhQASMKXLeuJws+Ax+TX6V0EhM+gL3AOlSjUkXXSF+m6Zyp5SMWz3cA3yGfh4GohnehrZTasqHEEsOO0fCy4+el41ixITPfTp7cX64Bu8l9E8E1aTC/UWcrIbmOOiqpF1ohfkeay1CxOCSizzM+ab63aR3rxeBgeKu0tXcth+FjZh2rjbx+osCCcvJxDU1wU31zekZnmwOrT6+trrAAuAispoHOVSdY8Euytdwnho3MCRdadh8RexMUFWFiiZsLHIgPQ9uD+JF7AmVsl/whtQV3D0hMmIEmN9/4+RmsnszdUUO8PjLy0svjofU2SKQAD06LW1Ax7HYByhuSlQifntaUHTKxvgK2LwJbkawCnBtqBxYeRJOUw99fRvv57gkXxrjxsV859eZSFCha8dQbWoaitJCWA91tkXMKE3JqfpSEb06WKv6haqy5aDZpDDqj4K5qBvXcZvlM3gfsjPWGTxJkQ5IZjJGCoJ8nR3cUyV2PfMER2KihT38LzEV/qqpRGXbToRhGjmJ5Bxoo1vCHzUtsYm+r8cnguti6xssigMVtGlE3PbVXurHtlmMF6j43aLkpzA4+0JCw84ObVJX5w6QedtQlRDk8zcZqp5ghZ4I9N+TJ8svltkiP0wtuYDJACA7+/vkn35LpCN3xwnxxt0v84kTsm+tFOT1D0xB3Wtm10DafMGudO9y2LEim5Jl+/6S2StdjYlvk+qf0pYjNQCr0aA6kEwflep8ncGJvcGVzKtxVS0GsIE7xm4R4zqX4OjAoQ2/UZ9LRuxuk/OBZ8YUvdglTAIZ4HSEbqRqexbGLWxejmTUJx4yuJGK8tdLN29oEEGAubRJMxyS07tSj8KvL4CVx9cBTnPkQyGwC7GdZfLG2T4wG3zSeu+TjcbSbwcTqBqFO6a8r6L70uhfZf9hYBEnDkJwsryoOcMfkzifFmyWgkHp7Y2b/3Y4VBcF+yr1jo07p4IZdbesXTSNaxkYj1PgIjhFH4tzQQV4z+PDeeN/GQ7YqIa63rjvA2tsc2GEe/DTRIqYKvRdfUc3MEzlILWfnNgqPkzTchGsjtj6ZkbRN7WhCmlC84s0oXF/wXgGhn3nJ8vmC0djvmXklY0mP47Er61DElN1tkpBd9ZecPgVlAjpz8ljz5rKN4yq+nLjwZzu231FQCMs6omNG0aRLc+NO6dXObQQtc1st/O9MZNe/L6fa7BTAw2CMtSFFRAA1hWWYXM3yJnfJFUv2bpFSk+vDc5T4lpEXPpfGJQCmJXSuBZ4CTacMi/jkjq+QmWLWayIo00iUauTkwIZzJinX5al9ao1i8UQnb8UTALDA+oQmXtb64PWGK82u3/JkWA5oImqUT/WD3lkewXZhg3vERZYNPyxuU6tfO9KYZyd5HYyWub7JoZgmMzC4/4867VLdOYLs16Z6BS9lCpGRSqw5WjWL9SCokrmXI92gYrnFMPfwJ0n5yWoXTK2lcOVibtyEI6qNuUc52puczZnLus/c9k6TtuVN4LN2wgumpOj3T4VRQ9vNvNGiDPryuVWz9NGFofTmgI4DG1ARmTwgo7Z1cePfrqYDNvWM4fhI3ryGkvTx3G1FaYBPnB2yDflwkgpzUFD/mf5qcY3juncMXtDJSINV/Gef4QPWynLxxb3E+LMdSUF7oBr/QXosHwr1772vLhkkvdh/CEJthPFvoU6bZTQJu8XGW7vzCGo5eYjl8I+cVstKR8JKv7PGIw5BN/S7+/tCs6WEqNTAI1Fir/fRC68kjT1UjlWHtraLuGxfq0X6/ivP4KBxk0Ba3ZDebhJJ4+tnExQK7pcUexbBTlOpYmdMwItRndZGgaSfjfIhwp810BynP+8RbwjyJ5Gmg+pZchRENK6t6PfLwlPdObDx7JvOHQzMPD4TliMo5qpXYK0xfUWaPwBjiIPB3wOIFHGXLFH5ELPV+tDFyLmhoc8nGDVmWd6iUrJpRwC5n4C7j0KicTf2OTACcBO0rPxLMF+uTxqlGnG2gv1t/bu82kLIgWqeld2NGMXkykpt/sNBEqLyT1ljcrVAbcvaJKKJgjfbrBRIwJGrwGvscRO9SKRFcZE/omz5ggkbT32bAryD4WdDqVobr/5NIZBCkX3zZDeMu4JzIDNDbNxxTKNfJSYtTMQj4/ADxHawGirRBASUwj0AfTu8W3NsyUglzaETyVdkZWfkfogEIhuSftb33k/8yziUZeIguNS7h9OPDYRt2jrQzpLYGkZFx9IzZCEZkBDQNaRSXLO2am3q+E4VW7g+e2Tkg/RP4hmdFmaMK71oPjr+zBHUdWaUuQJeXlc86Te/UMe2MCKKte/Zr0TZGP0cMv4SY2gW6WQVHUOOXgsGVYSc0oVbU9R2tTFaMMNNu4mIfAcVJR7+08ktGKH82nhQgq+kNCOzY4/Osx6RvIfmdfgiDtjBZu6Akj60A6LPGs9NRXpg+eMJMnWCRNJumhaONQV+cmzO7Ei9o1NoYUqXI5SvuCuhYZxmuGEkRNWdC+MFkC3fp/8gPdVib0SXiXqJF6Eiu0nnQvVJGQ195Km/qiT7T9aYy/PbxTKKYy58ZJckkaRhClv50ExVPmI5TPWjbtc4i0ahOBOgAr/tJ5WkaV+SQRxoSD+yh2lW39m4q7JYcEyX315gBfmAzzmFm1J3D5M3A0We2U4mWu2aZLVBRIvuIgjFsVVem/LHfVE+iaoKsgZh02WgOCvNIH3gIpdkuupmXk13qaLMe/w+7ycxyYdFkps2fgcG+eaYkY8WHPzY+SNZeLeAdhakAb6PEtQ8bgm9O1htb+bxDVk268rEzL5wZgKrHfdcl6S3un/lXLxCI+IiOs+lFABBp76nfw8p0OlbEOGezer1b/7yx5AcitJYkvYBcshGm2XG5MwJpMPDoGfzghFk4p5RZNgYmvo2Nl+Ze8uQHUsfJC4gXn7nsuPQKE1O+fIhBM6eggFCTS1znl+K9QbHCC9p9a9kJ6pJjupT7M/eQ9TRgmAwMvLns5VigQIlHkDXrFwoNIYz1vXge5I7zTbdZ8ZwQzp+ZxYB3E5GaHXEiIMQJ/hFl4m7CgWc76b2BbYMy7e4ReKbGYa/boBbpxrvESBcAhnrUKK8BMYY3diglkT5IqvhOyX5gQt3qDY42oZKp12HoZr/jvZ3DLs8su0Vo7nEifzxOQXo7GRUbjXQhM2gCShvvUaixne4oAaZFEIXADmjSJT8ihxTRT2lydVtqhEoJqlivjaF/3kycJe+SJCSrSA/SriLmB+jV786fzUCOYI6y/oc2B9dtYxFtsKh1HdQvFUUOmkkAsdcxbxpnk08okKPCPIO4OMmm2KMUlDusgN4qMOgPQdC1md/ZobuMJzGq3MEjUFKsHjUIGR98eN6+GEYlx1OWT/0jEamu1LBXHzCmVCC7pCYak/Gl4JQnwzH2QqumnF+qoj4SGi+xjlv8ltC7MKtQwgocVX+tKsd0JZHN2a33BmN9Hz8q5doymd/dHn2tgxqXfDm6d070mRJyj6nSP0GYuuksaUlsOIjVl2CSAvMEbYQ8DBafcWhjEGfI2NVg8P0eOay0gAkX939qcpzkaw/hSVQPOZTImW8DJoqbYu85X0nBbyDv1TE4O9IPalCdhrvHBgESjeDmIVfhlt2zLJIW4mIcfiOnzJBcFclUzd+OCcPloHnFeTGnmLtEQ1v0z5RD9Zt6JnkLQayLXBu+jwaNsHwK/2m2qOKyPoNs6BNkxd1Ja3abPcA1aXBsYJxUXvkVEDenc2fJQzbgPpznqf6ZGCscdKkWU8/mGGrOUrH6/UyUWI3NiQ5eN6zcJhg6oYmnFfqt5C9capAKYV328Q8b8J+8ETM9KEbZAMC9X/V0Lehi30Te4sZymaeXnGcwj4Q40vK1aTLbjkUKKW5w4k55GnubBz9F5CZX5mWGxeUZfwl9jXgIypZB48E3GZaT2yqzIUauaIzcTnLT0+7zHZgmqkv9bRzeTm/gTWMfO5YznK1dv8avOV5wkqpCL/B2IfOv0Y8sKjs7wVZvQaGdAy37nRF2MUpfBxUq9ca4VHBREqz1je7nKyNdGUqWoxHYFVJmysO2knybOcbYtr6ONN2p7X5H3XF0eswRip+KginoPlH+CCimB/E1g9t/qUiy20d2Gt1BBoq1FHDpPPwpyfq1OeGyPCuRwKvb2Tx9zJChW3WKaWnkt/I79hVD87zff5oFvGfDy9PpVQ0BINIzhmcXXt6NfF0AOa88lBl+SY175HhiRjBNSZPEVItW0RVGK1XnjZo7vuMgtgegfdv5/2oNCDEAg/UjmgHuoOI0BHFgieMQ8zpTIKN+XALem5UQjn+Zj9KGS4BH+XFeDKs7TLwGSxh0/mWGv9/aF/4c49ZOKsKI/BasxEBJG05xOojpJZB33RCXCTp9domGWyLWK4VlgCshQ7pcc030pJjPrOfg+JkbQ90M5RqR3uWSb3J2AEVxqKZUnjTQ/c473iUbUM4of0xj2gJo4Evv+I7cXdyQFkHsHFqx37RIKHzMtOOarZhUhC6xd1tJRCkOA5lN1zPtt0ZlMsRkYLUTsFcUbjgWUWq82ohNYjM2A3+QX7GaH570awPrBSruis5WByFsrHM3T/EAVhTDjS06SL5cwDKZlRIFdSTHS5UxQpTyI8gS+vqpINi7tvWjlxri3NW33h8AvYLfRDdkwfq+lIqQ/dgTNgfs3+BQA/vO4S23NF+NXU4KyGUUWYx54SRD4AUnIGL3iXzrZiVKPBuJhp84aYSJO8DtuHZY3+J9D9k3uAG8gn/JLIBvSUv4EjnWQ2FddMjkknQdcdJ4G0JLyT+hB9VApw/PZXnRRpJiKi+lqjUwxsoKOuwLbtHHgq3SRWEdxwKynzmWv6ke5d0YvTTwFvJpjaQhLBtiJyf+WNGtLeikyoERDuPGY/qbz2EipjQ27f8SZetlJhH6AvW1+QT2ltsgig9vFIskX9Ov8GATtGvnfBgG4Wq+SqZZB4cDmYMmnTLmkitbcpjEzfDsQBAZZow0adIF3s5NJSW0yloA66GuEbSMAa1+RoUJLtadp+ef+kBeaHD6DpTMa5tOFe1MaWOfveeJ2qlbh1FhS819rVSorShaIMBq0NaZdDRUkGY4SdEInnSkaXU09XGUt2sQiIaj8tIpkfiOSc5fQ6OwTCsb5p1XbHZtmR2cu3HrtMOHBvMXdGhhN5SZHjW8zQSZDcDYIstoSFEuSgjdiN4Dkzhp8G2PeYCI6A6Ju4IXz4D83aDCcJSvt7bF8qD4SldrYyx2c38slFiL/7aFwPn1Q2ZpIZ6mW6vGsiFzH+T6roimo01EAHcuBzoQrJv6VJbJPPecb+gKLxcMqMiCaUz+9Fb3alEFupmV4XtEwDJ/8vcZvhFWudCGXvwpPk40e2iDqXo3gIlspg+f19kA4eG1IUjAKizv1Qa1Jc7DAb2v37XtUL6cRqawGlifX3g2WidZ4FDG4/Z2pLVyTBOKo8m3T17Ln6yHFXSuDS6xDJ1dkYVoU+mJapmTf7Lm+9eo6mkhkIklmQFoQi8yOdfsxIsjvfA9BDbsZLOWNC+72Fohk33rKg1fxjpjoH/kFZk6iDIkSKVGr5g/fMDQyMOGspEVkGojLeL1O+PV1E/ApbtjO1jZV7oxUlicAw/0oVSsD8rtHCSixUHgkZAL4xh8Ul0QCWD/IF7piGABzF6+XrqKDn2rKuy5PRdIDxiu3PnunQSGxaGXyjS4ZMy6vR4Ckr6fANcVwmOuokiq3VKYvMcuuNWL/sIok1kHKHhkJy1A2xJBA/cIXKJBEJyF0YPzeEgfEkUwJlRzN9emKBURyU6YHkit6qBjQgd94nwKWVNf6cYt1ToJPsDayzDUmD96v6i0OpQHDgrJ5vUkOJ9HL5hy4tZy3pSJXw1E6Ud5BBHD0ncE8ITY28CBc2ospynsSmnMFAS+Yir0X3//TBsKpUw63Fa8hO66thtxcaAMRM9e4ZtOP55q7EMCLcF8KzpZGOSFmgM/Yhy1VusFyRpHtRlwIZSUjwASOv9TSFf/u+RenAqSchvCkkgZx7juSSOSOOs9BUdkx/TRfSBr0aLCutZfFGZuu+3MBjUA9IVLqDw+3Y4Qmfw6HF4AtLLjOEqcUkYOeBH+IVF0d8RcIC8nkyVzGhq2HHvW1UbfvbYft5INhCt1hNd2rgjAUGZ3ILrOO0TB0ykzleq49Jl/T3bIQVUlgvz8hYAZkCtlNJ9qdfEjR7x0F5ayt8lG2n7MlM7hMHCnj2gLmGfG6dfdNFkx/XxvZwPhoa9CV4XpjisKLRLXKCOPNryGpxdIR6vNH8vBFtFgG8GQuW1SYRSqQLPXvHz+K9e82CIri0vEyDByTorZxXqDXHpCroCAwIXORf96mHexcYIeAExIFa46xPEHvEQHU+gyKnw8FXDrIeRxJd7sHaq6SvjJKbCkEGobnIXDu1PATow3xugLSMDGaN6gAHgRRVimZD+NLRvvSJ5V7whzMyw2kPegMaKibG3aQ7htnl30DnpHdaQMkegdbYOV9Q+wuWOt1mQmmVG54FZMYctSqLtYeZsaHWzhtdzfrJH6DkIDItKe2jGXRSD1KJ4mhIaiWet0eZwHXYVRkxlhELZLVQl6eIBmZiz1XwakVtqJd2at5SxpGfAcpEo5+XIx6Z76q4aghozsfQmIqBU/gXHjMWXOg5EnnaVNpCi+kr00I7SEQZix5gkDHimGAZcAx9UULRPvNIOpXotHvPOiXvkRu0+hXPQqZkQPWPFq9yfUzqLN3BLtclkHfVE+5zbW/Y5ZghmJ86FcLPmOO87VaIoc3aGTF4QzOc/MQPcMikj/jyk+sfD+J4HjYhv3xwviwRmYY0Eagj8Yw9LMXkNrHfncbxGZ0po5wo+l++J+5wYIsIo4MeqD5DnpG0NQKMRh6X4FRERnspSMouqN7X2oCwlpXNZYHfoHwJUhIxq335NGkgblYUw6olqH9um9edOuu/VSpOFMQTmjhghED+Wa03JRsI7tiyUAfsW5n0YDNlUhgKTtb7PK4n8i57LxoujlVL01Yygczcix0H5aLUL/9N8kbALPMsEBmXMO+aqW3g9z1BR+N/F9ewOmKx+Dux8LXaeY6o2xSIbvVJC4rS+1l/iPE61AheNYMM1WZSlguVGaXNEyO83xRb6hHYzbia+jVS/9/UsPLQwBctLxYXNn2uSqhmg4K6lLze8gxW4PAi9yP6vcHVMUywGevUDyiHycb6io/iChlJPVPo0RbIJWN+um8t0frUnwe0hYARVSihJAO22t/1PNZtRBmy9s3TiDKB3AbvnD/nn5ThR+l7Y7QfLwiLxqr0p+J4wwuwRvfaApfKGZekQMW8Pgej6CAU/YFrAdTRoSqooafcSKVzpVgbZqXoW3AXWDKf15ieOO7jFhjsQ8SDjD3GLcj+BDiHPCuIcOEFQ3Bd1vsLfoFofIZw0gdXPEmcnCdEOwG4I/POaQGIlkCiqLtGeMfw/ZZR5splcBj7Fvl2YqxyCxiZ99ui7Ub4q9yIxXOqNnR25kpCndJCcJ7v3peno6ZH0H65pg71CTJPLAPAnx/y8aS4tCtEbnscJTzpi9fxiT03h+uekcn82Nx/j+rO4PYxsNlZZN3GIMgCMOfp123e5f356eI+CCPq3RoMQ5iYbJsEdrAC80eHfQZMqAW2n+bvUFtwXgS72z4a9kvvthGtUwfJ5aPFCkf+Jqoq5iytuNXxA8ZNoD1yxsRdf+/BhoNCrwB3Ahg79EDE2S0CYqfbl/MG7fJD7y2f8UDNqrgz8Shr8v64HBCRP3Ve0Jka2zyUWG/KksAS+iwTAsnJVKtf4R8L3Dy5mUb0KUrmA13apNpJx7CCiZWuZEb8qVNZiupz8DYjPG8ElXzlwFAqv1pVnfNewWXrL7kcFpPfFusZD8UCYRu9lhVwIQTJXDUzQEMcSR9F7PKX01my2fCBsaICd17o+/DeqKiCrhzLr71AXAAz5ZlJhQaoNXRkX8X7p6G12YQnpHVmEK/7habIf9eyo0lPantYCksN2kUNUOQdEsWxs6iTLi2l9TjpU93ZSAPZqDi2RJq51y7ZOy1plL4pUGwdUVb21j30FLNmMlvy+21BeepL+NPMo+dPXXqQgb9ajvrtsG3HHEd+vWsdvpG9eX+kDsGJqKeu3C+oYDRUx0rpYdUEispP1fUWQoS0TbdJwrl8IFP6VG6cT2MX0FyZxgEUCtU04MCRUakZhtcpeI/JyIg5eetrtZnFp6UxpX6n7wpdCNUQd7RaRCUp+347GlDkvR6Uw3aIiVjLteTJgt7UxO8jmE4F+fRb8OkJXlpWwb7pue4k6X7j8kgxojFpmzsB/0rED2uFVelkUMa4ICFE/AcyhQqt82Pq/yKunGSayqolmM+SqKNR2VP4Al/vz/gY071+PkjSFbvPtBi3EDiDYIzKkeoptEaLFRJZg7+PM3HHhZg5BooXUJVXHUqJR7qFINhKqnvkOYdDV6PAgFQVJmSeXMXqA05jnAcrCjM9JQvTyOdtrcC8c8i9AU1hWipocp+TVwSlsjkmXqyQqMrABNuy/wLPf6tGCIPCEUKss2tzTNL9vPVHaXbOiRXZRGQk5sFe/mu0VfgdKhfvsVdaXcXDfPNWxVCMQ+skCF8nghi9LbSolSS7pBDdzo7c0m2dH3vpombWBOhxumyz55TDX6C0oXKFGak2LiiwjIbYNibNBso3vUWPnyqcCpaW9F+SBL6g6sZAYB6kix2w2kvRd9mD/3vJWBF1zkydiVuJpcPha5pNXZuDyza5MYp01erenIdsAZ3UYGwE1/Al3ai2lxua5wdSn3xHodhI4eMHy6fYb4L9rkiEc4qDCDFZKDhKXdPU8Dzy7lQ/32LAmp5Wn3eG4tohPGR3DzpTiONiIDX+99vKnW3wFyt64aYAymHjbYIZ/40LD+PvTjoq5pryGwKiB90pTszB09p/cTlfQBtjLOcP+vSZvtSbjDGIBhDjKW/h+nj3EKsu8EF/OOAi0T9KcbYc8bImOCYSOw5WSy2gOu8LchAOuoEvpmHa6HOGUUugDxoie3Qr8//NvjyGeixg/g7TXtOutGwGiZ/Gf7eIbOB8eGLIsbU4tQsZMakgNbw8/NiegENsAeSetJUEJOacdjgI/X6ykjAnyKnyEFHa/UZz6rK+l5McTebqBscGK571c7CklqV0E8qxIMfsTRyuoU0k5fInkvAdVh1uF1Ma/psaKpMkohX3Eqb6la07gPMfs2LzlNItu1KfdSXIDpsmLy+R//lAvVcFW/7k+6na7x8SVjdMYBMfK5dM/0Od8Y7WzwF3K/bHP++sUHXK1MHIfZ5C9XrxTvOj51BFEcHyVq0XvdRA/ByInvw7mBUneP6RS3BacDYT78JfuTmIBOSp1yUSko/0ROaS4BlhTjEx2tAKOPEQz/hWbYQD/r9bNopdK3LtqKALKp+AnyicKP4J30IvQomShwN5rTStXQq8sQk9sc0KAMiPmjj3Tr7LD1gVpLQ4OWpApJOeps+oDUtJLikK5K7SZOOSZEnEtiAmD+oaTnYGytpV0r4MJHz60BlX8+6H23KaOAkR6AzT/DzeQL6KrBscDDxIgT/l+Z+/w/YuHkqzcpC4xkmj8VpF58VnMqBaPLlLc76Y2eYZKyyDOSZ16pd89kEVveodVI0W2gweBxeeY13d7l8Ag/SJCjBZDIw8p/KgxUyOb4cujrS6QGYD7deDxOaZUeCFgg++8Eq82w0OApm+ix4qpBvEOpM+rwpTniCwSjEPmeVq8WElsC7E7vjOwlZn/2BHEAmSGCaAEAAybFbHP9w45bSOxG/rFzLbtgMZT9E3UGOncYbWFr4w7PfpPg77eGvMMlwynOi0+MsMRz6jpfzgItyxGbsEhuqYFjVUM7M0p9ByCd9paPSi17W9WfpN4XyBUVg3o4Ubp6QVKve0t/w/5zBJOOGiRHleq0C7e78wYvB+gXcBkRfrFRcZArdR7Sj1y09qt4GuHqr3zJQS136VfJe5zNbb2Rlpcms3T1VZ8K6upCUso0vOmwdnHnueN1X1SyXlXMz9jcgY7uPpn+7+QhnourKwRlbyTD9r8GSgRgKbi/PZ43xGHIuXgHRqxZtvvJl0zTWhrYpSRgimZjY6ZAKdI+FqR6cPEijC9uL90lrRiPinY65bT0nApwLdzOM/DbXyTDeUj8/De8/5Ej0kr9DW8ZjhUGzohdEtnq6JmUW9ZnaFZfOTa6Y80mKg5fiN7Hw5ZLgRZlQuT/elnP8U2Q6H96Y4XX/1mCzdh6yYlldLJflBI1Tf5RiCaniroELgyxvXUfvMMR47VM0j+xwVd6IJbIJ3hxmns5VZjHDN6gzP/YT/3njZcuiu0jelh0XV5P8v0+8R/9RvZFYd0FpQhL/xli/CgFOwHxYkkvmAyLXUK1oRIuhKAnREKOTBNvcKDeSD9iRau+3tkOlG04MtqSHD93uycC2POM/yj0CGIltzGVHqTRUZZw1Gy4SxEpT8s1VS5GcuoYKwq7HXTWeF0jMGqKK/VAtWlUD38IBov00viZaop+mW3iQ+8g78UyKnC4+e08qffPQWhExux/aEyFcZFN02BchEiR/U5n3NTHXSyLpTnGb0I9KJguPGDSkqxgy78rlCZadZAKRTkxF21WE0qaUO1iyuL0IVjz3sSSeBTStNBlm46Gck/XyZWuji1r4SImF2wlDn3m6sbYNDImadcYygqhi5CZFEFXy1Ubxa5LMNetr3jCbAkiXATNIBj6J0N/WAbG3b1fg02jrkO3ijQ8tAtdh+kziK1+yH4zSZSkOC0G1BxxKGB6m3dcRz/eiT/xNBu5gQmlQ8481VpJMMSB8g63RkhlmaBvPwIL2MsHgh5RvZbTwK1OMqD0uNGlLZYvhVcSx6PneCO1CDYXnAT5JSdjEKsLKXtqJke2rmOWIw3KJpoT23cpsPtff90wuSpCZms4MeslF/SpX+4+UiYGfM/c3bg16eO5JJGbiAiDSccweeSB0Z2BXA26yBIb629Cu5XAkhfGheV7QoICu/kkdxDOQOVyriJ/rkw6DjSv3OXwqr703gZfhlRMzbv3oC0CBHlBKSfepoEqhWeIjTWuaBHz20EmoBfXFzz/ifVd01VXKUnay7foKgILpPiCnB3ceEOUaYwX3tur86mKGkFFN6nWG0PPOpAlvJBnSANBV64O7kFT5OVHzo+XKtUCsHHvG77IQJPwY+euNv2eW6OTqZp+yTOXK5B0phwvSk/2XvNzI64iZF1Lb5Xl16oZSl7G52bER6z9zERlP4bMCdcRMBqffjOOO/wLjs1JR4b6zFbrBP1MpHgtcI7/zCucp3KO/9nTAmoK/Q1HHC8Fw8Y+ga5E9RfPvDrcE7MLdS0KJobXyA7tg3c3Z6iA/ei7oyXYb+7ghdXqgNHeAgxtFkmOG6T87DViOniZmQBQT1kI5cx9Gab05Car8BiLktNJ04bljwY/DPnUzeBrccBmdSCFIyP8E2SjUgN5FW30IVGCok9AdiEOTDfkyjMCakhJUEpled/ehXYawKZqWEDMceB4NVSl+lG854sZXSjsnoi2hydSC06sD1BOHkwe6Nixx3QkVnTkyaEM1e5mxCPOG5lYwTWYLgElnqsYHXrADa/U0iX+htz8QG7RdAEQWPNLSVKxW6w0pRW112ExTToa8pNa47Cp1fjRRQGbxiMjM/PFicX9wGgk09wSrP0mf0OyCbaXHMPzHlPhMkJ0rPkGjDweDt3NWGtWaP5dYUYPHzAhV4e1gjt/hHv7rL0UZ+kYCk0V5Cq1YFn95psUmKRWkfV92niefIcDnmi4Y8B6eKEATOjTENwhObb4QV5WCJ2uvBAXkiWm4HCCiNF7EZWahEr1m+t/NkmRT4v/RMURsjRqEgYt+HAKR1r9tvilY2HUCU02UK3HaPbz2OmApsozW2Ttgt0kGeoy2UDH9kybqfrUbVm0MMDOb0FxzKykpIQK+200nfevOIYYvW8YKEcN6u9y61yHNcWTJzedL70w4PAMGu/0V25y3lQTnB8VUFgU+LoLEV4duAj40sQE+88pHOa04F05e++1v6I7VEBO+x+GdtvnhJ/aBrgXpEVQynu43ehbvAWTzK/xDhX1se09RNB9ts75+1hlGPFZIM0Kw7GMF6Cj5EhWSF6rqz+xCgwjVPXMA3PqbGcYgdNfRk7ogG7lZ4JR0nvPe6qMBowGXFig2l4u1PNhsy9WkOAz4lWamO93OZE2fiiK9uBq8Z8HBZ7dwGJQXlH1tGzsR62LSRmNopNpREkSyEipDE8ANi4VtzQSKXCJlGBjXAbTsDd/F2y40YBADR9+le5yhl9JdSKDPKp3dhWWUevSyTYGY/lFtk3nJjbGpMs92WcKALXZK3fmFmh/egXX9sj3GBxa6onDqjcZh6WsCcK9ZnI0IKnUoj1/4UTrZAD8ZHlhWBSLjRWgPumgsLonwBjrtG1zJ77IQi5a2CSPVYM+QSVizA8VW4eTe5/+yOpV3OiLUpUuWH9HCV9Gv9OT0iRFp41Cotlfje1hMCR/oyHwl3GvXND9NQbO1222xKjRi+r5+LRi8zb29AbzgZ9SWwEE2rKTrX6Ntvz/JlZOMdm5bAwl/r7/aBB9kJWeYngdvRjrUaZ03abdTFWsktiekHprALxyd32o36Zh1/S64J006uBRnMA7/IdkjgfEjh5gay3S14vyndLzSUeM4Q3Rpp+IKn56wwSP+SZpTb5s3rojmLqXdIHtZI/Gdg/OJMp3HEzlsUylt022l2wGb/L6IdGHTKnVc1AXTnyOzx+U+9rHVaNsxC8zXUm5ozSd5n2oPy1AJLvHcgOn0LjAhAUWnsX1WcLrC6jTektGgc+36IcGqzQv3XNA+n5CIVWUMsDv8VWif1rEK9K5nHqeP5SIuMP4v84ZJt3AIxcnwNBKhBvA4rRPM54RJDgnGFMNw/D+JHwc0d7cJYhi8kLnkNO797Fk4XeM4Q0Oy2IvRuXjQIQfvM+pafKuJm1Zcz0gCS8ZCPGuXu/KSgctyh7LevfbVMFcsS194XdnZYx+5A9PyQosWerMoTIaKrzwIsBFtIUtUPYBE6OfEcKBAv+Q/hJoyWw0DpkI08uP2ifQBcnLDtdQxa46LwCq3ktAk/mEXkk/bEPJr4xn8pkquRZLhX52T9oIKq7/uhaIoVlk4ZKgtQtZ4NIUQIgMSupWtC/EGPvVui+1H655ibflLiHa87/KKnA0Uf4WxbP6RMnKe9yyrD83o4d3A+jSAWP/3fyps3B40cQ46M4xf/PmfwJT2ET34dUw+Ea5qLgI/0sccs9lC+Rs/YPwvRTJ9vt27aluhZLnaLzMfadJVuxLGtwa7pwONWYe29FIjqVf5dhkZYwqc5a/+rrLdU7xUpNwwHeqEnXi2/Y3xvxGzHJD0SG5AWRXAxDKKLtYoMurrzpD/7/4ZDDii7AOdnyaLor2xa3V4eBEN5xvv/PiizqYm2zG2lqxQgTsQYQMpAhgX7CTl2v+PKwu+P9J99VTsMBMuqqus8XQxRhRb0B1ShGaQC9gWlH8+q2JkaKl+EKBoP/DKruYbpVMsBVfIt2lzrRwqY2BnP6rK6b3aSbszI/QV6gLTDhybNfVhZB6NHC/SektU/ePakzGr7cwrHXp8Iq+dmCAcyW8LmNlLJJB8erXRegzSkwVmsIa8l5lDZsvMS/N0V0mfDoq2jpuGDtdcyJdSGUT9xvGEzgkeqnhfVSAbeA3d2iflOMF7ehJLgQtrNvS569x6NJAxH2u4+UJc+jJrG12X7MfCJnqEnXOF83QUU77bOjay4ne3VQ+WIpmA7ToYKvlKeBbOotyY4hj1Lv8kfJ989cuhLY/Ib9LzIYwC1Ibs148jakwCcbo0Y/jpdFwHcWN1PQWE8l78WmQjRNYjhE46K57oK+OzTscL+9rPG3nu4puKYBiLrr5Vdt4W8/SXpLebEkifM8uWQdtDrnUD/y5nwVg0Rie+wr1XFRZGOgH1M7Bgjzc0qAjuzSYii1fQhKherx0mgkYbW9mxU++Lfzxc0kn60msL6fCEsTOYBYA4Wc1DD6MoyU2uE07nPbpCJGiNDp7jds8seRnikmpxNhYVNOq+FHOO/RqUkj6x/7OlsiByfTarEK+zjHY41KgFVz75DnUefBkuDedI7yk1ORmj/SpqoFTpLeqc2F84YJb7QJMJbWlzdJHsHXJbAYYBdlaWrqMXIUDP/zMfqfEyBWCNbQhsgaM04qrNFFAxCnEGho3dHcfBwAqNZrLua7Gl+PLNHWEnrct8TXgJJ17mQjg1gz20qWGnBpHVwvb9K45HMzE91zZGRRa3ilkvqnydPwoAzfJAjoTOXwSAqBvQSza6C0M1oTRuMk3P7chHJrQNyHAHbaWaQJwtBxuvFmGrhQx61zv43kAF4jFxCW/SirF5GnLpm6U6asAe+HTdSfQnN+GOlHY5BFs6igUFw+fiWi6t2ttksGo4YYI13av4Zl/+1kjdd07xqMYbpyijlgal3VKRr37EXju+Lms7hLCQWQd/GsFIle2H6ugQVdc4YFuTL9e1Hst7pWjHpzfhSe12rIBO03V5ixbpfTfabuRes+crWuw/UCMJyGyGF8efieh2M/L2JP+yeWrK/uibEZluhmDGngZf5w9oBug30EbGyd1SRz+MLpb9vxPj1uwIrB+Xcso5j683W/6OM5WOxCWAfhjAPybhdU+L/dgYSk87pwZ2pRODM2Z+m+Kef7xWhICV6TbBKcgETWXY5wSguDTwmqcX5HFyr7v80gF7PxTBJaY9WKBzItgm6dErg/e8GyG/qKGcaNkVNg/Y3E5TiQKdHuyvY8zEGxvyJ7/xXAYbYOfHz22+g9UcZ0/AqZ90VA6AJWdo2HqBJBysczSH0JAbsqwsYNg4lJUICFZM+T3WgkkQ+WPYpu5eBE4ewoLRZIJlix2WxqPexyakSk143zfPJvuGqjCfgkCEmqbjmWYSel9xw4VLBowafuxMzM08vmBsNLBuX/Gh5q/ppuF+VzQve8zWp42rHaOhigvoLp5+JnM918/lH5GR4nJIfTRkvTdJoUvsrKRChnzgV2tV6sgHs0kQmtJNBDgb4YkKzz9vwLw/9r4qs1mEh13mHD/qvPYN5wUzanu/z8kYD4s/mZUQ09UXL4llraL1PgyRInagenokQs7NIau+jvU/lk+Nmm16dbcxVpSA1X4HQNhOMsPmMRWbjm9uUaZPKcRhCj7G3NrkUC85/05ujMmt7EIwhhF12Xr3PR1U8Ifc5ByEV/dgMIcFBOVd7kWgphF7t+qrunGauZMK9VLdrR0YhLOx5kNWP4ohpfFPdI8eNdww5t5ss/cC43TpjEUB5ZUHdoK+R/F5j/HSSSvmhOzEiKqHUFKxDLyZeYLTvyROBA+U/go6IJQCt21SpXNPaLBlstg7O+wjnMUNGRtQBzwgjOFdK8PFz4UmFUUmSbczBPpV7MPHkFpSmcCFwgcuTIZK8WIhlc2cwKM7ynT4YlGS3RWPiMw/Wn/yjKjgUHH08lJksNIp4itoYByipopINP58laq/tAVJkBoJMubx3eXzvZPnUFA8YjRQ8vFnpWoYaflU4JN2wve/60ou4TNhAjjpTJ09yDg8Hu5UHsOZb/U++7kSnehZAVjzgdbw9F3XdLobJi9/CKkB97U3VYWP6fP+edaaw6B+VN1XnCQUvsaiDVO3HmjLiFbk+YpwNLpOVpjF73pdCBs80txjvbzzjs3CTjsrUL55ifGjGg1F7+nsriuqXtEJV0lTJvkYlz40idC+gp19uzVNfTXukE33cQdfvMnCjgO60BTdIzqUzOnN18nN7TKwgEcKM5AmyA8j94chHe/jRiPJSP6I/2o+TenGDPC+mUBhN9nVDzclrh3T2eDm0IltFPAV4j25mq88FSoKgDeZ+Bszvu5BUFmL2BtJyS/7ACNuSvQVRygen/zvL1skMlLiPkY6PuzRhFPi5Xmp1DxVLEHz20kUi1JonhJPig1mrfukolcqaCjgnpM05/5cQW5CPpRDC2zlMlGYKZlSVarX3ur7d7yBLwQeTLEaZ2wTU/g9L9RN8n9rjofFbGFzUue/1aLdjnaQIe0Jt66ZqpTwqQMgmH7pftADyog4if6Tn5Pq1M2WXd0cFxBMB8UquUejyyVQXw9jvPh8nbFBUXLovk94mJqpj0hNhADZzIxFJ1Pg8UFycbIx88TdDtw2zQEDgXKy/YXMo8CdA7PBN9AIGU+tkt1EV5pg/wCm5aS0uFFqp64ezUAR5xXKcqiAYuWpQWfDl4UWzQsAjHqSJMS3J4kNr7LmtlDrx/8Cyi1Qrwp0bvlF/ThdUHExkmT+8j/Z0JbmiyomSbhxnKEl9Gj2T5zUt2xvyp8+N3HX0FpzXTI2EnGbHKaOzy0IMix1x6RBXLGYhb79CAecdnc6oMzyVaISdp48HYKfQu5NyoQmH8NFUHxwQNSqjh7v/ofT5fa2Txjuj4zp/EF0tgykY/5eoZb0d12lFbuzDGsl3r0Zn/MJ8G6gi6NeVVrdrtFC/tnbRivr0Mqds6ZEdYe5GW2f1/b5MmxXaTPLN+JkBkieNqddr3dtTQ8qsnyqm+PCWviQ5RAAuPDJOucamcJLgr55WNvAYniWr6pT/CTKT1ydU/G/iVYlmmlQw0g4P5Ty4Meo1rrBP5F57bfYSlzHtoV4IRQKJ4XEWSAz+NUk+Wg/Gwuctz+9z2Md6rL3KLvBE5HBXOfE81jMTRqgz+hNXe6oi0j3SSGQr1H7Pn3NqCmMwevDsuIg9glxM1E30wn6xXmnCs1w+aedX6IoGBeeYmXg1pCpX1HYqMyyHZc3JGBT6VHmbKawzSGfirMweUc66qKJel8UV8hjJPQhCofj4y79bBBhjtdI88XALx/tFlAf3VrkWxQ1fD/m6ZP57+PxK9F40aU0olorJ2TVR/ieB0MBcxQs3pTKha1izIysu/3LRAeH2tBcFF5DLgQdWXOPM4U68dqo62IAtO24SR1KuuIq5nJkzVlrSJJJadG44oR8Ph+6lUWoXmIucQ9Wz4cPQpDZO6SgeWU70u/kjwN/6vcH0lLJaIZz6yME9sw3dK5OG4kLP4qzmdwl8zodQi7AcYsm2WIGbcHuxZuZwotjf4zGeAxLTPai7Wxlo1ZaflxA2Rw+gJDnT10+2SkMLzCnpqVpKzAO7NcbzEuQJg0YrYoo9xc1BWkkM7DTvWoMI88VhYtKHOmRx8tvKcXpmBJMo4Ajq0cSl8bU0DoWdHOlUwz+msoQq8qleY4cg8w+uPQPyBItn5xS6Qrb21c42hb+72iRcPMRSSbN1BFz6rBitx1dBxm+s/ZXD6rFQ3dF6jK+CNCfQTEKHvkcQc/SOj2VG/yz075WA4K2IY/p2mizo9B2n1m+FocAglxIFERg5FVLY6SIJo+wqAnBpX4PcwIE/6JecVRjq5QqbVf/+lueW35Kyskee1d0+XmpAX5bctShPE7YwV59ZEdgI2zk6+rv1TKScfrPqdq0tNwfcU0/fjCFZscOty2i14+YQuNZtGxpUgTgL7tcObyr31dJCf2UK/Q9q4XiuRciECZkrGSmwi0D19Nj3Bg5mIdjk0V6HMfyiT9CCtNZRrtZjMU1UTq4xnE/+tFneOf6SQixJ0z8CREb+9sHdkZflZwVnQFCeoXtJ8L87sgsmCltD3tZodjnyUSkhoDiSxal6qA92QpFtgymReWAG3jD9kmK2R5QMVps67C4oFS1KlqVYAZRyhDAyifvAJAQC1F353HE9AzpbvAGSBCQMQh+XX0YULKQOQh9/0lBTtEv5BHZniuNU4YhS4jlZ/zYv1Lh7p2IlXOh00Jjo0AoR5TyHfhS2vHHXas8E6aOCs6KsbcKehYL1xc46yoYwiJDKHnJWyyz4GcVp90PIJBjj1r4Dc/dqEGyWuLQWBsphNPa01PXNc6O31Mq5J5dfrAqAkYYgtRGrRQ8vcApr/C6oX6xo86h/T6/6WzHkIw+jqLgD0m2qyuoSDhnd1PiauOiiZhvedJEx9qkEsg/vGYT59Usb+2212dtADPFBVAYEXiubUT451DEWCnm4YmT7uHATH454iy8ceeX5IEW54FsUDDCBNvrVrWF0jwcWN7FBGpLk+Rm9p5z02Bjjls3MktU0oqwvxcYHgZIYXL8vrNV6f768UP2Gssdam1ZKjeaA6yRhkuBzMFieWf88ahA5Lyxe9q+8nq47XVXNbJX9Mhlz3uZu59eBbi0y7LX1EoT9S5d6lzOml/Qa69cQVT6xOeRxchiJdzDbVBphYne+L0aMHaG/wVEY+ijs6DFrKVVsNBg/p1JWTX7gwcD1LZWVLYwR+vvR5qg2wrjaf50Yd2GRM8M1K3TMiaEBsWtqc/Fy7AcW0s8Cs+NyAn4cXBNrmWBI8gukGd1jcT/0EvuPaxWM3PxSowNO2TKPpgqOLtvinBWRhXtUPZPGjsYx2SUmVMxL8RwI6wdVAZxee39zYwZ5oYuQxSB4lTLtot4gCTRFmuTjqZeByHyIXGhVzEo6bCzQw+wKERFwO4b6j9IrkFKDVv54pgvNVyjM/cFHvrIPRxPqHru6Zo3PozOEkc7gESe9R4LhFMCVUkF0ncLH0apf1WckBrNezItLDnU1DWxs2sh6FgdcH2HBjuLN6Ow+UXzhqQVf3qJXjwrj1dtm8vZOoqXJVeapdJJs8WNB6e45bdm8igK50r6oKBOM6lTW/E1ULzhqvslQ0DquTAaZsxwAs6Q4S7yl2Mqnte8kNGJuLc8kZP0Oa4gq7BWQdODJK8+i3E01sJv4kqVktpEVcWzLdtOBpCMOlBHXlu6R2cIMz82Y1D13Ns79gjjg38Slj4W31HcGrdUTJXkdjfrsy6UApoOgsyVEqxlcfi/ysgQ1oeGDj1ebS4wAkEP+WOytNDSFufRvLUz0py2qpiGLijfHAk1S333cZiTekkI+gWxfIp+sCxXS3HfdDeFWsm01m5HD+E/pFyd3a3F1K6TjBo0AUDqdVq+VLpWwpTp58DcF0VHgButlv5BwES/YuHRjnPulvcfigbmfbN6FcO32f6NrG+dGKHJGlW0eFHTNXgI7gMycLyQaG22955p0fxByS2ZdpEURNP2Mz3qQR/g2cWkMw0pOH80fzd3AGCatoYd4Y62wErK1uwIitsQyftB7imERO81QTTJuH7z/6oIkJgIWe8wHVcWXp0Hr9pa3CHzB/HMjpCUcuqO53zLCh2yA7T07DdQ66mwklIOXbVJQijtjJbqPa6dIQWW7e7xFvIyv/J9/6HnIvRhC6bbHeHLI4ktrAfP2EqqRm08mAdOfcyIM8DXGnpjtqzA/LN7YK9W+fOOo+AJfiYU/eeVJ3qEQhzGnvx4nTK67sM5zlW3GG6y1bQJt5F5CHGyWWYFZEVEAUcCSReyVVktHnoQRp3XR6QXygOLRR2Wc8/7bgD7SnXCqEKwz6A7B8SCcmZhACNqKtDEbM/V6+e3bbayL8WW1jbhGcIxG8pcvsVZqy2044c1ptiRPKfoGjaS8N5QHJiptbxde0otksxzUJ//2Es7JS0DGXNIcwL+l2QVudGO4mrMNiKyx6lsVZVUcZfKvyj55pr97aYa5tIg7G45FZds5vIQ4+gI+On7thpvt0SzYe6IZKR+q9jgD1mzPVhOAyYPtq0Ngf3G3x/+OEVuEqRgQlkiOxGu8hnXl9KGFMdxKL8+Iq0koR25TSZ/q+SYSbeX9SYHzguH/uggbNPrARIBwKQdBV6ABlc+7LrVU6GbrFIASThA74mcazD3l4gSgbj7WtuiejpQi751JnP7fX2uOM0KZ82QsFgIEwzzHodXW2/3ekNUVMLmJEJnwTLxu4oQjNiRHohpKazTHHm2bEpbwZfwdP3m6dX+V0gpAe1i24dncrmvlT2gTHqSZa8ZBlthbMJyc6YuxxxEFXL4PRfCN579gjKqTwrSfFuoVgBMagryU+7lQeN9/42oRs8QftuOB1sN9YiR0/fhEu4MjloHXGMh3TyMS2Ll3D1MH6uHu0KYgP71kh6PNwX0rXRSaZ0vg0YJ9FpmcY86dRHFgQF/O9TNVpTD0q4a62422Y1fPIdqcq8lviirCjpkMSOfQV0VwcCuq9Ijii1MxI1LyaQQlsv3UU2qL8WhD/P+/NDNixqoXypXOOBaFiD4qrtFRRHcmthFhk+z1EPPHLP/DqK2ITm4POEHY5eNGLUeopHhrPDqF505+++Y1O8sKGYPpRdzrV8icLhWtjr2XqYXY0vg47z2o8Sdor/Dulpalsg/nTIL0S4x/4jcx/7c6dnD4EjYTyPQLjbQJx0x/Wb6iiezTiLK5G8M/04cMtvQLDnoinMfGEbSjTP5oyjwhiD8V/gi4uYGfIDPxCWU/INax64AWJPU1NPrpxGPF+md1JwIcgdeCRP6FwNdhjVcHx0zo0gJQ3dksdUKMqWN6pZ5oapOVVTKRPQtx7G0dStUJJr9MjQdf0Yj6z/T8GDm9CsSV7VkagWKdDP1JLzM+ewDtPXyNdUsfS20Uhd8YscHhz2+ItQssMbMHj3t5miUvrPhKz4AKAB4pbGiED5BPmgja5uhvc7RBgqU4bBTV0/TAcKlI1wH+wgRWB8/EXuV22vnlQhLscGlBjvkZXR/+RQUbeSPc1rHURWC8R3He9Q3zJ8dpJY86gI1ie6igNqfG7u/0/a1ce/tyvTPCgmjvzohJ6aGYGsYz1Yu3M0a20jao7S3S9f2ogoPz/YegaXDwpII9uP+tE4ZlECRkpa3QHRQs80Tb2kaPZ7xH1yiXUqOBASOYDuN96WMwWQ15PWmZoc96bQBHYjGF87m4qgOgBDvu/ZwABrOmsf8SWbTkk/AfTlDBneP/dweVkV2WMvlwsecasEgKFdTs3Kem9Ibw95K07tfutf1yEPsczez/TQyKIVULRH1Ngy8g37VjfOZMpS5B1X7Tg62UEFh4/Md9uetUBAoKBX/ZUI/AbSY5WfkN+9jUO6qJNddtirdb80cuVTAU6icdCZU853Tyw2fKozUnEV2LTlDO75EHAh5dFhiQb2Ud34FP3oBu1EbG5F7fmau5ylpznJ5y0IQqH7xnyQEib7tC/chkiyv7lpjLc7Fry1Nrfra6ZohrVF6ykFt4pVJQPpdLfuFVn80s2f+aZDOKWJfHMSolsid7RGBhr51WSB9LlF+Mmqu+Lxd5i3asMsMOTXVa5Kljp8uZpfsCjrGqTrHMMR8rJbh/BCdawYOcIM8VzvSGkipatnGeXYxQmCXC3C9ODhQNN1OJam28jDq/QiIKqDiBDkkBnS7o+FUKf4Rz7006KDhhgoBU9D9bzy4lhYbDauDX5MrAtjcXJICfi0F1WsfjvEKnWmV33YQSZXecJwUNY1Myd6FAQDssjztLOuW6ig58vXHdmTfk4spZ33s8ZnEiIAqiAQ+EG7yKSRl5/ueGOftjo1Dwer7R+lRSfIchAt2RjRhAbAY+DDNmH+A71W8Mltzs7Zk/pYUeBLRG+byIaemLYiSQx3x0mDXgL5kyS7ewiakHLMTR3wjYCAWcGTiFepJsAShx+JR8KIZJ4K2W0+w31Io3SbPplwyn33pZlonoTdTvLPpsXbQmKJoM563Mg9M9i8nQ8dVfnS1uyyV1+mupCEErM+tM3UIf9Fh3iT0e/Ns8JNVxV9mldB9EMSiqMxmu2GCKA/HvJzdv/wum0Y0iBc41Q6ctVmOI54wG/WrcgekPkVztg2keNImX2ycr/RMppDkVjHDPiZxuvXgingqm5f56jMGXr/Cxb6yP0/n64oensJPXdFVvkjyv3vrwU1U71CWsJcUb+jFHWG3WVfuBvOqQTyBZnzsjyNTBv5NwTT/XG/elXXEcmIOl6R9QZvQ7X/+seOoITUKpRrg1KOgUPANJgiMw3I2UX+WlaAzFL76Rhc9sJKlOCNoqo17xutRRG5gCPi6QQlxf84Fu1cjKK5jhKa6a/M4j4SPI1T4lU70Pq+fpVNHcvyFppvLE277dN5WpUR2pV2Vb1Uti8VLLlm2bbutlw1K9X/2D653CJVG0AbykiFcOXSMvsrjB9zdIyBDR6t1Ag5LYrh45IhSWJex22rSzQq2FDUnfuV9EJ+IAZPlSdWGG/J8r6bqXCsw9L3dSqUTIcpvS78CST+JCx7BIYuqKiNAXIvhPSmBMUnGdxvfKhoEZcEdYKPAaNfaKwvxPYz7LCJyt4niECj6UOc0yeToE6RrH3IYKHggRe9HfCvLwygv4ODP+z0Pts4Siq3X9a6oWOZ9YTil/k6QCMLoK1svgdV6tkWD8oL9YSyzMpumlK5Ih6YN1NFxlH9qwJ5vgkgh9gHAe/vP2PRlg8i4sQfLJrMeLxGDks0SAUua6KvWS/YrrKro2OQTAbLBV3K1IMujDFIqVsAVH6nFtN2U1Bv9QUwtEq0ySHvweaba+BWVBlcimuuB69u+dPGf9kRDopnn/YysI85ZvqW1Kuj9lBKa119hL9yJpaJwr5u+WQAuanXdLo2b/ddkDPIMdMwoCMt5RKQrZLdpTAFJwvcnYGzKJHRJse8g2cMdsnBeQw1UjoRIp35EuI28HxSqn589FjTnpKfHL7XKhzPFPDUf/uTdzA+NxsHmRLJi1T4z6gmBFObqAlDgf8ko7ZcYRsGjyxwe0mcPtZWnR+M2ZM0t9uZaqMu49JvDo9B4pIH3IQ+K8LcHUt9M2Aev6pgga8vVkRLs/x/NBmv08u6/6KHw8tx2C8PpwmTl77M0aCpJ7gmbOdzrHt11sUP1VlH0nrQqquaFTW7cFhO8MgJJ7XXhD8UQXmtmA7XviEn3HdtNSqH5eRVnk+DzxJetoWmb/bfxTY6bK8Ve3KQUUyt5sDwxoO+BHKAzY8mSe7BExGH5eKbCTwX/Y+bzQn6Ea97WKkfuM9k9vKARM+06aipvXSbYHkAdBpLkW20crdAZ3qE4fpJM6TjDROtTwnEpwL/BTIywXiQJ1G6h3gur3KGacR70KFEKlFPs6mgzj4mHWeZrjT1SSroidfAbphuzRcJaKMr1lxSsqqM0LBMky/OoteTJbbM6b9nl/SBP3K43QtljTNzfl1fkJBm6M5e34a9FkIUdaN8cpqZof3kvmNOtsiuW669te3uD+doFhaEz/MyhFCP6veHtSzMyyNkPMkLDK5KJ9APRBqzaxB92w6WftDuyzT037tEEez28PYI5gh+ZAidyXHvhS1hX2oAwnhpZqvB1F/MjXniRyUKyRAfn/MciTby3bDNovYIXyGujDBH5wb+yvyWBDgvEM2FW6zkOYqgMVMxIpdIXDDX2ae4P4SqB/PPho/9lD8GhrGtaqqY6nt9vtHby/qtrLYRhzMk68JfW8aVj+3E8S4hN+cAOZKURYnM+YvaOBq3WhPVKItbs2MdJC8H5z/d7Hb2XgK0uIBsb/Z7i7dO7lND7YU5oqx7igxMWAJPr1EoRR5YXlZSRsVuFhyHbCJBEiXVRw2Bmw92V4R6QP0W3WPS9RR6GX8LxUQeUm6p47ZuWb1FiWjFVY8WdHQBe4RnQ2YPkbbrkEEGRTQSBQNbCH+cl4+jfl1qZMbxq30GaKORfYF7tk+8Mo77uez1pGqSlJ7DgxQ8falTpsMz16IGwqp5UVXF28E0hAkWdKrizzEARJdSdWF3fSjeZhMLh103asDbbzyt5VcivG4VhSRT1lZ2346ttJz+OAGdiwGVAsgpSw/qQuMPcmWZtI7EfFIrCwbYARYiMAXsjbGOdFjJtSNJCKTnTo/V6tHgDxgLJhiyMbiDKLw81bF9bOZy3wi6RnH4ltdSaYoavR9pyQWe7Lr3LK/s8UsIEBaVovFByGjTsJIs+magwvkzeRHDVx1cqFz7rmE/Ed5YJZ6obhGdrB5IflqeZEsjwooWAfo20UBvoUSqze7u9im/4CeoZ1LqQUZTWVmupS+8mJwFdY/6J0Tf+peeNWiYJeglV7WOQH0nVOVDD/2JrzFaBYcZXXC/XX4vqTIZ+2ybp4Xr9isMUGmzY/vGuF2SVaSUYGHjrF+wkyTv5Ex5wsu8s6VWpZjFedY8zeb1kh8zgvY26H4QihVMC9IJAf7LUSFg2LMIPBgs1rZsEb8aACsZw31ThauTH0qwHqfHj1XAmI983Q9ZAdsIyT/uK362GDLxCUD7zGBbSlCYu0UnXrmmTDBoQEuXGzDig3lQ9FpJJ64lUiDCh3Bin0QP4m6+OvGlETDxeepRPTdQKOpscfSUfGVZJC5/+DA5ZyghpfHihFxOLRy9UqksB1M/R7sD0xdeVmO6Rd7T/tdfI3/oqd90FpZn2ISDC87HsXLwHB4K1nQXg4tOpb6nGIsoBSZX0FG0q5ocyRrM182Eaf/C0B9KZnQ6jXeZT5P9ST0eaXLYnBdG1REDmY6S7KZPptkV0w7Hfh3RcpPoAO/fFzNfZ0ZV5g+ZvMXuXT5EdRiLy2Vze9zJv1Sx03jQc0EHYseaPHKvfwDqw/utek+DknWZZZ9QxtNH/9+FDqWnhTsrEV3cJnaJw5v60Zz74FJrmlNxu4A1WjjyWffyxS2IqI16OJyNPYplVOd3CctpwSmdO53rkDmpP4Astru3bJXnT8z4pMaoFXocTiQyCy8nXt7HyrucYnsc2Xt1otM8VkrUx9CuySFj1Gbkd3y8gGiJTIv/0MGGls8nxmSRDZQ3jeiyqHpRy0Nep+guvN1SYjMpLtTDypxAMRhVh+8Sybl6i0IcVzVn52a1xsr17F6nTVL5jfwS8CVEPCHuD+VvU9coW4AYoPDVqvQfredRL/mn929f6QXVinFVhTF22KG0D9/YqEdinyPq1RjO7cJtY+GRzweA1vnHM1LPRmZX+pFGZ1ol/rekdwBeLreBJqEUkJk2LXXXeIxjQPWcjY6TwImGry0tXNMrvoB0kcOaxFunxoDwXqDtHQ6hmVkQ8cmWtbitETb0cOU9T/jEExuKCtjM7tB6NJdUrVqe4r6N601usThDsK8yf4zJu5sQ4IGxGDcTMJtfLNC3U6kFvaVegZtlvswMoIvC/YGOxJMG/DPZfAr2pNvm2hQ5irNMW1GVQJr5OCfNgKA/QJ7GajaGXXy9/BFHOKm3BMtxvCagor5f33aFFzKdaSZAMQx1nXeva0UxjXEZ/mE5gwEbJ8F/4LNrbOj8c5oLc5YlUoKybebpS9jPooANLuQkF93Q8rABGBD+Om8AfD8R/nuOyughcCKXPB9PHNprAx7l+uxmYqca3B5YZv6y7akAe52CZg9JbqGmU+n5MFZAVXkCPgAhptwcnRMF/ijWQg69qyi8rpix3eMYz9210mGpiowjhDa+BEmg7w/iGRPMyzOULA8ucK7AMNCPiI9OhmRIkz4L8LzvDgUhUsg5SVE+1s1kJTqDPNk7MAJ81N9TVyG8+d8vIAHViFsaDHO9ET5fOvEUD1xHAhs2Cn2NVCB7tZ7AfQgtDvfs9iCkibMvKMpJZAfkuV1ln2VGF4B3mSSkgH2Wx0fDnMt5+oCCnYYT7YFKSmyxAi1J4C120JeLgfII1mVsPWQObvt9C+oSnu17lV5m3i3EH1kjeXqBJYfQIiojZinoTRUfGvN2Gc7FhJlIzaxDHwwWy2/db8BGG4p6Y9aGI" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['aspnetForm'];
+if (!theForm) {
+    theForm = document.aspnetForm;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<script src="/WebResource.axd?d=pynGkmcFUV13He1Qd6_TZNkv6bgimQAlDPzNfRHrctKy3s-QvNaS_7hduEd6dSzXnQVClw4S6f27UBQoYpsNFA2&amp;t=639285191681971250" type="text/javascript"></script>
+
+
+<script src="/ScriptResource.axd?d=uHIkleVeDJf4xS50Krz-yKCDkwD_vpbz_dsNDHYDAx3JGF9L87Ermi3FSEI3-liJ50z_EpWmIIK2M1HrDcecQP_Gqv68mnLp1EluneFzMkFab2DPwCQd5EkIwetWJ2IRcH42F3sREY0ZTEoFYzXdgZQUe_yqDTv_v1hWativ26I1&amp;t=ffffffffbec1863d" type="text/javascript"></script>
+<script src="/ScriptResource.axd?d=Jw6tUGWnA15YEa3ai3FadFUwi5JCjordR7t9Gfytjz5n5MrP26n5a6KMkpRXomZJkNtwse_kN7ZK7w_l4jhYvzsUSBli4NCCmFUwN-FvuflYAldx0I7Igmn9CXJGBmkJ823nZa_qPBiwuHNU4N3hC1qO_azen5yZJ6l61pM9zNc1&amp;t=ffffffffbec1863d" type="text/javascript"></script>
+<script src="SiteConstants.aspx?7" type="text/javascript"></script>
+<script src="Script/CommonTypes.js?7" type="text/javascript"></script>
+<script src="Script/DownloadBasket.js?7" type="text/javascript"></script>
+<script src="Script/MasterComponents.js?7" type="text/javascript"></script>
+<script src="Script/Search.js?7" type="text/javascript"></script>
+<script src="Script/CommonScroll.js?7" type="text/javascript"></script>
+<div class="aspNetHidden">
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="BBBC20B8" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="hAzkONcLJlO0jZNPn+Eo0+XR8tiKEzhT/jwYqB5pLd+Ny14jqcfan5UV2B1t5xuhzVhxer8U9L4yoOuxv/ToTR/kEjSjn/ACnQPWoAknt2cqP29rhsyi1hcEhxbgULtxd7v+Cg7ROXncxdSWeN44yv49xTVT03Xii3+chxz65PlsKtOY7T9zhIWMe8vRM9KOhqnNyOcWAj/ozBcry6qwX9udYu4GJaUHsr2KGMl9Xp7hoqQW+oPajvRqSlNFJw8gnFJ43G8EqWS2YBzQUX6N5UB0vavmDIUeBq7h/QcfKvM=" />
+</div>
+   <div id="mainBoxMaster" >
+        <table id="layoutTable" cellpadding="0" cellspacing="0" border="0" style="height:100%" role="presentation">
+            <tr style="height:90%" valign="top">
+                <td>
+                    <div id="mainBox">
+                        <table id="headerBox" cellpadding="0" cellspacing="0" border="0" role="presentation">
+                            <tr>
+                                <td id="headerLinkBox" rowspan="2" role="banner">
+                                    <a class="masterHomeLink" href="home.aspx" onclick="propogateBasketState('home.aspx')"><div id="masterFormTitle" class="masterBodyTitle headerNavLink"><span id="ctl00_textTitleMaster">Microsoft<span class="titleTrademark">&reg;</span>Update Catalog</span></div></a>
+                                    <a href="Faq.aspx" id="faqNavLink" onclick="propogateBasketState('Faq.aspx')" class="headerNavLink"><span id="ctl00_faqResource">FAQ</span></a>|<a href="Support.aspx" id="helpNavLink" onclick="propogateBasketState('Support.aspx')" class="headerNavLink"><span id="ctl00_helpResource">help</span></a>
+                                </td>
+                                <td align="right" valign="bottom" id="rightTopHeaderBox" role="search">
+                                    <table align="right" cellpadding="0" cellspacing="0" border="0" id="searchBox" role="presentation">
+                                        <tr>
+                                            <td id="searchGlowTopBox" colspan="4"><img id="searchGlowPart1" src="Images/bg_SearchGlow_part1.gif" alt="" /><img id="searchGlowPart3" src="Images/bg_SearchGlow_part3.gif" alt="" /></td>
+                                        </tr>
+                                        <tr>
+                                            <td id="searchGlowPart8bBox"><img src="Images/bg_SearchGlow_part8b.gif" id="ctl00_searchGlowPart8b" alt="" /></td>
+                                            <td rowspan="2" id="searchTextboxBox"><input name="ctl00$searchTextBox" type="text" id="ctl00_searchTextBox" aria-labelledby="searchBox" class="searchTextBox" maxlength="100" value="2026-10 Cumulative Update for Windows 10 Version 22H2 for x64" /></td>
+                                            <td rowspan="2" id="searchButtonBox">
+                                                <input id="searchButtonLink" class="transparentButtonWithNoBorder" type="button" value='Search' />
+                                            </td>
+                                            <td id="searchGlowPart4aBox"><img src="Images/bg_SearchGlow_part4a.gif" id="ctl00_searchGlowPart4a" alt="" /></td>
+                                        </tr>
+                                        <tr>
+                                            <td id="searchGlowPart8aBox"><img src="Images/bg_SearchGlow_part8a.gif" id="ctl00_searchGlowPart8a" alt="" /></td>
+                                            <td id="searchGlowPart4bBox"><img src="Images/bg_SearchGlow_part4b.gif" id="ctl00_searchGlowPart4b" alt="" /></td>
+                                        </tr>
+                                        <tr>
+                                            <td id="searchGlowBottomBox" colspan="4"><img id="searchGlowPart7" src="Images/bg_SearchGlow_part7.gif" alt="" /><img id="searchGlowPart5" src="Images/bg_SearchGlow_part5.gif" alt="" /></td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td align="right" valign="bottom" id="rightBottomHeaderBox">
+                                    <table align="right" cellpadding="0" cellspacing="0" border="0" id="headerStatusBox" role="presentation">
+                                        
+                                            <tr style="display: none">
+                                        
+                                            <td id="basketBox"><a id="basketControl" href="javascript:void(0);" class="basketControlInActive">view basket (<span id="headerBasketCount">0</span>)</a></td>
+                                            <td id="basketImage"><a id="basketImageSpan" href="javascript:void(0);" class="basketControlInActive" ><img src="Images/decor_Basket.jpg" border="0" alt="" /></a></td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                        </table>
+                        <div id="contentBox" role="main">
+                            
+    <script type="text/javascript">
+	function checkOSVersion()
+	{
+	    return true;
+	}
+	function checkValidBrowserOnWin10Plus()
+	{
+	    return true;
+	}
+	function getRedirectURLAfterControlInstallation(currentURL)
+	{
+	    var redirectURL=null;
+	    var location = window.location.href.toLowerCase();
+	    if (location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageSearch.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageScopedView.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageScopedViewRedirect.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageHome.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageViewBasket.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageDownloadInformation.toLowerCase()) != -1)
+	    {
+	         redirectURL = Microsoft.UpdateServices.Catalog.Constants.PageInstall;
+	         if (location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageViewBasket.toLowerCase())==-1 &&
+	             location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageDownloadInformation.toLowerCase())== -1) {
+	             if (window.location.search) {
+	                  redirectURL +=  window.location.search;
+	                  redirectURL += '&' + Microsoft.UpdateServices.Catalog.Constants.QueryStringReferringPage + '=' + 'Search.aspx';
+	             } else {
+	                  redirectURL+= '?' + Microsoft.UpdateServices.Catalog.Constants.QueryStringReferringPage + '=' + 'Search.aspx';
+	             }
+	         }
+	    } else {
+	         redirectURL = Microsoft.UpdateServices.Catalog.Constants.PageThanks +'?id='+Microsoft.UpdateServices.Catalog.Constants.ThanksControlNotInstalled;
+	    }
+	    return(redirectURL);
+	}
+	function checkActiveX()
+	{
+	    var activeXEnabled=true;
+	    try
+	    {
+	        var xmlDOM = new ActiveXObject('Msxml2.XMLHTTP');
+	    }
+	    catch(e)
+	    {
+	        activeXEnabled=false;
+	    }
+	    return activeXEnabled;
+	}
+	function checkCPU()
+	{
+	    var validCPU=false;
+	    var cpuClass = navigator.cpuClass.toLowerCase();
+	    if(Microsoft.UpdateServices.Catalog.Constants.x86 == cpuClass || Microsoft.UpdateServices.Catalog.Constants.x64 ==cpuClass)
+	    {
+	        validCPU=true;
+	    }
+	    return validCPU;
+	}
+	function checkControlInstalled()
+	{
+	    return true;
+	}
+	function checkUserDataAccess()
+	{
+	    var checkPassed=true;
+	    try
+	    {
+	        var storageElement = document.createElement("input");
+	        storageElement.type = "hidden";
+	        storageElement.style.behavior = "url(#default#userData)";
+	        storageElement.setAttribute('name','1');
+	        document.body.appendChild(storageElement);
+	        storageElement.save('StorageKey');
+	    }
+	    catch(e)
+	    {
+	        checkPassed=false;
+	    }
+	    return checkPassed;
+	}
+	function detectRedirectionCycle()
+	{
+	    var redirectionCycle=true;
+	    if(window.location.href.indexOf('Thanks.aspx') == -1)
+	    {
+	        redirectionCycle=false;
+	    }
+	    return(redirectionCycle);
+	}
+	function makePageVisible(){
+	   var elt = document.getElementById("outerDivID");
+	   if (elt)
+	   {
+	       elt.style.display = "block";
+	   }
+	   var bodyElt=document.getElementsByTagName("body")[0];
+	   if(bodyElt)
+	   {
+	       bodyElt.className="mainBody";
+	   }
+	}
+	function clientPrereqChecks()
+	{
+	    var osVersionCheckPassed=false;
+	    var validBrowserOnWin10PlusCheckPassed=false;
+	    var cpuCheckPassed=false;
+	    var userDataCheckPassed=false;
+	    var activeXCheckPassed=false;
+	    var controlInstalledCheckPassed=false;
+	    osVersionCheckPassed=checkOSVersion();
+	    if(osVersionCheckPassed) {
+	        validBrowserOnWin10PlusCheckPassed=checkValidBrowserOnWin10Plus();
+	    }
+	    if(validBrowserOnWin10PlusCheckPassed)
+	    {
+	        cpuCheckPassed=checkCPU();
+	    }
+	    if(cpuCheckPassed)
+	    {
+	        userDataCheckPassed=checkUserDataAccess();
+	    }
+	    if(userDataCheckPassed)
+	    {
+	        activeXCheckPassed=checkActiveX();
+	    }
+	    if(activeXCheckPassed)
+	    {
+	        controlInstalledCheckPassed=checkControlInstalled();
+	    }
+	    var checksPassed=osVersionCheckPassed && validBrowserOnWin10PlusCheckPassed && userDataCheckPassed && cpuCheckPassed && controlInstalledCheckPassed && activeXCheckPassed;
+	    var canRedirect=!checksPassed && !detectRedirectionCycle();
+	if(canRedirect)
+	{
+	    if(!osVersionCheckPassed)
+	    {
+	         window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUnsupportedOs;
+	    }
+	    else if(!validBrowserOnWin10PlusCheckPassed)
+	    {
+	         window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUnsupportedBrowser;
+	    }
+	    else if(!cpuCheckPassed)
+	    {
+	         window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUnsupportedCPU;
+	    }
+	    else if(!userDataCheckPassed)
+	    {
+	        window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUserDataDisabled;
+	    }
+	    else if(!activeXCheckPassed)
+	    {
+	          window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksNoActiveX;
+	    }
+	    else if(!controlInstalledCheckPassed)
+	    {
+	          window.location.href = getRedirectURLAfterControlInstallation(window.location.href);
+	    }
+	}
+	else
+	{
+	    makePageVisible();
+	}
+	return checksPassed;
+	}
+
+</script>
+    <script type="text/javascript">
+//<![CDATA[
+Sys.WebForms.PageRequestManager._initialize('ctl00$catalogBody$scriptManager', 'aspnetForm', [], [], [], 90, 'ctl00');
+//]]>
+</script>
+
+
+    <link rel="stylesheet" type="text/css" href="Style/Search.css" />
+    <link rel="stylesheet" type="text/css" href="Style/CommonStyle.css" />
+
+    <script type="text/javascript" language="javascript">
+        var internetExplorer = false;
+        var searchComponent;
+
+        ///<summary>
+        ///     This function is called automatically by ASP.NET AJAX framework when the page finishes loading
+        ///</summary>
+        function pageLoad() {
+            var clientChecksPassed = false;
+            if (internetExplorer) {
+                clientChecksPassed = clientPrereqChecks();
+            } else {
+                makePageVisible();
+                clientChecksPassed = true;
+            }
+
+            if (clientChecksPassed == false) {
+                return;
+            }
+
+            if (internetExplorer) {
+                var clientValidator = new Microsoft.UpdateServices.Catalog.UI.ClientValidator($get('MuCatWebCtl'));
+                if ($get('MuCatWebCtl').object != null) {
+                    if (!clientValidator.checkWsusAPI($get('sku').value))
+                        return;
+                }
+            }
+
+            // Get the MasterPageContext object
+            var masterPageContext = createMasterPageComponents(true);
+            if (masterPageContext == null) {
+                return;
+            }
+
+            var updateDiv = $get('tableContainer');
+                        
+            // Attach onclick events to all the buttons in the data grid.
+            // The event handler for add all/remove all is different from the 
+            // remaining buttons.
+            var inputElments = updateDiv.getElementsByTagName("input"); 
+            var addRemoveButtons = new Array();
+            var sizeElements = new Array();
+            var elemtCount = 0;
+
+            for (i = 0; i < inputElments.length; i++) {
+                if (inputElments[i].id == "allButton" || inputElments[i].type != "button") {
+                    continue;
+                }
+
+                addRemoveButtons.push(inputElments[i]);
+                sizeElements[elemtCount] = new Object();
+                sizeElements[elemtCount].pageElement = $get(inputElments[i].id + "_Size");
+                sizeElements[elemtCount++].originalSize = $get(inputElments[i].id + "_originalSize").innerText;
+                attachEventToInput(inputElments[i], masterPageContext);
+            }
+            var headerButtons = updateDiv.querySelectorAll("th a");
+
+            for (headerButton of headerButtons) {
+                attachSortEvent(headerButton);
+            }
+            
+            var allButton = null;
+            if (internetExplorer) {
+                allButton = $get('allButton');
+                if (typeof (allButton) != typeof (Microsoft.UpdateServices.Catalog.Constants.UndefinedValue) && allButton != null) {
+                    allButton.attachEvent('onclick', function () { searchComponent.allBasket(); });
+                }
+            }
+
+            $addHandler(window, "focus", function () { searchComponent.initialize(); });
+
+            searchComponent = new Microsoft.UpdateServices.Catalog.UI.Search(updateDiv,
+                addRemoveButtons,
+                allButton,
+                addButtonText.innerText,
+                addAllButtonText.innerText,
+                removeButtonText.innerText,
+                removeAllButtonText.innerText,
+                sizeElements,
+                internetExplorer);
+
+            function updateSortOrderImage() {
+                var updateDiv = $get('tableContainer');
+                if (updateDiv) {
+                    let url = new URL(window.location.href);
+                    let sortCol = url.searchParams.get(SORT_COLUMN);
+                    if (sortCol) {
+                        let sortDir = url.searchParams.get(SORT_DIR) || "";
+                        let headerButtons = updateDiv.querySelectorAll("th a");
+                        if (headerButtons && headerButtons.length > 0) {
+                            let currentSortCol = headerButtons.entries().find(function (item) {
+                                return item[1].dataset.commandname.toLowerCase() === sortCol.toLowerCase();
+                            });
+                            currentSortCol[1].lastElementChild.src = `Images/button_Sort${sortDir.toLowerCase() === "asc" ? "Ascending" : "Descending"}Arrow.gif`;
+                        }
+                    }
+                }
+            }
+            updateSortOrderImage();
+        }
+        
+        ///<summary>
+        ///     Attaches an event handler to an input element
+        ///</summary>
+        function attachEventToInput(inputElement, masterContext) {
+            // If in IE, then the update will be added to the basket, otherwise the download dialog will be opened.
+            if (internetExplorer) {
+                inputElement.attachEvent('onclick', function () {
+                    var sizeElement = $get(inputElement.id + "_size");
+                    var originalSize = $get(inputElement.id + "_originalSize").innerText;
+                    searchComponent.manageBasket(inputElement, inputElement.id, "true", sizeElement, originalSize);
+                });
+            } else {
+                $addHandler(inputElement, "click", function () {
+                    var updates = inputElement.id;
+                    var serializedUpdatesList = Sys.Serialization.JavaScriptSerializer.serialize([new Microsoft.UpdateServices.Catalog.Update(updates)]);
+
+                    masterContext.get_basketForm().updateIDs.value = serializedUpdatesList;
+                    masterContext.get_basketForm().sku.value = Microsoft.UpdateServices.Catalog.Constants.EmptyString;
+
+                    var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+                    var downloadDialog = window.open(Microsoft.UpdateServices.Catalog.Constants.PageDownloadDialog + qs.appendErrorsQS(), Microsoft.UpdateServices.Catalog.Constants.EmptyString, 'height=460,width=640,status=no,toolbar=no,menubar=no,location=no,scrollbars=yes,resizable=1 ');
+                });
+            }
+        }
+        
+        var titleHeaderButton = $get('titleHeaderLink');
+        function changeSortDir(currentDir) {
+            if (currentDir === "asc") {
+                return "desc";
+            }
+            return "asc";
+        }
+
+        const SORT_COLUMN = Microsoft.UpdateServices.Catalog.Constants.QueryStringSortColumn;
+        const SORT_DIR = Microsoft.UpdateServices.Catalog.Constants.QueryStringSortDirection;
+        const PAGE_INDEX = Microsoft.UpdateServices.Catalog.Constants.QueryStringPageIndex;
+        ///<summary>
+        ///Attaches sort event to target column header. Make sure the header has data-columnName attribute.
+        ///</summary>
+        function attachSortEvent(target) {
+            if (target) {
+                $addHandler(target, "click", function (e) {
+                    e.preventDefault();
+                    var url = new URL(window.location.href);
+                    var alreadySorted = url.searchParams.get(SORT_COLUMN);
+                    var currentSortDir = url.searchParams.get(SORT_DIR);
+                    var sortDir = alreadySorted ? changeSortDir(currentSortDir) : "asc";
+                    var sortColumn = target.dataset.commandname;
+                    url.searchParams.set(SORT_COLUMN, sortColumn);
+                    url.searchParams.set(SORT_DIR, sortDir);
+                    location.assign(url.search);
+                    return false;
+                });
+            }
+        }
+
+        function detailsHandler(updateID)
+        {
+            var inputElement = $get(updateID);
+            if(inputElement != null)
+            {
+                var sizeElement = $get(updateID + "_size");
+                var originalSize = $get(updateID + "_originalSize").innerText;
+                searchComponent.manageBasket(inputElement, updateID, "false",sizeElement,originalSize);
+            }
+            setBasketCount();
+        }
+
+        /**
+            * Below function are related to page change events handling
+         */
+        function getTotalPages() {
+            let div = document.getElementById('numberOfUpdates');
+            if (div) {
+                let labels = div.getElementsByTagName('span');
+                if (labels && labels.length > 1) {
+                    let updatesText = labels[1].innerText;
+                    if (updatesText && updatesText.length > 0) {
+                        let spaceLastIndex = updatesText.lastIndexOf(" ");
+                        let pageCountStr = updatesText.substring(spaceLastIndex + 1, updatesText.length - 1);
+                        pageCountStr = pageCountStr || "0";
+                        return parseInt(pageCountStr);
+                    }
+                }
+            }
+            return 0;
+        }
+        
+        let pageCount = getTotalPages();
+
+        function handlePageChange(e) {
+            
+            let target = e.target || e;
+            if (target) {
+                let pageChangeType = target.dataset.commandname;
+                if (pageChangeType) {
+                    pageChangeType = pageChangeType.toLowerCase();
+                    var url = new URL(window.location.href);
+                    var currentPageIndexString = url.searchParams.get(PAGE_INDEX);
+                    var pageIndex = 0;
+                    if (currentPageIndexString && !isNaN(currentPageIndexString)) {
+                        var currentPageIndex = parseInt(currentPageIndexString);
+                        if (currentPageIndex >= 0)
+                            pageIndex = currentPageIndex;
+                    }
+
+                    if (pageCount == 0) {
+                        pageCount = getTotalPages();
+                    }
+
+                    if (pageChangeType === "next" && pageIndex < pageCount) {
+                        pageIndex++;
+                    }
+                    if (pageChangeType === "prev" && pageIndex > 0) {
+                        pageIndex--;
+                    }
+
+                    url.searchParams.set(PAGE_INDEX, pageIndex);
+                    location.assign(url.search);
+                    return false;
+                } else {
+                    throw Error("No data-commandName attribute found for paging button.");
+                }
+            }
+        }
+        function bindPageChangeEvents() {
+            var contentSection = $get('contentSection');
+            var navLinksTd = contentSection.querySelector('table.resultsNavigation td.textAlignRight');
+            var links = navLinksTd.querySelectorAll('a');
+            var pagingButtons = navLinksTd.querySelectorAll('a, input[type="image"]');
+            for (var btn of pagingButtons) {
+                $addHandler(btn, "click", handlePageChange);
+            }
+        }
+
+    </script>
+
+    <div id="contentSection">
+        <div class="textSubHeadingColor textBold" id="searchSubHeading">
+            <table id="ctl00_catalogBody_ResultsHeaderTable" role="presentation">
+	<tr>
+		<td>
+                        
+                        
+                        <span id="ctl00_catalogBody_searchString">"2026-10 Cumulative Update for Windows 10 Version 22H2 for x64"</span>
+                    </td>
+	</tr>
+</table>
+
+        </div>
+        
+        
+        <table id="ctl00_catalogBody_navigationLinks" cellpadding="0" cellspacing="0" border="0" class="resultsNavigation">
+	<tr>
+		<td>
+                    <div id="numberOfUpdates" role="status">
+                        <span id="ctl00_catalogBody_labelUpdates_Separator">Updates:</span>
+                        <span id="ctl00_catalogBody_searchDuration">1 - 25 of 34 (page 1 of 2)</span><br />
+                    </div>
+                </td>
+		<td valign="middle" class="textAlignRight" role="presentation">
+                    <span id="ctl00_catalogBody_prevPage">
+                        <img src="Images/button_PreviousArrow_disabled.gif" id="ctl00_catalogBody_prevImage" alt="" align="middle" />
+                        <span>Previous</span>
+                    </span><span>|</span> <span id="ctl00_catalogBody_nextPageLink">
+                        <a onclick="handlePageChange(this); return false;" id="ctl00_catalogBody_nextPageLinkText" class="contentTextItemSpacerNoBreakLink" data-commandName="next" href="javascript:__doPostBack(&#39;ctl00$catalogBody$nextPageLinkText&#39;,&#39;&#39;)"><span>Next</span></a>
+                        <input type="image" name="ctl00$catalogBody$nextPageLinkButton" id="ctl00_catalogBody_nextPageLinkButton" tabindex="-1" alt="Next Arrow" data-commandName="next" src="Images/button_NextArrow.gif" align="middle" onclick="handlePageChange(this); return false;" />
+                    </span>
+                </td>
+	</tr>
+</table>
+
+    </div>
+    
+    <div id="tableContainer" class="resultsBackGround">
+        <table class="resultsBorder resultsBackGround" cellspacing="0" cellpadding="0" rules="all" id="ctl00_catalogBody_updateMatches" style="border-color:Gray;border-width:1px;border-style:solid;border-collapse:collapse;">
+	<tr class="dataGridFixedHeader1" id="headerRow">
+		<th class="headerText ResultsHeaderTD resultsNOBorder" scope="col" id="header_C0" role="columnheader">
+                        &nbsp;
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C1" role="columnheader" aria-label="Title Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_titleHeaderLink" data-commandName="Title" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$titleHeaderLink&#39;,&#39;&#39;)"><span>Title</span><img id="ctl00_catalogBody_updateMatches_ctl02_TitleSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C2" role="columnheader" aria-label="Products Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_productsHeaderLink" data-commandName="Products" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$productsHeaderLink&#39;,&#39;&#39;)"><span>Products</span><img id="ctl00_catalogBody_updateMatches_ctl02_ProductsSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="middle" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C3" role="columnheader" aria-label="Classification Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_classificationComputedHeaderLink" data-commandName="ClassificationComputed" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$classificationComputedHeaderLink&#39;,&#39;&#39;)"><span>Classification</span><img id="ctl00_catalogBody_updateMatches_ctl02_ClassificationComputedSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight resultsDateWidth" scope="col" id="header_C4" role="columnheader" aria-label="Last Updated Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_dateComputedHeaderLink" data-commandName="DateComputed" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$dateComputedHeaderLink&#39;,&#39;&#39;)"><span>Last Updated</span><img id="ctl00_catalogBody_updateMatches_ctl02_DateComputedSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C5" role="columnheader" aria-label="Version Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_driverVerVersionHeaderLink" data-commandName="DriverVerVersion" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$driverVerVersionHeaderLink&#39;,&#39;&#39;)"><span>Version</span><img id="ctl00_catalogBody_updateMatches_ctl02_DriverVerVersionSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD  resultsBorderRight" scope="col" id="header_C6" role="columnheader" aria-label="Size Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_sizeInBytesHeaderLink" data-commandName="SizeInBytes" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$sizeInBytesHeaderLink&#39;,&#39;&#39;)"><span>Size</span><img id="ctl00_catalogBody_updateMatches_ctl02_SizeInBytesSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText ResultsHeaderTD resultsButtonWidth" scope="col" id="header_C7" role="columnheader" aria-label="Download Column">
+                    <HeaderTemplate>
+                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+                    </HeaderTemplate>
+                        <span>Download</span>
+                        </th>
+	</tr><tr id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_R0" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C0_R0">
+                    </td><td class="resultsbottomBorder resultspadding" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C1_R0">
+                        <a id='0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_link' href= "javascript:void(0);" onclick='goToDetails("0dd7a604-683a-490f-a5ed-e4bae6d3c3f8");' class="contentTextItemSpacerNoBreakLink">
+                            2026-11 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5136493)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C2_R0">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C3_R0">
+                        Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C4_R0">
+                        11/13/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C5_R0">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C6_R0">
+                       <span id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_size">1190.7 MB</span> 
+                       <span class="noDisplay" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_originalSize">1248583813</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8_C7_R0">
+                        
+                            <input id="0dd7a604-683a-490f-a5ed-e4bae6d3c3f8" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_R1" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C0_R1">
+                    </td><td class="resultsbottomBorder resultspadding" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C1_R1">
+                        <a id='4d46dfc1-07af-48cc-bb11-69c24b6b2415_link' href= "javascript:void(0);" onclick='goToDetails("4d46dfc1-07af-48cc-bb11-69c24b6b2415");' class="contentTextItemSpacerNoBreakLink">
+                            2026-11 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5131096)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C2_R1">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C3_R1">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C4_R1">
+                        11/10/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C5_R1">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C6_R1">
+                       <span id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_size">990.1 MB</span> 
+                       <span class="noDisplay" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_originalSize">1038143646</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="4d46dfc1-07af-48cc-bb11-69c24b6b2415_C7_R1">
+                        
+                            <input id="4d46dfc1-07af-48cc-bb11-69c24b6b2415" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="33f10e9a-43f5-47c1-aee4-b58a649e042f_R2" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C0_R2">
+                    </td><td class="resultsbottomBorder resultspadding" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C1_R2">
+                        <a id='33f10e9a-43f5-47c1-aee4-b58a649e042f_link' href= "javascript:void(0);" onclick='goToDetails("33f10e9a-43f5-47c1-aee4-b58a649e042f");' class="contentTextItemSpacerNoBreakLink">
+                            2026-10 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5134125)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C2_R2">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C3_R2">
+                        Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C4_R2">
+                        10/26/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C5_R2">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C6_R2">
+                       <span id="33f10e9a-43f5-47c1-aee4-b58a649e042f_size">1006.4 MB</span> 
+                       <span class="noDisplay" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_originalSize">1055236145</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="33f10e9a-43f5-47c1-aee4-b58a649e042f_C7_R2">
+                        
+                            <input id="33f10e9a-43f5-47c1-aee4-b58a649e042f" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_R3" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C0_R3">
+                    </td><td class="resultsbottomBorder resultspadding" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C1_R3">
+                        <a id='fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_link' href= "javascript:void(0);" onclick='goToDetails("fdfe53df-d0ba-4a0f-af6c-85f4d40476fd");' class="contentTextItemSpacerNoBreakLink">
+                            2026-10 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5128925)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C2_R3">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C3_R3">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C4_R3">
+                        10/13/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C5_R3">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C6_R3">
+                       <span id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_size">171.1 MB</span> 
+                       <span class="noDisplay" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_originalSize">179436394</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd_C7_R3">
+                        
+                            <input id="fdfe53df-d0ba-4a0f-af6c-85f4d40476fd" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_R4" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C0_R4">
+                    </td><td class="resultsbottomBorder resultspadding" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C1_R4">
+                        <a id='469bea7c-525c-4a79-a5e2-2609dd17a5bb_link' href= "javascript:void(0);" onclick='goToDetails("469bea7c-525c-4a79-a5e2-2609dd17a5bb");' class="contentTextItemSpacerNoBreakLink">
+                            2026-10 Cumulative Update for .NET Framework 3.5 and 4.8 for Windows 10 Version 22H2 for x64 (KB5127683)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C2_R4">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C3_R4">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C4_R4">
+                        10/13/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C5_R4">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C6_R4">
+                       <span id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_size">78.2 MB</span> 
+                       <span class="noDisplay" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_originalSize">81975349</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="469bea7c-525c-4a79-a5e2-2609dd17a5bb_C7_R4">
+                        
+                            <input id="469bea7c-525c-4a79-a5e2-2609dd17a5bb" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_R5" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C0_R5">
+                    </td><td class="resultsbottomBorder resultspadding" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C1_R5">
+                        <a id='b80feea6-56b9-423f-8dee-51e4c53cf8dd_link' href= "javascript:void(0);" onclick='goToDetails("b80feea6-56b9-423f-8dee-51e4c53cf8dd");' class="contentTextItemSpacerNoBreakLink">
+                            2026-10 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5127689)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C2_R5">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C3_R5">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C4_R5">
+                        10/13/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C5_R5">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C6_R5">
+                       <span id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_size">92.9 MB</span> 
+                       <span class="noDisplay" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_originalSize">97461045</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="b80feea6-56b9-423f-8dee-51e4c53cf8dd_C7_R5">
+                        
+                            <input id="b80feea6-56b9-423f-8dee-51e4c53cf8dd" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_R6" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C0_R6">
+                    </td><td class="resultsbottomBorder resultspadding" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C1_R6">
+                        <a id='ac395651-eed0-47e7-a5cf-bd9ceccd6299_link' href= "javascript:void(0);" onclick='goToDetails("ac395651-eed0-47e7-a5cf-bd9ceccd6299");' class="contentTextItemSpacerNoBreakLink">
+                            2026-10 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5126657)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C2_R6">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C3_R6">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C4_R6">
+                        10/13/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C5_R6">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C6_R6">
+                       <span id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_size">1179.1 MB</span> 
+                       <span class="noDisplay" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_originalSize">1236404149</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="ac395651-eed0-47e7-a5cf-bd9ceccd6299_C7_R6">
+                        
+                            <input id="ac395651-eed0-47e7-a5cf-bd9ceccd6299" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="09dbfba0-43e2-4350-88b2-31e5a16c67df_R7" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C0_R7">
+                    </td><td class="resultsbottomBorder resultspadding" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C1_R7">
+                        <a id='09dbfba0-43e2-4350-88b2-31e5a16c67df_link' href= "javascript:void(0);" onclick='goToDetails("09dbfba0-43e2-4350-88b2-31e5a16c67df");' class="contentTextItemSpacerNoBreakLink">
+                            2026-09 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5129236)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C2_R7">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C3_R7">
+                        Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C4_R7">
+                        9/14/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C5_R7">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C6_R7">
+                       <span id="09dbfba0-43e2-4350-88b2-31e5a16c67df_size">896.3 MB</span> 
+                       <span class="noDisplay" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_originalSize">939850337</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="09dbfba0-43e2-4350-88b2-31e5a16c67df_C7_R7">
+                        
+                            <input id="09dbfba0-43e2-4350-88b2-31e5a16c67df" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_R8" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C0_R8">
+                    </td><td class="resultsbottomBorder resultspadding" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C1_R8">
+                        <a id='23cbf8ee-a802-497b-b7bd-0c54c6916da7_link' href= "javascript:void(0);" onclick='goToDetails("23cbf8ee-a802-497b-b7bd-0c54c6916da7");' class="contentTextItemSpacerNoBreakLink">
+                            2026-09 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5126146)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C2_R8">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C3_R8">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C4_R8">
+                        9/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C5_R8">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C6_R8">
+                       <span id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_size">155.5 MB</span> 
+                       <span class="noDisplay" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_originalSize">163090294</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="23cbf8ee-a802-497b-b7bd-0c54c6916da7_C7_R8">
+                        
+                            <input id="23cbf8ee-a802-497b-b7bd-0c54c6916da7" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_R9" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C0_R9">
+                    </td><td class="resultsbottomBorder resultspadding" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C1_R9">
+                        <a id='cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_link' href= "javascript:void(0);" onclick='goToDetails("cde5752e-f0c5-4caf-8f4d-7b95ae356b4a");' class="contentTextItemSpacerNoBreakLink">
+                            2026-09 Cumulative Update for .NET Framework 3.5 and 4.8 for Windows 10 Version 22H2 for x64 (KB5126046)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C2_R9">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C3_R9">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C4_R9">
+                        9/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C5_R9">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C6_R9">
+                       <span id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_size">78.1 MB</span> 
+                       <span class="noDisplay" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_originalSize">81842924</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a_C7_R9">
+                        
+                            <input id="cde5752e-f0c5-4caf-8f4d-7b95ae356b4a" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_R10" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C0_R10">
+                    </td><td class="resultsbottomBorder resultspadding" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C1_R10">
+                        <a id='296162b6-c3f8-4c87-8b27-6116cd4cdab6_link' href= "javascript:void(0);" onclick='goToDetails("296162b6-c3f8-4c87-8b27-6116cd4cdab6");' class="contentTextItemSpacerNoBreakLink">
+                            2026-09 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5126421)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C2_R10">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C3_R10">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C4_R10">
+                        9/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C5_R10">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C6_R10">
+                       <span id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_size">77.5 MB</span> 
+                       <span class="noDisplay" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_originalSize">81247370</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="296162b6-c3f8-4c87-8b27-6116cd4cdab6_C7_R10">
+                        
+                            <input id="296162b6-c3f8-4c87-8b27-6116cd4cdab6" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_R11" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C0_R11">
+                    </td><td class="resultsbottomBorder resultspadding" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C1_R11">
+                        <a id='2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_link' href= "javascript:void(0);" onclick='goToDetails("2c4dd4e2-92ee-49d6-b204-d28bc5ba336a");' class="contentTextItemSpacerNoBreakLink">
+                            2026-09 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5122878)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C2_R11">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C3_R11">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C4_R11">
+                        9/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C5_R11">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C6_R11">
+                       <span id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_size">895.9 MB</span> 
+                       <span class="noDisplay" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_originalSize">939426194</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a_C7_R11">
+                        
+                            <input id="2c4dd4e2-92ee-49d6-b204-d28bc5ba336a" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="e7323280-b72c-426f-97a7-f123e002bc66_R12" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="e7323280-b72c-426f-97a7-f123e002bc66_C0_R12">
+                    </td><td class="resultsbottomBorder resultspadding" id="e7323280-b72c-426f-97a7-f123e002bc66_C1_R12">
+                        <a id='e7323280-b72c-426f-97a7-f123e002bc66_link' href= "javascript:void(0);" onclick='goToDetails("e7323280-b72c-426f-97a7-f123e002bc66");' class="contentTextItemSpacerNoBreakLink">
+                            2026-08 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5121647)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="e7323280-b72c-426f-97a7-f123e002bc66_C2_R12">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="e7323280-b72c-426f-97a7-f123e002bc66_C3_R12">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="e7323280-b72c-426f-97a7-f123e002bc66_C4_R12">
+                        8/11/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="e7323280-b72c-426f-97a7-f123e002bc66_C5_R12">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="e7323280-b72c-426f-97a7-f123e002bc66_C6_R12">
+                       <span id="e7323280-b72c-426f-97a7-f123e002bc66_size">155.5 MB</span> 
+                       <span class="noDisplay" id="e7323280-b72c-426f-97a7-f123e002bc66_originalSize">163094655</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="e7323280-b72c-426f-97a7-f123e002bc66_C7_R12">
+                        
+                            <input id="e7323280-b72c-426f-97a7-f123e002bc66" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="489b6fa3-a94e-45b6-9441-d501c4e1643d_R13" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C0_R13">
+                    </td><td class="resultsbottomBorder resultspadding" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C1_R13">
+                        <a id='489b6fa3-a94e-45b6-9441-d501c4e1643d_link' href= "javascript:void(0);" onclick='goToDetails("489b6fa3-a94e-45b6-9441-d501c4e1643d");' class="contentTextItemSpacerNoBreakLink">
+                            2026-08 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5120709)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C2_R13">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C3_R13">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C4_R13">
+                        8/11/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C5_R13">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C6_R13">
+                       <span id="489b6fa3-a94e-45b6-9441-d501c4e1643d_size">77.5 MB</span> 
+                       <span class="noDisplay" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_originalSize">81263013</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="489b6fa3-a94e-45b6-9441-d501c4e1643d_C7_R13">
+                        
+                            <input id="489b6fa3-a94e-45b6-9441-d501c4e1643d" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_R14" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C0_R14">
+                    </td><td class="resultsbottomBorder resultspadding" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C1_R14">
+                        <a id='fabc20b3-9b22-425f-8ea2-f99a4353fa3e_link' href= "javascript:void(0);" onclick='goToDetails("fabc20b3-9b22-425f-8ea2-f99a4353fa3e");' class="contentTextItemSpacerNoBreakLink">
+                            2026-08 Cumulative Update for .NET Framework 3.5 and 4.8 for Windows 10 Version 22H2 for x64 (KB5120701)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C2_R14">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C3_R14">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C4_R14">
+                        8/11/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C5_R14">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C6_R14">
+                       <span id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_size">78.0 MB</span> 
+                       <span class="noDisplay" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_originalSize">81831642</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e_C7_R14">
+                        
+                            <input id="fabc20b3-9b22-425f-8ea2-f99a4353fa3e" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="16644b72-7795-403d-99a7-af6612eb434f_R15" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="16644b72-7795-403d-99a7-af6612eb434f_C0_R15">
+                    </td><td class="resultsbottomBorder resultspadding" id="16644b72-7795-403d-99a7-af6612eb434f_C1_R15">
+                        <a id='16644b72-7795-403d-99a7-af6612eb434f_link' href= "javascript:void(0);" onclick='goToDetails("16644b72-7795-403d-99a7-af6612eb434f");' class="contentTextItemSpacerNoBreakLink">
+                            2026-08 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5120249)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="16644b72-7795-403d-99a7-af6612eb434f_C2_R15">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="16644b72-7795-403d-99a7-af6612eb434f_C3_R15">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="16644b72-7795-403d-99a7-af6612eb434f_C4_R15">
+                        8/11/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="16644b72-7795-403d-99a7-af6612eb434f_C5_R15">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="16644b72-7795-403d-99a7-af6612eb434f_C6_R15">
+                       <span id="16644b72-7795-403d-99a7-af6612eb434f_size">895.2 MB</span> 
+                       <span class="noDisplay" id="16644b72-7795-403d-99a7-af6612eb434f_originalSize">938722696</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="16644b72-7795-403d-99a7-af6612eb434f_C7_R15">
+                        
+                            <input id="16644b72-7795-403d-99a7-af6612eb434f" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_R16" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C0_R16">
+                    </td><td class="resultsbottomBorder resultspadding" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C1_R16">
+                        <a id='83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_link' href= "javascript:void(0);" onclick='goToDetails("83d3c0a9-1b58-42c0-8fef-1cf4f6f66164");' class="contentTextItemSpacerNoBreakLink">
+                            2026-07 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5102203)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C2_R16">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C3_R16">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C4_R16">
+                        7/14/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C5_R16">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C6_R16">
+                       <span id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_size">155.6 MB</span> 
+                       <span class="noDisplay" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_originalSize">163201468</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164_C7_R16">
+                        
+                            <input id="83d3c0a9-1b58-42c0-8fef-1cf4f6f66164" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="63ee63e4-5a39-4197-bc95-33dca12e353f_R17" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="63ee63e4-5a39-4197-bc95-33dca12e353f_C0_R17">
+                    </td><td class="resultsbottomBorder resultspadding" id="63ee63e4-5a39-4197-bc95-33dca12e353f_C1_R17">
+                        <a id='63ee63e4-5a39-4197-bc95-33dca12e353f_link' href= "javascript:void(0);" onclick='goToDetails("63ee63e4-5a39-4197-bc95-33dca12e353f");' class="contentTextItemSpacerNoBreakLink">
+                            2026-07 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5101000)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="63ee63e4-5a39-4197-bc95-33dca12e353f_C2_R17">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="63ee63e4-5a39-4197-bc95-33dca12e353f_C3_R17">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="63ee63e4-5a39-4197-bc95-33dca12e353f_C4_R17">
+                        7/14/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="63ee63e4-5a39-4197-bc95-33dca12e353f_C5_R17">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="63ee63e4-5a39-4197-bc95-33dca12e353f_C6_R17">
+                       <span id="63ee63e4-5a39-4197-bc95-33dca12e353f_size">77.5 MB</span> 
+                       <span class="noDisplay" id="63ee63e4-5a39-4197-bc95-33dca12e353f_originalSize">81215319</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="63ee63e4-5a39-4197-bc95-33dca12e353f_C7_R17">
+                        
+                            <input id="63ee63e4-5a39-4197-bc95-33dca12e353f" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="c2f63e36-9800-49fe-b26e-ce02438abd33_R18" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="c2f63e36-9800-49fe-b26e-ce02438abd33_C0_R18">
+                    </td><td class="resultsbottomBorder resultspadding" id="c2f63e36-9800-49fe-b26e-ce02438abd33_C1_R18">
+                        <a id='c2f63e36-9800-49fe-b26e-ce02438abd33_link' href= "javascript:void(0);" onclick='goToDetails("c2f63e36-9800-49fe-b26e-ce02438abd33");' class="contentTextItemSpacerNoBreakLink">
+                            2026-07 Cumulative Update for .NET Framework 3.5 and 4.8 for Windows 10 Version 22H2 for x64 (KB5101006)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="c2f63e36-9800-49fe-b26e-ce02438abd33_C2_R18">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="c2f63e36-9800-49fe-b26e-ce02438abd33_C3_R18">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="c2f63e36-9800-49fe-b26e-ce02438abd33_C4_R18">
+                        7/14/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="c2f63e36-9800-49fe-b26e-ce02438abd33_C5_R18">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="c2f63e36-9800-49fe-b26e-ce02438abd33_C6_R18">
+                       <span id="c2f63e36-9800-49fe-b26e-ce02438abd33_size">78.2 MB</span> 
+                       <span class="noDisplay" id="c2f63e36-9800-49fe-b26e-ce02438abd33_originalSize">81986149</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="c2f63e36-9800-49fe-b26e-ce02438abd33_C7_R18">
+                        
+                            <input id="c2f63e36-9800-49fe-b26e-ce02438abd33" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_R19" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C0_R19">
+                    </td><td class="resultsbottomBorder resultspadding" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C1_R19">
+                        <a id='0c7356a2-239e-40e5-aa6c-3114ca1bdf83_link' href= "javascript:void(0);" onclick='goToDetails("0c7356a2-239e-40e5-aa6c-3114ca1bdf83");' class="contentTextItemSpacerNoBreakLink">
+                            2026-07 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5099539)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C2_R19">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C3_R19">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C4_R19">
+                        7/14/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C5_R19">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C6_R19">
+                       <span id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_size">1083.5 MB</span> 
+                       <span class="noDisplay" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_originalSize">1136113915</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83_C7_R19">
+                        
+                            <input id="0c7356a2-239e-40e5-aa6c-3114ca1bdf83" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_R20" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C0_R20">
+                    </td><td class="resultsbottomBorder resultspadding" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C1_R20">
+                        <a id='7ec9dcf4-fe90-40a3-b269-45a1aed996b6_link' href= "javascript:void(0);" onclick='goToDetails("7ec9dcf4-fe90-40a3-b269-45a1aed996b6");' class="contentTextItemSpacerNoBreakLink">
+                            2026-06 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5094127)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C2_R20">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C3_R20">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C4_R20">
+                        6/9/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C5_R20">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C6_R20">
+                       <span id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_size">873.0 MB</span> 
+                       <span class="noDisplay" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_originalSize">915447649</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6_C7_R20">
+                        
+                            <input id="7ec9dcf4-fe90-40a3-b269-45a1aed996b6" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="2c527c88-527c-4839-895b-4cb85816770f_R21" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="2c527c88-527c-4839-895b-4cb85816770f_C0_R21">
+                    </td><td class="resultsbottomBorder resultspadding" id="2c527c88-527c-4839-895b-4cb85816770f_C1_R21">
+                        <a id='2c527c88-527c-4839-895b-4cb85816770f_link' href= "javascript:void(0);" onclick='goToDetails("2c527c88-527c-4839-895b-4cb85816770f");' class="contentTextItemSpacerNoBreakLink">
+                            2026-05 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5088863)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="2c527c88-527c-4839-895b-4cb85816770f_C2_R21">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="2c527c88-527c-4839-895b-4cb85816770f_C3_R21">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="2c527c88-527c-4839-895b-4cb85816770f_C4_R21">
+                        5/12/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="2c527c88-527c-4839-895b-4cb85816770f_C5_R21">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="2c527c88-527c-4839-895b-4cb85816770f_C6_R21">
+                       <span id="2c527c88-527c-4839-895b-4cb85816770f_size">152.1 MB</span> 
+                       <span class="noDisplay" id="2c527c88-527c-4839-895b-4cb85816770f_originalSize">159496323</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="2c527c88-527c-4839-895b-4cb85816770f_C7_R21">
+                        
+                            <input id="2c527c88-527c-4839-895b-4cb85816770f" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_R22" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C0_R22">
+                    </td><td class="resultsbottomBorder resultspadding" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C1_R22">
+                        <a id='1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_link' href= "javascript:void(0);" onclick='goToDetails("1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5");' class="contentTextItemSpacerNoBreakLink">
+                            2026-05 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5087053)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C2_R22">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C3_R22">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C4_R22">
+                        5/12/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C5_R22">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C6_R22">
+                       <span id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_size">75.7 MB</span> 
+                       <span class="noDisplay" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_originalSize">79388454</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5_C7_R22">
+                        
+                            <input id="1b7ca726-3226-4b4a-8eb1-8b4e747ce6b5" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="f5886d2b-1c17-4a20-a111-24395522b157_R23" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="f5886d2b-1c17-4a20-a111-24395522b157_C0_R23">
+                    </td><td class="resultsbottomBorder resultspadding" id="f5886d2b-1c17-4a20-a111-24395522b157_C1_R23">
+                        <a id='f5886d2b-1c17-4a20-a111-24395522b157_link' href= "javascript:void(0);" onclick='goToDetails("f5886d2b-1c17-4a20-a111-24395522b157");' class="contentTextItemSpacerNoBreakLink">
+                            2026-05 Cumulative Update for .NET Framework 3.5 and 4.8 for Windows 10 Version 22H2 for x64 (KB5087064)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="f5886d2b-1c17-4a20-a111-24395522b157_C2_R23">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="f5886d2b-1c17-4a20-a111-24395522b157_C3_R23">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="f5886d2b-1c17-4a20-a111-24395522b157_C4_R23">
+                        5/12/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="f5886d2b-1c17-4a20-a111-24395522b157_C5_R23">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="f5886d2b-1c17-4a20-a111-24395522b157_C6_R23">
+                       <span id="f5886d2b-1c17-4a20-a111-24395522b157_size">76.4 MB</span> 
+                       <span class="noDisplay" id="f5886d2b-1c17-4a20-a111-24395522b157_originalSize">80107869</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="f5886d2b-1c17-4a20-a111-24395522b157_C7_R23">
+                        
+                            <input id="f5886d2b-1c17-4a20-a111-24395522b157" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="6982865b-9c34-4c53-b57e-4cf579356ac2_R24" style="border-width:0px;">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="6982865b-9c34-4c53-b57e-4cf579356ac2_C0_R24">
+                    </td><td class="resultsbottomBorder resultspadding" id="6982865b-9c34-4c53-b57e-4cf579356ac2_C1_R24">
+                        <a id='6982865b-9c34-4c53-b57e-4cf579356ac2_link' href= "javascript:void(0);" onclick='goToDetails("6982865b-9c34-4c53-b57e-4cf579356ac2");' class="contentTextItemSpacerNoBreakLink">
+                            2026-05 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5087544)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="6982865b-9c34-4c53-b57e-4cf579356ac2_C2_R24">
+                        Windows 10,  version 1903 and later
+                    </td><td class="resultsbottomBorder resultspadding" id="6982865b-9c34-4c53-b57e-4cf579356ac2_C3_R24">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="6982865b-9c34-4c53-b57e-4cf579356ac2_C4_R24">
+                        5/12/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="6982865b-9c34-4c53-b57e-4cf579356ac2_C5_R24">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="6982865b-9c34-4c53-b57e-4cf579356ac2_C6_R24">
+                       <span id="6982865b-9c34-4c53-b57e-4cf579356ac2_size">869.8 MB</span> 
+                       <span class="noDisplay" id="6982865b-9c34-4c53-b57e-4cf579356ac2_originalSize">912022285</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="6982865b-9c34-4c53-b57e-4cf579356ac2_C7_R24">
+                        
+                            <input id="6982865b-9c34-4c53-b57e-4cf579356ac2" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr>
+</table>
+    </div>
+    <div id="detailsPopup" class="poupInfoDiv">
+        <table cellpadding="0" cellspacing="0" border="0">
+            <tr>
+                <td valign="top">
+                    <img src="Images/decor_BigInformation.gif" />
+                </td>
+                <td class="poupInfoText">
+                    <span id="ctl00_catalogBody_textDetailsPopupBlocked">If you have a pop-up blocker enabled, the Update Details window might not open. To open the Update Details window, configure your pop-blocker to allow pop-ups for this Web site.</span>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" valign="bottom" class="textAlignRight">
+                    <input type="button" onclick="detailsPopup.style.display='none';" class="flatBlueButton cancelButton "
+                        id="closeButton" value='Close' />
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <span id="addButtonText" class="notVisible">Add</span>
+    <span id="addAllButtonText" class="notVisible">Add All</span>
+    <span id="removeButtonText" class="notVisible">Remove</span>
+    <span id="removeAllButtonText" class="notVisible">Remove All</span>
+
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            <tr>
+                <td id="minWidthCell">
+                    <img src="Images/spacer.gif" alt="" class="browserWidthSpacer" />
+                </td>
+            </tr>
+            <tr> 
+                <td>           
+                    <div id="footerBox" role="contentinfo">
+                        <div id="innerFooterBox">
+                            <span id="copyrightText">&copy;
+                                2026
+                                <span id="ctl00_textCopyrightFooter">Microsoft Corporation. All Rights Reserved.</span><span class="footerDivider">|</span><a href="https://go.microsoft.com/fwlink/?LinkId=521839" id="privacyLinkBox" class="footerLink" ><span id="ctl00_privacyResource">privacy</span></a><span class="footerDivider">|</span><a href="https://go.microsoft.com/fwlink/?linkid=2259814" id="He" class="footerLink" target="health"><span id="ctl00_ConsumerHealthPrivacyResource">Consumer Health Privacy</span> </a><span class="footerDivider">|</span><a href="https://go.microsoft.com/fwlink/?linkid=9482" id="legalLinkBox" class="footerLink" target="legal"><span id="ctl00_legalResource">terms of use</span></a><span class="footerDivider">|</span><a href="Support.aspx" id="supportLinkBox" onclick="propogateBasketState('Support.aspx')" class="footerLink"><span id="ctl00_supportResource">help</span></a>
+                                <span class="footerDivider">|</span><a href="https://www.microsoft.com/fr-fr/accessibility/accessibility-statement" id="supportLinkBoxFrench" 
+                                    class="footerLink"><span id="ctl00_Resource1">Accessibilité</span>
+                                </a>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+        </table>
+        </div>
+        <input type="hidden" id="updateIDs" name="updateIDs" />
+        <input type="hidden" id="contentImport" name="contentImport" value=""/>
+        <input type="hidden" id="sku" name="sku" value="" />
+        <input type="hidden" id="serverName" name="serverName" value=""/>
+        <input type="hidden" id="ssl" name="ssl" value=""/>
+        <input type="hidden" id="portNumber" name="portNumber" value=""/>
+        <input type="hidden" id="version" name="version" value=""/>
+        <input type="hidden" id="protocol" name="protocol" value=""/>                         
+        </form>
+    </div>
+</body>
+</html>

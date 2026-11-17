@@ -1,0 +1,52 @@
+using System.Text;
+
+namespace Win10Upgrade.Core
+{
+    public sealed class SetupParameters
+    {
+        public int ImageIndex { get; set; }
+        public string ProductKey { get; set; }
+        public bool IgnoreWarnings { get; set; }
+        public string WorkDir { get; set; }
+        public string TempDrive { get; set; }
+    }
+
+    /// <summary>The two Setup command lines approved in the schema. Switches are parsed by the 22H2 setup.exe.</summary>
+    public static class SetupCommand
+    {
+        public static string Upgrade(SetupParameters p)
+        {
+            var sb = new StringBuilder("/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable");
+            sb.Append(" /ImageIndex ").Append(p.ImageIndex);
+            sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
+            if (p.IgnoreWarnings) sb.Append(" /Compat IgnoreWarning");
+            sb.Append(" /BitLocker AlwaysSuspend /ShowOOBE None /Telemetry Disable");
+            sb.Append(" /PostOOBE ").Append(Quote(Join(p.WorkDir, "PostOOBE")));
+            sb.Append(" /PostRollback ").Append(Quote(Join(p.WorkDir, "Rollback")));
+            sb.Append(" /PostRollbackContext System");
+            sb.Append(" /CopyLogs ").Append(Quote(Join(p.WorkDir, @"Logs\Setup")));
+            if (!string.IsNullOrEmpty(p.TempDrive)) sb.Append(" /TempDrive ").Append(p.TempDrive.TrimEnd(':', '\\').ToUpperInvariant());
+            return sb.ToString();
+        }
+
+        public static string ScanOnly(SetupParameters p)
+        {
+            var sb = new StringBuilder("/Auto Upgrade /Quiet /Compat ScanOnly /NoReboot /DynamicUpdate Disable");
+            sb.Append(" /ImageIndex ").Append(p.ImageIndex);
+            sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
+            sb.Append(" /Telemetry Disable");
+            sb.Append(" /CopyLogs ").Append(Quote(Join(p.WorkDir, @"Logs\Setup")));
+            return sb.ToString();
+        }
+
+        public static string Mask(string arguments, string productKey)
+        {
+            var key = Keys.Normalize(productKey);
+            return key.Length == 0 ? arguments : arguments.Replace(key, Keys.Mask(key));
+        }
+
+        private static string Join(string dir, string child) => dir.TrimEnd('\\') + "\\" + child;
+
+        private static string Quote(string path) => path.IndexOf(' ') >= 0 ? "\"" + path + "\"" : path;
+    }
+}
