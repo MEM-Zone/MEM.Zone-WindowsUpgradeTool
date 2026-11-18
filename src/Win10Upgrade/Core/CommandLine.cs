@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11 }
 
     public static class ExitCode
     {
@@ -14,6 +14,8 @@ namespace Win10Upgrade.Core
         public const int Error = 3;
         public const int Cancelled = 4;
         public const int Usage = 5;
+        /// <summary>prepare-win11: the firmware has a password and none was given (or it was refused); nothing was changed.</summary>
+        public const int BiosPasswordNeeded = 6;
         public const int RestartRequired = 3010;
     }
 
@@ -53,6 +55,10 @@ namespace Win10Upgrade.Core
         /// /Target there only asserts what the media must be.
         /// </summary>
         public Target? Target { get; set; }
+        /// <summary>prepare-win11 /Fix: what to change; None only reports.</summary>
+        public PrereqFix Fix { get; set; }
+        /// <summary>prepare-win11: the firmware password. Never logged, never stored; masked in the logged command line.</summary>
+        public string BiosPassword { get; set; }
         /// <summary>ESU MAKs typed in the window, Year 1 first; never read from the command line.</summary>
         public List<string> EsuMaks { get; set; }
         public string Error { get; set; }

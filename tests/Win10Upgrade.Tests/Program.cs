@@ -1213,6 +1213,180 @@ namespace Win10Upgrade.Tests
             Assert.True(Json.Deserialize<ReadinessResult>("{\"Ready\":true}").Target == null, "2.0.0 readiness.json reads");
         }
 
+        // ---- prepare-win11: firmware rules and the prerequisite planner ----
+
+        private static FirmwareSetting Setting(string name, string current, params string[] allowed) =>
+            new FirmwareSetting { Name = name, Current = current, Allowed = allowed.ToList() };
+
+        private static FirmwareSnapshot Firmware(Vendor vendor, bool? passwordSet, params FirmwareSetting[] settings)
+        {
+            var fw = new FirmwareSnapshot { Vendor = vendor, Reachable = true, PasswordSet = passwordSet };
+            foreach (var s in settings) fw.Settings[s.Name] = s;
+            return fw;
+        }
+
+        private static Win11Facts Mbr() => Tweak(f => { f.Uefi = false; f.SystemDiskGpt = false; f.SecureBootCapable = false; f.SecureBootOn = null; });
+
+        private static string Kinds(PrereqPlan plan) => string.Join(",", plan.Steps.Select(s => s.Kind));
+
+        public static void VendorsAndFirmwareRules()
+        {
+            Assert.Equal(Vendor.Dell, Vendors.FromManufacturer("Dell Inc."), "Dell");
+            Assert.Equal(Vendor.Hp, Vendors.FromManufacturer("Hewlett-Packard"), "HP old");
+            Assert.Equal(Vendor.Hp, Vendors.FromManufacturer("HP"), "HP");
+            Assert.Equal(Vendor.Lenovo, Vendors.FromManufacturer("LENOVO"), "Lenovo");
+            Assert.Equal(Vendor.Unknown, Vendors.FromManufacturer("HPE-ish Contoso"), "not HP");
+
+            var dell = Firmware(Vendor.Dell, false, Setting("TpmSecurity", "Disabled", "Disabled", "Enabled"), Setting("TpmActivation", "Disabled", "Disabled", "Enabled"));
+            var first = FirmwareRules.Tpm(dell);
+            Assert.True(first.Writes.Single().ToString() == "TpmSecurity = Enabled" && first.AgainAfterRestart, "Dell: security first, activation next run");
+            dell.Settings["TpmSecurity"].Current = "Enabled";
+            var second = FirmwareRules.Tpm(dell);
+            Assert.True(second.Writes.Single().Name == "TpmActivation" && second.NeedsPasswordSet, "Dell activation needs an admin password set");
+
+            var hp = Firmware(Vendor.Hp, false, Setting("TPM Device", "Hidden", "Hidden", "Available"), Setting("TPM State", "Disable", "Disable", "Enable"));
+            Assert.Equal("TPM Device = Available|TPM State = Enable", string.Join("|", FirmwareRules.Tpm(hp).Writes), "HP: both in one run");
+            var lenovo = Firmware(Vendor.Lenovo, false, Setting("SecurityChip", "Disable", "Disable", "Enable"));
+            Assert.Equal("SecurityChip = Enable", FirmwareRules.Tpm(lenovo).Writes.Single().ToString(), "Lenovo fTPM picks Enable from what's allowed");
+            Assert.True(!FirmwareRules.Tpm(Firmware(Vendor.Lenovo, false, Setting("SecurityChip", "Disable", "Disable"))).Ok, "no allowed on-value: refuse");
+
+            var hpSecure = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Legacy Support Enable and Secure Boot Disable",
+                "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            Assert.Equal(FirmwareRules.HpUefiWithSecureBoot, FirmwareRules.HpUefi(hpSecure).Writes.Single().Value, "HP 2019 switch");
+            Assert.True(!FirmwareRules.HpUefi(Firmware(Vendor.Hp, false, Setting("Secure Boot", "Disable", "Disable", "Enable"))).Ok, "2020+ HP has no legacy switch");
+            var dellSecure = Firmware(Vendor.Dell, false, Setting("SecureBoot", "Disabled", "Disabled", "Enabled"), Setting("LegacyOrom", "Enabled", "Enabled", "Disabled"));
+            Assert.Equal("LegacyOrom = Disabled|SecureBoot = Enabled", string.Join("|", FirmwareRules.SecureBoot(dellSecure).Writes), "Dell: legacy option ROMs off first");
+
+            // The one write gate: only what the firmware reported, never read-only, only an allowed value.
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM State", "Enable") == null, "allowed");
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM State", "Enabled") != null, "unlisted value");
+            Assert.True(FirmwareRules.CheckWrite(hp, "Secure Boot", "Enable") != null, "unreported name");
+            hp.Settings["TPM State"].ReadOnly = true;
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM State", "Enable").Contains("read-only"), "read-only");
+            hp.SureAdmin = true;
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM Device", "Available").Contains("Sure Admin"), "Sure Admin");
+
+            Assert.Equal(WriteResult.AccessDenied, FirmwareRules.HpStatus(6), "HP access denied");
+            Assert.Equal(WriteResult.AccessDenied, FirmwareRules.DellStatus(3), "Dell access denied");
+            Assert.Equal(WriteResult.Ok, FirmwareRules.LenovoStatus("Success"), "Lenovo success");
+            Assert.Equal(WriteResult.Failed, FirmwareRules.LenovoStatus("success"), "Lenovo is case-sensitive");
+        }
+
+        public static void ParsersForLenovoAndCctk()
+        {
+            var chip = FirmwareRules.ParseLenovo("SecurityChip,Inactive;[Optional:Disable,Active,Inactive]");
+            Assert.True(chip.Name == "SecurityChip" && chip.Current == "Inactive", "name and value");
+            Assert.Equal("Disable,Active,Inactive", string.Join(",", chip.Allowed), "allowed from the Optional list");
+            Assert.Equal(0, FirmwareRules.ParseLenovo("SecureBoot,Disable").Allowed.Count, "no list: asked with GetBiosSelections");
+            Assert.True(FirmwareRules.ParseLenovo("") == null, "empty");
+            Assert.Equal("Enable,Disable", string.Join(",", FirmwareRules.ParseLenovoSelections("Enable,Disable")), "selections");
+            Assert.Equal("legacy", FirmwareRules.ParseActiveBootList("ActiveBootList=Legacy\r\n"), "legacy");
+            Assert.True(FirmwareRules.ParseActiveBootList("Error: option not supported") == null, "unparseable answer refuses");
+            Assert.True(FirmwareRules.CctkAnswered("LegacyOrom=Enabled", "LegacyOrom") && !FirmwareRules.CctkAnswered("Unknown option", "LegacyOrom"), "option read");
+        }
+
+        public static void PlannerGptGatesOnTheFirmwareSwitch()
+        {
+            var hp = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Legacy Support Enable and Secure Boot Disable",
+                "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            var plan = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, BitLockerOn = true });
+            Assert.Equal("Mbr2GptValidate,SuspendBitLocker,Mbr2GptConvert,SwitchToUefi,Restart", Kinds(plan), "validate, suspend, convert, switch, restart");
+            Assert.True(plan.Converts && plan.Outcome == PrereqOutcome.Planned, "planned");
+
+            var lenovo = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = Firmware(Vendor.Lenovo, false), Fix = PrereqFix.Gpt });
+            Assert.True(lenovo.Steps.Count == 0 && lenovo.Refusals.Single().Contains("Lenovo"), "Lenovo: refused with the manual way");
+            Assert.True(lenovo.Refusals.Single().Contains("MBR2GPT /convert"), "manual guidance");
+
+            hp.PasswordSet = null;
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt }).Refusals.Single().Contains("password"),
+                "unknown password state can't be proven: refused before converting");
+            hp.PasswordSet = true;
+            var locked = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt });
+            Assert.True(locked.Outcome == PrereqOutcome.PasswordNeeded && locked.Steps.Count == 0, "password set, none given: nothing at all");
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, PasswordGiven = true }).Converts, "with the password");
+            hp.SureAdmin = true;
+            Assert.True(!PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, PasswordGiven = true }).Converts, "Sure Admin refused");
+
+            var dell = Firmware(Vendor.Dell, false);
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt }).Refusals.Single().Contains("Dell Command | Configure isn't installed"), "no cctk");
+            dell.CctkPresent = true;
+            Assert.True(!PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt }).Converts, "cctk's boot list unread: fail closed");
+            dell.DellActiveBootList = "legacy";
+            dell.CctkOptions.Add("LegacyOrom");
+            var dellPlan = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt });
+            Assert.Equal("BootOrder --ActiveBootList=uefi|--LegacyOrom=Disabled|--SecureBoot=Enabled",
+                string.Join("|", dellPlan.Steps.Where(s => s.Kind == StepKind.SwitchToUefi).Select(s => s.Value)), "Dell commands, only options read on this model");
+            Assert.True(!dellPlan.Steps.Any(s => s.Kind == StepKind.SuspendBitLocker), "no BitLocker, no suspend");
+
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.SystemDiskGpt = null), Firmware = hp, Fix = PrereqFix.Gpt }).Refusals.Any(), "unknown disk is never converted");
+            Assert.Equal(PrereqOutcome.NothingToDo, PrereqPlanner.Plan(new PrereqInputs { Hardware = CapableHardware(), Firmware = hp, Fix = PrereqFix.All }).Outcome, "capable device: nothing");
+
+            Assert.True(!PrereqPlanner.AfterConversion(false).RestartAllowed, "converted but not switched: never restart by itself");
+            Assert.True(PrereqPlanner.AfterConversion(false).Message.Contains("UEFI"), "tells how to switch");
+            Assert.True(PrereqPlanner.AfterConversion(true).RestartAllowed, "switched: restart");
+            Assert.True(Mbr2GptCodes.Describe(6).Contains("encrypted"), "MBR2GPT code 6");
+        }
+
+        public static void PlannerTpmAndSecureBoot()
+        {
+            var hidden = Tweak(f => { f.TpmFound = false; f.TpmMajorVersion = 0; f.TpmEnabled = null; f.TpmActivated = null; f.TpmReady = null; });
+            var hp = Firmware(Vendor.Hp, false, Setting("TPM Device", "Hidden", "Hidden", "Available"), Setting("TPM State", "Disable", "Disable", "Enable"));
+            Assert.Equal("VendorSet,VendorSet,Restart", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = hidden, Firmware = hp, Fix = PrereqFix.Tpm })), "HP turns a hidden TPM on");
+            var noVendor = PrereqPlanner.Plan(new PrereqInputs { Hardware = hidden, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Tpm });
+            Assert.True(noVendor.Steps.Count == 0 && noVendor.Refusals.Single().Contains("firmware settings"), "hidden TPM without vendor tools: by hand");
+
+            var off = Tweak(f => f.TpmEnabled = false);
+            Assert.Equal("TpmPhysicalPresence,Restart", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = off, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Tpm })),
+                "Windows sees it off: physical presence request, the logged fallback");
+            Assert.Equal("TpmInitialize", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.TpmReady = false), Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Tpm })), "provision only");
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.TpmMajorVersion = 1), Firmware = hp, Fix = PrereqFix.Tpm }).Refusals.Single().Contains("1.2"), "TPM 1.2");
+
+            var dell = Firmware(Vendor.Dell, false, Setting("TpmSecurity", "Enabled", "Disabled", "Enabled"), Setting("TpmActivation", "Disabled", "Disabled", "Enabled"));
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = off, Firmware = dell, Fix = PrereqFix.Tpm }).Refusals.Single().Contains("admin password"), "Dell activation without a password set");
+
+            var sbOff = Tweak(f => f.SecureBootOn = false);
+            var lenovo = Firmware(Vendor.Lenovo, true, Setting("SecureBoot", "Disable", "Disable", "Enable"));
+            Assert.Equal(PrereqOutcome.PasswordNeeded, PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = lenovo, Fix = PrereqFix.SecureBoot }).Outcome, "supervisor password set");
+            Assert.Equal("VendorSet,VendorSave,Restart", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = lenovo, Fix = PrereqFix.SecureBoot, PasswordGiven = true })),
+                "Lenovo saves once after the writes");
+            Assert.Equal("OfferFirmwareSetup", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.SecureBoot })),
+                "no vendor setting: the firmware screen, as the operator's choice");
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = lenovo, Fix = PrereqFix.SecureBoot }).Refusals.Single().Contains("UEFI"), "legacy boot first");
+
+            var converted = PrereqPlanner.Plan(new PrereqInputs { Hardware = CapableHardware(), Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Gpt, ConvertedEarlier = true });
+            Assert.Equal("ResumeBitLocker", Kinds(converted), "after the conversion boots UEFI: BitLocker's protector for the new boot");
+        }
+
+        public static void DellCatalogPicksCommandConfigure()
+        {
+            Stream Open() => File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "dell-catalog-trimmed.xml"));
+            using (var s = Open())
+            {
+                var listed = DellCatalog.FindCommandConfigure(s, "0BCC", x64: true);
+                Assert.Equal("5.2.2.292", listed.Version.ToString(), "newest listing this system");
+                Assert.Equal("https://downloads.dell.com/FOLDER14333137M/1/Dell-Command-Configure-Application_F2V9N_WIN64_5.2.2.292_A00.EXE", listed.Url, "baseLocation + path");
+                Assert.Equal("d2f66423d2d29c887f7b84b30f9fd40e", listed.Md5, "catalog MD5");
+                Assert.True(listed.ListsThisSystem, "matched");
+            }
+            using (var s = Open())
+                Assert.Equal("4.6.0.277", DellCatalog.FindCommandConfigure(s, "07A8", x64: true).Version.ToString(), "the package that lists an older system");
+            using (var s = Open())
+            {
+                var unlisted = DellCatalog.FindCommandConfigure(s, "FFFF", x64: true);
+                Assert.True(unlisted.Version.ToString() == "5.2.2.292" && !unlisted.ListsThisSystem, "unlisted: newest, flagged for the log");
+            }
+            using (var s = Open())
+                Assert.Equal("4.6.0.277", DellCatalog.FindCommandConfigure(s, "0BCC", x64: false).Version.ToString(), "32-bit Windows: LWXP only");
+        }
+
+        public static void SecretsNeverReachTheLog()
+        {
+            var masked = Secrets.MaskArgs(new[] { "prepare-win11", "/Fix", "All", "/BiosPassword", "Hunter2!", "/ProKey", HomeKey });
+            Assert.True(!string.Join(" ", masked).Contains("Hunter2!"), "BIOS password hidden");
+            Assert.True(!string.Join(" ", masked).Contains("ABCDE"), "Pro key masked as before");
+            Assert.Equal("BootOrder --ActiveBootList=uefi --ValSetupPwd=********", Secrets.Mask("BootOrder --ActiveBootList=uefi --ValSetupPwd=Hunter2!", "Hunter2!"), "cctk line");
+        }
+
         public static void FinishTaskXml()
         {
             var xml = XDocument.Parse(TaskXml.FinishTask(@"C:\ProgramData\Win10Upgrade\Win10Upgrade.exe", new DateTime(2026, 11, 17, 10, 0, 0)));
