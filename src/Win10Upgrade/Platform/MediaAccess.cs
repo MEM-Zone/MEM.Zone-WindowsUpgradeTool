@@ -125,8 +125,8 @@ namespace Win10Upgrade.Platform
                 throw new ToolException($"The ISO is on a share and C: has {Text.Gb(free)} free; copying it locally needs {Text.Gb(needed)}.");
 
             log.Info($"Copying the ISO from the share to {target}");
-            Fs.CopyFile(iso, target, p => ConsoleUi.Progress("Copying ISO", p));
-            ConsoleUi.EndProgress();
+            Fs.CopyFile(iso, target, p => Ui.Progress("Copying ISO", p));
+            Ui.EndProgress();
             return target;
         }
 
@@ -142,8 +142,8 @@ namespace Win10Upgrade.Platform
             }
 
             log.Info("Verifying the ISO hash…");
-            var actual = Fs.Sha256(iso, p => ConsoleUi.Progress("SHA-256", p));
-            ConsoleUi.EndProgress();
+            var actual = Fs.Sha256(iso, p => Ui.Progress("SHA-256", p));
+            Ui.EndProgress();
             bool ok = string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
             if (ok)
             {
@@ -208,7 +208,19 @@ Get-WindowsImage -ImagePath $p | ForEach-Object {{
         private static void ReadToolFolder(MediaSession session)
         {
             var tool = session.ToolDir;
-            session.Facts.EsuKeyOnMedia = File.Exists(Path.Combine(tool, "esu.dat"));
+            var esu = Path.Combine(tool, "esu.dat");
+            session.Facts.EsuKeyOnMedia = File.Exists(esu);
+            if (session.Facts.EsuKeyOnMedia)
+            {
+                try
+                {
+                    session.Facts.EsuYears = EsuBlob.Years(File.ReadAllText(esu)).DefaultIfEmpty(0).Max();
+                }
+                catch (Exception ex) when (ex is FormatException || ex is System.Runtime.Serialization.SerializationException)
+                {
+                    throw new ToolException($"{esu} is unreadable ({ex.Message}). Build the ISO again.", ex);
+                }
+            }
             var index = Path.Combine(tool, "packages.json");
             if (!File.Exists(index)) return;
             session.Packages = Json.ReadFile<PackageIndex>(index);

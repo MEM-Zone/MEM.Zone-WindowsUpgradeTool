@@ -16,21 +16,21 @@ namespace Win10Upgrade.Platform
 
         public string File { get; }
 
-        public void Info(string message) => Write("INFO", message, ConsoleColor.Gray);
-        public void Success(string message) => Write("INFO", message, ConsoleColor.Green);
-        public void Warn(string message) => Write("WARN", message, ConsoleColor.Yellow);
-        public void Error(string message) => Write("ERROR", message, ConsoleColor.Red);
+        public void Info(string message) => Write("INFO", message, MessageLevel.Info);
+        public void Success(string message) => Write("INFO", message, MessageLevel.Success);
+        public void Warn(string message) => Write("WARN", message, MessageLevel.Warning);
+        public void Error(string message) => Write("ERROR", message, MessageLevel.Error);
 
         /// <summary>File only.</summary>
         public void Detail(string message) => Write("DEBUG", message, null);
 
-        private void Write(string level, string message, ConsoleColor? color)
+        private void Write(string level, string message, MessageLevel? shown)
         {
             lock (_gate)
             {
                 System.IO.File.AppendAllText(File, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
             }
-            if (color.HasValue) ConsoleUi.Line(message, color.Value);
+            if (shown.HasValue) Ui.Message(shown.Value, message);
         }
     }
 }

@@ -5,51 +5,90 @@ using Win10Upgrade.Core;
 
 namespace Win10Upgrade.Platform
 {
-    internal static class ConsoleUi
+    internal enum MessageLevel { Info, Success, Warning, Error }
+
+    /// <summary>Where the flows report to and ask from: the console (headless) or the window.</summary>
+    internal interface IUiSink
     {
-        private static readonly object Gate = new object();
-        private static bool _progressOpen;
+        bool Interactive { get; }
+        void Message(MessageLevel level, string text);
+        void Progress(string label, int percent);
+        void EndProgress();
+        bool Confirm(string question);
+        string ReadSecret(string prompt);
+        void Checks(IList<CheckResult> checks);
+    }
 
-        public static bool Interactive => Environment.UserInteractive && !Console.IsInputRedirected;
+    internal static class Ui
+    {
+        public static IUiSink Sink { get; set; } = new ConsoleSink();
 
-        public static void Line(string text, ConsoleColor color)
+        public static bool Interactive => Sink.Interactive;
+        public static void Message(MessageLevel level, string text) => Sink.Message(level, text);
+        public static void Progress(string label, int percent) => Sink.Progress(label, percent);
+        public static void EndProgress() => Sink.EndProgress();
+        public static bool Confirm(string question) => Sink.Confirm(question);
+        public static string ReadSecret(string prompt) => Sink.ReadSecret(prompt);
+        public static void PrintChecks(IList<CheckResult> checks) => Sink.Checks(checks);
+
+        public static string Tag(Severity s)
         {
-            lock (Gate)
+            switch (s)
+            {
+                case Severity.Pass: return "[ OK ]";
+                case Severity.Info: return "[INFO]";
+                case Severity.Warn: return "[WARN]";
+                default: return "[STOP]";
+            }
+        }
+    }
+
+    /// <summary>Headless mode: the scheduled task, Setup's hook scripts and /Silent.</summary>
+    internal sealed class ConsoleSink : IUiSink
+    {
+        private readonly object _gate = new object();
+        private bool _progressOpen;
+
+        public bool Interactive => Environment.UserInteractive && !Console.IsInputRedirected;
+
+        public void Message(MessageLevel level, string text)
+        {
+            lock (_gate)
             {
                 EndProgressLocked();
                 var previous = Console.ForegroundColor;
-                Console.ForegroundColor = color;
+                Console.ForegroundColor = Color(level);
                 Console.WriteLine(text);
                 Console.ForegroundColor = previous;
             }
         }
 
-        public static void Progress(string label, int percent)
+        public void Progress(string label, int percent)
         {
             if (!Interactive) return;
-            lock (Gate)
+            lock (_gate)
             {
                 Console.Write("\r" + (label + " " + Math.Max(0, Math.Min(100, percent)) + "%").PadRight(60));
                 _progressOpen = true;
             }
         }
 
-        public static void EndProgress()
+        public void EndProgress()
         {
-            lock (Gate) EndProgressLocked();
+            lock (_gate) EndProgressLocked();
         }
 
-        private static void EndProgressLocked()
+        private void EndProgressLocked()
         {
             if (!_progressOpen) return;
             Console.WriteLine();
             _progressOpen = false;
         }
 
-        public static bool Confirm(string question)
+        public bool Confirm(string question)
         {
             if (!Interactive) return false;
-            lock (Gate)
+            lock (_gate)
             {
                 EndProgressLocked();
                 Console.Write(question + " [y/N] ");
@@ -59,10 +98,10 @@ namespace Win10Upgrade.Platform
         }
 
         /// <summary>Reads a product key without echoing it.</summary>
-        public static string ReadSecret(string prompt)
+        public string ReadSecret(string prompt)
         {
             if (!Interactive) throw new ToolException("A product key prompt needs an interactive console.");
-            lock (Gate)
+            lock (_gate)
             {
                 EndProgressLocked();
                 Console.Write(prompt);
@@ -87,36 +126,50 @@ namespace Win10Upgrade.Platform
             return sb.ToString();
         }
 
-        public static void PrintChecks(IEnumerable<CheckResult> checks)
+        public void Checks(IList<CheckResult> checks)
         {
-            foreach (var c in checks)
+            lock (_gate)
             {
-                lock (Gate)
+                EndProgressLocked();
+                Console.WriteLine();
+                foreach (var c in checks)
                 {
-                    EndProgressLocked();
                     var previous = Console.ForegroundColor;
                     Console.ForegroundColor = Color(c.Severity);
-                    Console.Write(Tag(c.Severity));
+                    Console.Write(Ui.Tag(c.Severity));
                     Console.ForegroundColor = previous;
                     Console.WriteLine(" " + c.Title);
-                    if (c.Detail.Length > 0)
-                    {
-                        Console.ForegroundColor = ConsoleColor.DarkGray;
-                        Console.WriteLine("       " + c.Detail);
-                        Console.ForegroundColor = previous;
-                    }
+                    if (c.Detail.Length == 0) continue;
+                    Console.ForegroundColor = ConsoleColor.DarkGray;
+                    Console.WriteLine("       " + c.Detail);
+                    Console.ForegroundColor = previous;
                 }
+                Console.WriteLine();
             }
         }
 
-        public static string Tag(Severity s)
+        /// <summary>Keeps the window open when the exe was started from Explorer or Run rather than a prompt.</summary>
+        public static void PauseIfOwnConsole()
         {
-            switch (s)
+            if (!Environment.UserInteractive || Console.IsInputRedirected || !OwnsConsole()) return;
+            Console.Write("Press Enter to close.");
+            Console.ReadLine();
+        }
+
+        public static bool OwnsConsole()
+        {
+            var ids = new uint[2];
+            return Native.GetConsoleProcessList(ids, (uint)ids.Length) == 1;
+        }
+
+        private static ConsoleColor Color(MessageLevel level)
+        {
+            switch (level)
             {
-                case Severity.Pass: return "[ OK ]";
-                case Severity.Info: return "[INFO]";
-                case Severity.Warn: return "[WARN]";
-                default: return "[STOP]";
+                case MessageLevel.Success: return ConsoleColor.Green;
+                case MessageLevel.Warning: return ConsoleColor.Yellow;
+                case MessageLevel.Error: return ConsoleColor.Red;
+                default: return ConsoleColor.Gray;
             }
         }
 
@@ -129,16 +182,6 @@ namespace Win10Upgrade.Platform
                 case Severity.Warn: return ConsoleColor.Yellow;
                 default: return ConsoleColor.Red;
             }
-        }
-
-        /// <summary>Keeps the window open when the exe was double-clicked rather than run from a prompt.</summary>
-        public static void PauseIfOwnConsole()
-        {
-            if (!Interactive) return;
-            var ids = new uint[2];
-            if (Native.GetConsoleProcessList(ids, (uint)ids.Length) != 1) return;
-            Console.Write("Press Enter to close.");
-            Console.ReadLine();
         }
     }
 

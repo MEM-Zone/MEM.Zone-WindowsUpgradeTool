@@ -6,7 +6,7 @@ namespace Win10Upgrade.Core
     public static class Keys
     {
         // Public KMS client setup keys (GVLK) from Microsoft's KMS client activation docs.
-        public const string ProGvlk = "W269N-WFGWX-YVC9B-4J6C9-PCKJ9";
+        public const string ProGvlk = "W269N-WFGWX-YVC9B-4J6C9-T83GX";
         public const string EnterpriseGvlk = "NPPR9-FWDCX-D2C8J-H872K-2YT43";
 
         // Windows 10 commercial ESU activation IDs, same for every eligible edition.

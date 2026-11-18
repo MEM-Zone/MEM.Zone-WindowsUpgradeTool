@@ -41,9 +41,9 @@ namespace Win10Upgrade.Platform
             using (var input = response.GetResponseStream())
             using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
             {
-                Fs.Pump(input, output, response.ContentLength, p => ConsoleUi.Progress("  " + Path.GetFileName(destination), p));
+                Fs.Pump(input, output, response.ContentLength, p => Ui.Progress("  " + Path.GetFileName(destination), p));
             }
-            ConsoleUi.EndProgress();
+            Ui.EndProgress();
             if (File.Exists(destination)) File.Delete(destination);
             File.Move(partial, destination);
         }

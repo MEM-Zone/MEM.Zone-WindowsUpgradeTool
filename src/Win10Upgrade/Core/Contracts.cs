@@ -32,6 +32,7 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 9)] public List<string> UpdatesApplied { get; set; } = new List<string>();
         [DataMember(Order = 10)] public List<string> Warnings { get; set; } = new List<string>();
         [DataMember(Order = 11)] public bool EsuKeyIncluded { get; set; }
+        /// <summary>Last ESU year with a key in the ISO; the keys run from Year 1.</summary>
         [DataMember(Order = 12)] public int EsuYear { get; set; }
         [DataMember(Order = 13)] public bool EnablementPackageIncluded { get; set; }
         [DataMember(Order = 14)] public string ResultShare { get; set; }
@@ -59,6 +60,31 @@ namespace Win10Upgrade.Core
         public List<PackageEntry> FindAll(string role) => Packages.Where(p => p.Role == role).ToList();
 
         public const string ManifestSuffix = ".manifest.json";
+    }
+
+    public static class Staging
+    {
+        /// <summary>
+        /// Packages the post-upgrade stage copies to the device. On the ISO lane, what patch-iso already applied to the chosen
+        /// image is skipped per package, so an update that failed offline is still installed on the device.
+        /// </summary>
+        public static List<PackageEntry> Select(PackageIndex media, Lane lane, ImageInfo image, MediaManifest manifest)
+        {
+            var selected = new List<PackageEntry>();
+            foreach (var role in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu })
+            {
+                foreach (var entry in media.FindAll(role))
+                {
+                    if (lane == Lane.Iso && image != null)
+                    {
+                        if (role == PackageRoles.BaseLcu && image.SpBuild >= Thresholds.EsuReadyUbr) continue;
+                        if (manifest != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
+                    }
+                    selected.Add(entry);
+                }
+            }
+            return selected;
+        }
     }
 
     /// <summary>%ProgramData%\Win10Upgrade\state.json, the post-upgrade state machine.</summary>

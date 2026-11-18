@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -112,6 +113,8 @@ namespace Win10Upgrade.Core
         public bool HasSetupExe { get; set; }
         public List<ImageInfo> Images { get; set; } = new List<ImageInfo>();
         public bool EsuKeyOnMedia { get; set; }
+        /// <summary>Last ESU year with a key on the media; the keys run from Year 1.</summary>
+        public int EsuYears { get; set; }
         public bool HasEnablementPackage { get; set; }
         public bool HasBaseLcuPackage { get; set; }
         public bool HasEsuPrepPackage { get; set; }
@@ -142,6 +145,7 @@ namespace Win10Upgrade.Core
         public string HomeProKey { get; set; }
         public string TempDrive { get; set; }
         public long TempDriveFreeBytes { get; set; }
+        public DateTime Today { get; set; } = DateTime.Today;
 
         public bool TempDriveSelected => !string.IsNullOrEmpty(TempDrive);
     }

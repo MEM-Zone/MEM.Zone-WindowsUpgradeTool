@@ -22,6 +22,7 @@ namespace Win10Upgrade.Platform
         /// <summary>Folder inside the media that holds esu.dat, packages.json and Packages\.</summary>
         public const string MediaToolFolder = "Win10Upgrade";
         public const string TaskName = "Win10Upgrade-Finish";
+        public const string ConfirmTaskName = "Win10Upgrade-Confirm";
 
         public static string System32 => Environment.SystemDirectory;
         public static string Dism => Path.Combine(System32, "dism.exe");

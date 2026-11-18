@@ -1,0 +1,52 @@
+using System.IO;
+using Win10Upgrade.Core;
+using Win10Upgrade.Platform;
+
+namespace Win10Upgrade.Flows
+{
+    /// <summary>
+    /// The operator confirms the upgrade: the rollback files (Windows.old and Setup's files) go and the upgrade becomes final.
+    /// After an ISO upgrade the confirm task opens the window for this at every administrator logon until it's done.
+    /// </summary>
+    internal static class ConfirmFlow
+    {
+        public static bool RollbackPresent => Directory.Exists(Path.Combine(Paths.SystemDriveRoot, "Windows.old"));
+
+        public static int Run(Options o, Logger log)
+        {
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("confirm needs an elevated prompt.");
+                return ExitCode.Blocked;
+            }
+            if (!RollbackPresent)
+            {
+                log.Info("No rollback files on this device: nothing to remove.");
+                Tasks.Unregister(Paths.ConfirmTaskName, log);
+                return ExitCode.Ok;
+            }
+            if (!o.Yes && !Ui.Confirm("Does the device work as expected? Removing the rollback files frees the space, " +
+                                      "and the device can no longer go back to the previous Windows version."))
+            {
+                log.Info("Rollback files kept. You'll be asked again at the next administrator logon.");
+                return ExitCode.Cancelled;
+            }
+
+            using (new KeepAwake())
+            {
+                var r = Proc.Dism("/Online /Remove-OSUninstall", log);
+                if (r.ExitCode != 0) log.Warn($"DISM couldn't remove the uninstall option ({r.Hex}); Disk Cleanup removes the files.");
+                var result = CleanupFlow.VolumeCache(CleanupRules.RollbackHandlers, log);
+                log.Detail($"Disk Cleanup: {result.Status}, {result.Detail}");
+            }
+            if (RollbackPresent)
+            {
+                log.Error(@"C:\Windows.old is still there; see the log. You'll be asked again at the next administrator logon.");
+                return ExitCode.Failed;
+            }
+            Tasks.Unregister(Paths.ConfirmTaskName, log);
+            log.Success("Rollback files removed. The upgrade is final.");
+            return ExitCode.Ok;
+        }
+    }
+}

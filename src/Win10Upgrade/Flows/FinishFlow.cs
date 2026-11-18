@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Win10Upgrade.Core;
 using Win10Upgrade.Platform;
@@ -20,18 +21,25 @@ namespace Win10Upgrade.Flows
             public const string BaseLcu = "BaseLcu";
             public const string EsuPrep = "EsuPrep";
             public const string LatestLcu = "LatestLcu";
+            /// <summary>The newest LCU failed once; it's retried a single time after ESU is activated.</summary>
+            public const string LatestLcuFailed = "LatestLcuFailed";
+            public const string LatestLcuRetried = "LatestLcuRetried";
             public const string Esu = "Esu";
         }
 
-        /// <summary>Called by setupcomplete.cmd: only registers the task, so Setup isn't held up by activation timeouts.</summary>
+        /// <summary>
+        /// Called by setupcomplete.cmd: only registers the tasks, so Setup isn't held up by activation timeouts. The confirm
+        /// task opens the window at the first administrator logon so the operator can approve removing Windows.old.
+        /// </summary>
         public static int RegisterOnly(Logger log)
         {
             if (!File.Exists(Paths.State)) return ExitCode.Ok;
             Tasks.RegisterFinish(log);
+            if (Json.ReadFile<FinishState>(Paths.State).Lane == nameof(Lane.Iso)) Tasks.RegisterConfirm(log);
             return ExitCode.Ok;
         }
 
-        public static int Run(Logger log, bool interactive)
+        public static int Run(Logger log, bool interactive, bool noRestart)
         {
             if (!File.Exists(Paths.State))
             {
@@ -48,12 +56,12 @@ namespace Win10Upgrade.Flows
                     log.Info("Another finish run is in progress.");
                     return ExitCode.Ok;
                 }
-                try { return RunLocked(log, interactive); }
+                try { return RunLocked(log, interactive, noRestart); }
                 finally { mutex.ReleaseMutex(); }
             }
         }
 
-        private static int RunLocked(Logger log, bool interactive)
+        private static int RunLocked(Logger log, bool interactive, bool noRestart)
         {
             var state = Json.ReadFile<FinishState>(Paths.State);
             if (state.Terminal)
@@ -64,7 +72,7 @@ namespace Win10Upgrade.Flows
 
             try
             {
-                return Steps(state, log, interactive);
+                return Steps(state, log, interactive, noRestart);
             }
             catch (ToolException ex)
             {
@@ -77,7 +85,7 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static int Steps(FinishState state, Logger log, bool interactive)
+        private static int Steps(FinishState state, Logger log, bool interactive, bool noRestart)
         {
             var lane = (Lane)Enum.Parse(typeof(Lane), state.Lane);
             var packagesFile = Path.Combine(Paths.Packages, "packages.json");
@@ -100,7 +108,7 @@ namespace Win10Upgrade.Flows
                     EsuPrepInstalled = state.EsuRequested && Licensing.HotfixInstalled(Thresholds.EsuPrepKb),
                     EsuPrepDone = state.IsDone(Step.EsuPrep),
                     HasEsuPrepPackage = packages.Find(PackageRoles.EsuPrep) != null,
-                    LatestLcuDone = state.IsDone(Step.LatestLcu),
+                    LatestLcuDone = state.IsDone(Step.LatestLcu) || state.IsDone(Step.LatestLcuFailed),
                     HasLatestLcuPackage = packages.Find(PackageRoles.LatestLcu) != null,
                 });
                 log.Detail($"Next step: {decision.Action} {decision.Reason}");
@@ -117,37 +125,47 @@ namespace Win10Upgrade.Flows
                     case FinishAction.WaitForRestart:
                         log.Info(decision.Reason);
                         if (!interactive) return ExitCode.Ok;
-                        if (ConsoleUi.Confirm("Restart now?")) Tasks.Restart(log, 15, "continue the post-upgrade steps");
+                        if (!noRestart && Ui.Confirm("Restart now?")) Tasks.Restart(log, 15, "continue the post-upgrade steps");
                         return ExitCode.RestartRequired;
 
                     case FinishAction.Fail:
                         return Terminal(state, "Failed", decision.Reason, log);
 
                     case FinishAction.InstallBaseLcu:
-                        if (Install(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log)) return RequestRestart(state, log, interactive);
+                        if (Install(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log)) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallEsuPrep:
-                        if (Install(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log)) return RequestRestart(state, log, interactive);
+                        if (Install(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log)) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallLatestLcu:
                         bool restart = false;
-                        foreach (var entry in packages.FindAll(PackageRoles.LatestLcu)) restart |= Install(state, null, entry, log);
-                        state.MarkDone(Step.LatestLcu);
+                        try
+                        {
+                            foreach (var entry in packages.FindAll(PackageRoles.LatestLcu)) restart |= Install(state, null, entry, log);
+                            state.MarkDone(Step.LatestLcu);
+                        }
+                        catch (ToolException ex)
+                        {
+                            // An ESU-era LCU may need the ESU licence. Never let it hold up KB5066791 (the fallback) or
+                            // activation: carry on and retry it once ESU is active.
+                            log.Warn(ex.Message + " Carrying on; it's tried again after ESU activation.");
+                            state.MarkDone(Step.LatestLcuFailed);
+                        }
                         Save(state);
-                        if (restart) return RequestRestart(state, log, interactive);
+                        if (restart) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     default:
                         if (lane == Lane.Iso) ExtendRollbackWindow(state, log);
-                        return Activate(state, decision.EsuBlockedReason, log);
+                        return Activate(state, decision.EsuBlockedReason, packages, log, interactive, noRestart);
                 }
             }
             throw new ToolException("Post-upgrade steps didn't settle after several rounds; see the log.");
         }
 
-        private static int Activate(FinishState state, string esuBlockedReason, Logger log)
+        private static int Activate(FinishState state, string esuBlockedReason, PackageIndex packages, Logger log, bool interactive, bool noRestart)
         {
             bool windowsActivated = ActivateWindows(log);
             bool esuActivated = state.IsDone(Step.Esu);
@@ -155,6 +173,23 @@ namespace Win10Upgrade.Flows
                 esuActivated = ActivateEsu(state, log);
 
             bool esuSatisfied = !state.EsuRequested || esuActivated;
+            if (windowsActivated && esuSatisfied && state.IsDone(Step.LatestLcuFailed) && !state.IsDone(Step.LatestLcuRetried))
+            {
+                state.MarkDone(Step.LatestLcuRetried);
+                Save(state);
+                try
+                {
+                    bool restart = false;
+                    foreach (var entry in packages.FindAll(PackageRoles.LatestLcu)) restart |= Install(state, null, entry, log);
+                    state.MarkDone(Step.LatestLcu);
+                    Save(state);
+                    if (restart) return RequestRestart(state, log, interactive, noRestart);
+                }
+                catch (ToolException ex)
+                {
+                    log.Warn(ex.Message + " Leaving it to WSUS or Windows Update.");
+                }
+            }
             if (windowsActivated && esuSatisfied)
                 return Terminal(state, "Success", state.EsuRequested ? "22H2, Windows and ESU activated." : "22H2, Windows activated.", log,
                     windowsActivated, esuActivated);
@@ -191,12 +226,13 @@ namespace Win10Upgrade.Flows
             return result == PackageResult.RestartRequired;
         }
 
-        private static int RequestRestart(FinishState state, Logger log, bool interactive)
+        private static int RequestRestart(FinishState state, Logger log, bool interactive, bool noRestart)
         {
             state.RestartRequestedUtc = Json.UtcNow();
             Save(state);
-            if (!interactive) Tasks.Restart(log, 120, "finish installing updates");
-            else if (ConsoleUi.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
+            if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'Win10Upgrade finish').");
+            else if (!interactive) Tasks.Restart(log, 120, "finish installing updates");
+            else if (Ui.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
             else log.Info("Restart when convenient; the task continues afterwards (or run 'Win10Upgrade finish').");
             return ExitCode.RestartRequired;
         }
@@ -225,31 +261,37 @@ namespace Win10Upgrade.Flows
                 log.Warn("esu.dat is missing; ESU can't be activated by this tool.");
                 return false;
             }
-            var key = EsuBlob.Unprotect(File.ReadAllText(Paths.Esu));
-            try
+            // ESU is cumulative: every year is installed and activated, Year 1 first. One year failing doesn't stop the
+            // others; what counts is the year in effect (or the last one on the media).
+            var keys = EsuBlob.Unprotect(File.ReadAllText(Paths.Esu));
+            bool allLicensed = true;
+            foreach (var key in keys)
             {
-                if (!Licensing.IsLicensed(key.ActivationId))
+                if (Licensing.IsLicensed(key.ActivationId)) continue;
+                try
                 {
                     if (!Licensing.HasKey(key.ActivationId))
                     {
                         Licensing.InstallProductKey(key.Mak);
-                        log.Info($"ESU key {Keys.Mask(key.Mak)} installed.");
+                        log.Info($"ESU Year {key.Year} key {Keys.Mask(key.Mak)} installed.");
                     }
                     Licensing.Activate(key.ActivationId);
                 }
+                catch (Exception ex) when (Licensing.IsWmiError(ex))
+                {
+                    log.Warn($"ESU Year {key.Year} activation failed: " + Licensing.Describe(ex));
+                }
+                if (Licensing.IsLicensed(key.ActivationId)) log.Success($"ESU Year {key.Year} activated.");
+                else allLicensed = false;
             }
-            catch (Exception ex) when (Licensing.IsWmiError(ex))
-            {
-                log.Warn("ESU activation failed: " + Licensing.Describe(ex));
-                return false;
-            }
+            var inEffect = keys.Last(k => k.Year <= Math.Max(1, Keys.EsuYearFor(DateTime.Today)));
+            if (!Licensing.IsLicensed(inEffect.ActivationId)) return false;
+            if (!allLicensed) log.Warn($"ESU Year {inEffect.Year} is active, but an earlier year didn't activate; see the log.");
 
-            if (!Licensing.IsLicensed(key.ActivationId)) return false;
             Licensing.ClearKeyFromRegistry();
             File.Delete(Paths.Esu);
             state.MarkDone(Step.Esu);
             Save(state);
-            log.Success($"ESU Year {key.Year} activated.");
             return true;
         }
 

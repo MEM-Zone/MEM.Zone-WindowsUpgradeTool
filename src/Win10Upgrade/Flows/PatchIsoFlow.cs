@@ -9,9 +9,10 @@ using Win10Upgrade.Platform;
 namespace Win10Upgrade.Flows
 {
     /// <summary>
-    /// Runs on a technician PC (Windows 10 2004+ or 11, elevated). Services the Pro and Enterprise images of a stock
-    /// 22H2 ISO with KB5066791, KB5072653, the latest LCU and .NET CU, adds the update packages and the scrambled
-    /// ESU key to the media, and writes the ISO plus &lt;iso&gt;.manifest.json.
+    /// Runs on a technician PC (Windows 10 2004+ or 11, elevated). Keeps the Pro and/or Enterprise images of a stock 22H2
+    /// ISO and strips the others, services them with the newest LCU (KB5066791 only when it doesn't apply), KB5072653 and
+    /// the .NET CU, adds the update packages and the scrambled ESU keys to the media, and writes the ISO plus
+    /// &lt;iso&gt;.manifest.json.
     /// </summary>
     internal static class PatchIsoFlow
     {
@@ -27,13 +28,15 @@ namespace Win10Upgrade.Flows
             var source = Path.GetFullPath(o.Iso);
             if (!File.Exists(source)) throw new ToolException($"ISO not found: {source}");
 
-            string esuMak = null;
-            int esuYear = 0;
+            List<string> esuMaks = null;
             if (o.Esu)
             {
-                esuYear = o.EsuYear != 0 ? o.EsuYear : Keys.EsuYearFor(DateTime.Today);
-                esuMak = Keys.Normalize(ConsoleUi.ReadSecret($"ESU MAK for Year {esuYear}: "));
-                if (!Keys.IsWellFormed(esuMak)) throw new ToolException("The ESU key must look like XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.");
+                // ESU is cumulative: Year 1 up to the last year bought.
+                esuMaks = o.EsuMaks ?? Enumerable.Range(1, o.EsuYear != 0 ? o.EsuYear : Keys.EsuYearFor(DateTime.Today))
+                    .Select(year => Ui.ReadSecret($"ESU MAK for Year {year}: ")).ToList();
+                esuMaks = esuMaks.Select(Keys.Normalize).ToList();
+                var problem = EsuBlob.Problem(esuMaks);
+                if (problem != null) throw new ToolException(problem);
             }
 
             var outDir = Path.GetFullPath(o.Out);
@@ -41,7 +44,8 @@ namespace Win10Upgrade.Flows
             var free = new DriveInfo(Path.GetPathRoot(outDir)).AvailableFreeSpace;
             if (free < WorkFreeBytes) throw new ToolException($"{outDir} has {Text.Gb(free)} free; patch-iso needs {Text.Gb(WorkFreeBytes)}.");
 
-            var work = Path.Combine(outDir, "work");
+            // A name only this tool creates: the folder is deleted at the start and the end of every build.
+            var work = Path.Combine(outDir, "Win10Upgrade-build");
             var media = Path.Combine(work, "media");
             var mount = Path.Combine(work, "mount");
             var updates = Path.Combine(outDir, "updates");
@@ -53,12 +57,17 @@ namespace Win10Upgrade.Flows
 
             var installImage = MediaAccess.FindInstallImage(media);
             var images = MediaAccess.ReadImages(installImage, log);
-            var selected = images.Where(i => i.EditionId == "Professional" || i.EditionId == "Enterprise").ToList();
-            if (selected.Count == 0) throw new ToolException("The ISO has no Pro or Enterprise image; use the business (volume licensing) 22H2 ISO.");
+            // Default: whichever of Pro and Enterprise the ISO has. Chosen editions must all be there.
+            var editions = o.Editions ?? new List<string> { "Professional", "Enterprise" };
+            var selected = images.Where(i => editions.Contains(i.EditionId)).ToList();
+            var missing = editions.Where(e => selected.All(i => i.EditionId != e)).ToList();
+            if (selected.Count == 0 || (o.Editions != null && missing.Count > 0))
+                throw new ToolException($"The ISO has no {string.Join(" or ", missing)} image; use the business (volume licensing) 22H2 ISO."); 
             if (selected.Any(i => i.Build != Thresholds.TargetBuild)) throw new ToolException("The ISO isn't Windows 10 22H2 (build 19045).");
             var arch = selected[0].Architecture;
             var language = selected[0].Languages.FirstOrDefault() ?? "unknown";
-            log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language})");
+            log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
+                     $"{images.Count - selected.Count} other index(es) stripped");
 
             var packages = UpdateResolver.Resolve(o, arch, updates, log);
             var warnings = new List<string> { "WinRE not updated: no Windows 10 22H2 Safe OS Dynamic Update after October 2025." };
@@ -84,7 +93,7 @@ namespace Win10Upgrade.Flows
             File.Move(final, Path.Combine(media, @"sources\install.wim"));
 
             var toolDir = Path.Combine(media, Paths.MediaToolFolder);
-            StageTools(toolDir, packages, updates, esuMak, esuYear, log);
+            StageTools(toolDir, packages, updates, esuMaks, log);
 
             var isoName = $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
             var isoPath = Path.Combine(outDir, isoName);
@@ -97,8 +106,8 @@ namespace Win10Upgrade.Flows
                 Images = servicedImages.Select(i => i.ToString()).ToList(),
                 UpdatesApplied = applied.Distinct().ToList(),
                 Warnings = warnings,
-                EsuKeyIncluded = esuMak != null,
-                EsuYear = esuYear,
+                EsuKeyIncluded = esuMaks != null,
+                EsuYear = esuMaks?.Count ?? 0,
                 EnablementPackageIncluded = packages.Find(PackageRoles.Enablement) != null,
                 ResultShare = o.ResultShare,
             };
@@ -119,15 +128,15 @@ namespace Win10Upgrade.Flows
                 BuildIso(oscdimg, media, isoPath, arch, log);
                 log.Info("Hashing the ISO…");
                 manifest.IsoFile = isoName;
-                manifest.Sha256 = Fs.Sha256(isoPath, p => ConsoleUi.Progress("SHA-256", p));
-                ConsoleUi.EndProgress();
+                manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
+                Ui.EndProgress();
                 Json.WriteFile(isoPath + PackageIndex.ManifestSuffix, manifest);
                 log.Success($"Patched ISO: {isoPath}");
             }
 
             Fs.DeleteDirectoryIfExists(work);
             foreach (var w in warnings) log.Warn(w);
-            log.Success($"Image level 19045.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}; ESU key {(esuMak != null ? "included" : "not included")}.");
+            log.Success($"Image level 19045.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}; ESU keys {(esuMaks != null ? $"Year 1–{esuMaks.Count}" : "not included")}.");
             return ExitCode.Ok;
         }
 
@@ -140,26 +149,20 @@ namespace Win10Upgrade.Flows
             bool committed = false;
             try
             {
-                // KB5066791 is a public LCU and must apply; everything after it is ESU-era and unverified offline,
-                // so a failure leaves a warning and the finish stage installs it on the device instead.
-                if (original.SpBuild < Thresholds.EsuReadyUbr)
+                // Superseded updates aren't applied: the newest LCU goes first, and KB5066791 (public, must apply) only when
+                // it didn't. ESU-era packages are unverified offline: the newest LCU gets a second try after KB5072653,
+                // which must follow an LCU at KB5066791 or later, and a final failure is installed on the device instead.
+                var latest = packages.FindAll(PackageRoles.LatestLcu);
+                bool lcuApplied = latest.Aggregate(false, (any, entry) => TryAdd(mount, original.EditionId, entry, updates, applied, null, log) | any);
+                if (!lcuApplied && original.SpBuild < Thresholds.EsuReadyUbr)
                     Add(mount, original.EditionId, packages.Find(PackageRoles.BaseLcu), updates, applied, log);
-                foreach (var role in new[] { PackageRoles.EsuPrep, PackageRoles.LatestLcu, PackageRoles.DotNet })
-                {
-                    foreach (var entry in packages.FindAll(role))
-                    {
-                        try
-                        {
-                            Add(mount, original.EditionId, entry, updates, applied, log);
-                        }
-                        catch (ToolException ex)
-                        {
-                            var message = $"{entry.Title} not added to {original.EditionId}: {ex.Message}";
-                            warnings.Add(message);
-                            log.Warn("  " + message);
-                        }
-                    }
-                }
+                foreach (var entry in packages.FindAll(PackageRoles.EsuPrep))
+                    TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                if (!lcuApplied)
+                    foreach (var entry in latest)
+                        TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                foreach (var entry in packages.FindAll(PackageRoles.DotNet))
+                    TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
                 var cleanup = Proc.Dism($"/Image:\"{mount}\" /Cleanup-Image /StartComponentCleanup /ResetBase", log);
                 if (cleanup.ExitCode != 0) warnings.Add($"Component cleanup on {original.EditionId} returned {cleanup.Hex}.");
                 Dism($"/Unmount-Image /MountDir:\"{mount}\" /Commit", log);
@@ -171,20 +174,43 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static void Add(string mount, string edition, PackageEntry entry, string updates, List<string> applied, Logger log)
+        /// <summary>True when the package went in; false when the image doesn't need it.</summary>
+        private static bool Add(string mount, string edition, PackageEntry entry, string updates, List<string> applied, Logger log)
         {
             var result = PackageInstaller.Offline(mount, Path.Combine(updates, entry.File), log, allowNotApplicable: true);
             if (result == PackageResult.NotApplicable)
             {
                 log.Info($"  not applicable: {entry.Title}");
-                return;
+                return false;
             }
             applied.Add($"{edition}:KB{entry.Kb}");
             log.Info($"  added {entry.Title}");
+            return true;
+        }
+
+        /// <param name="warnings">Null for a first try that gets a second one: the failure is only logged.</param>
+        private static bool TryAdd(string mount, string edition, PackageEntry entry, string updates, List<string> applied, List<string> warnings, Logger log)
+        {
+            try
+            {
+                return Add(mount, edition, entry, updates, applied, log);
+            }
+            catch (ToolException ex)
+            {
+                var message = $"{entry.Title} not added to {edition}: {ex.Message}";
+                if (warnings == null)
+                {
+                    log.Detail(message + " Trying again after KB" + Thresholds.EsuPrepKb + ".");
+                    return false;
+                }
+                warnings.Add(message);
+                log.Warn("  " + message);
+                return false;
+            }
         }
 
         /// <summary>Win10Upgrade\ on the media: this exe, update packages for the fast lane and finish stage, esu.dat.</summary>
-        private static void StageTools(string toolDir, PackageIndex packages, string updates, string esuMak, int esuYear, Logger log)
+        private static void StageTools(string toolDir, PackageIndex packages, string updates, List<string> esuMaks, Logger log)
         {
             var packageDir = Path.Combine(toolDir, "Packages");
             Directory.CreateDirectory(packageDir);
@@ -199,10 +225,10 @@ namespace Win10Upgrade.Flows
             }
             Json.WriteFile(Path.Combine(toolDir, "packages.json"), onMedia);
             File.Copy(Paths.RunningExe, Path.Combine(toolDir, "Win10Upgrade.exe"), true);
-            if (esuMak != null)
+            if (esuMaks != null)
             {
-                File.WriteAllText(Path.Combine(toolDir, "esu.dat"), EsuBlob.Protect(esuMak, esuYear));
-                log.Info($"ESU key {Keys.Mask(esuMak)} (Year {esuYear}) stored in the media.");
+                File.WriteAllText(Path.Combine(toolDir, "esu.dat"), EsuBlob.Protect(esuMaks));
+                log.Info($"ESU keys stored in the media: {string.Join(", ", esuMaks.Select((k, i) => $"Year {i + 1} {Keys.Mask(k)}"))}.");
             }
         }
 
@@ -328,9 +354,8 @@ namespace Win10Upgrade.Flows
             var found = File.Exists(described)
                 ? Json.ReadFile<PackageIndex>(described)
                 : UpdatePicker.ClassifyFolder(Directory.GetFiles(folder, "*.msu").Select(f => new KeyValuePair<string, long>(f, new FileInfo(f).Length)));
-            foreach (var entry in found.Packages)
+            foreach (var entry in UpdatePicker.MissingRoles(index, found, noDotNet))
             {
-                if (index.Find(entry.Role) != null || (noDotNet && entry.Role == PackageRoles.DotNet)) continue;
                 var source = Path.Combine(folder, entry.File);
                 if (!File.Exists(source)) throw new ToolException($"{described} lists {entry.File}, which isn't in the folder.");
                 var target = Path.Combine(updates, entry.File);

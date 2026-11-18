@@ -23,9 +23,9 @@ namespace Win10Upgrade.Platform
                     while (!p.WaitForExit(5000))
                     {
                         var percent = ReadProgress();
-                        if (percent.HasValue) ConsoleUi.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
+                        if (percent.HasValue) Ui.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
                     }
-                    ConsoleUi.EndProgress();
+                    Ui.EndProgress();
                     var outcome = SetupExitCodes.Describe(p.ExitCode, scanOnly);
                     log.Info($"Setup exit code {outcome.Hex}: {outcome.Title}");
                     return outcome;

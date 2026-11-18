@@ -91,6 +91,13 @@ namespace Win10Upgrade.Core
                    .OrderByDescending(e => e.LastUpdated)
                    .FirstOrDefault();
 
+        /// <summary>Entries of <paramref name="found"/> whose role <paramref name="index"/> doesn't have yet; a role can have several files.</summary>
+        public static List<PackageEntry> MissingRoles(PackageIndex index, PackageIndex found, bool noDotNet)
+        {
+            var present = new HashSet<string>(index.Packages.Select(p => p.Role));
+            return found.Packages.Where(e => !present.Contains(e.Role) && !(noDotNet && e.Role == PackageRoles.DotNet)).ToList();
+        }
+
         private static readonly Regex KbInFileName = new Regex(@"kb(?<kb>\d{6,8})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public static string KbFromFileName(string fileName)

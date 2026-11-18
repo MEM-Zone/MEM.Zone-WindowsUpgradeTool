@@ -8,18 +8,38 @@ namespace Win10Upgrade.Platform
 {
     internal static class Fs
     {
-        /// <summary>SYSTEM and Administrators only, inherited by everything below; the ESU blob lives here.</summary>
+        /// <summary>
+        /// SYSTEM and Administrators only, inherited by everything below; the ESU blob and the exe the SYSTEM task runs live here.
+        /// A folder someone else owns is refused: its owner could reopen the ACL and plant files before or after this call.
+        /// </summary>
         public static void EnsureSecureDir(string path)
         {
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
             var security = new DirectorySecurity();
             security.SetAccessRuleProtection(true, false);
-            foreach (var sid in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
+            foreach (var sid in new[] { system, admins })
             {
-                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null), FileSystemRights.FullControl,
+                security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
             }
-            if (Directory.Exists(path)) Directory.SetAccessControl(path, security);
-            else Directory.CreateDirectory(path, security);
+
+            if (!Directory.Exists(path))
+            {
+                security.SetOwner(admins);
+                Directory.CreateDirectory(path, security);
+                return;
+            }
+            var owner = Directory.GetAccessControl(path, AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+            if (!owner.Equals(system) && !owner.Equals(admins))
+                throw new ToolException($"{path} is owned by {AccountName(owner)}, not Administrators or SYSTEM. Delete the folder, then run again.");
+            Directory.SetAccessControl(path, security);
+        }
+
+        private static string AccountName(IdentityReference sid)
+        {
+            try { return sid.Translate(typeof(NTAccount)).Value; }
+            catch (IdentityNotMappedException) { return sid.Value; }
         }
 
         public static void CopyFile(string source, string destination, Action<int> progress)

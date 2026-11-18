@@ -7,20 +7,26 @@ namespace Win10Upgrade.Platform
 {
     internal static class Tasks
     {
-        public static void RegisterFinish(Logger log)
+        public static void RegisterFinish(Logger log) => Register(Paths.TaskName, TaskXml.FinishTask(Paths.ExeCopy, DateTime.Now.AddMinutes(5)), log);
+
+        public static void UnregisterFinish(Logger log) => Unregister(Paths.TaskName, log);
+
+        public static void RegisterConfirm(Logger log) => Register(Paths.ConfirmTaskName, TaskXml.ConfirmTask(Paths.ExeCopy), log);
+
+        private static void Register(string name, string xml, Logger log)
         {
-            var xmlPath = Path.Combine(Paths.WorkDir, "finish-task.xml");
-            File.WriteAllText(xmlPath, TaskXml.FinishTask(Paths.ExeCopy, DateTime.Now.AddMinutes(5)), Encoding.Unicode);
-            var r = Proc.Run(Paths.Schtasks, $"/Create /TN \"{Paths.TaskName}\" /XML \"{xmlPath}\" /F", log);
+            var xmlPath = Path.Combine(Paths.WorkDir, name + ".xml");
+            File.WriteAllText(xmlPath, xml, Encoding.Unicode);
+            var r = Proc.Run(Paths.Schtasks, $"/Create /TN \"{name}\" /XML \"{xmlPath}\" /F", log);
             File.Delete(xmlPath);
-            if (r.ExitCode != 0) throw new ToolException($"Couldn't register the {Paths.TaskName} task ({r.Hex}): {r.Tail()}");
-            log.Detail("Registered task " + Paths.TaskName);
+            if (r.ExitCode != 0) throw new ToolException($"Couldn't register the {name} task ({r.Hex}): {r.Tail()}");
+            log.Detail("Registered task " + name);
         }
 
-        public static void UnregisterFinish(Logger log)
+        public static void Unregister(string name, Logger log)
         {
-            var r = Proc.Run(Paths.Schtasks, $"/Delete /TN \"{Paths.TaskName}\" /F", log);
-            if (r.ExitCode != 0) log.Detail($"Task {Paths.TaskName} not removed ({r.Hex}); it may not exist.");
+            var r = Proc.Run(Paths.Schtasks, $"/Delete /TN \"{name}\" /F", log);
+            if (r.ExitCode != 0) log.Detail($"Task {name} not removed ({r.Hex}); it may not exist.");
         }
 
         public static void Restart(Logger log, int delaySeconds, string reason)

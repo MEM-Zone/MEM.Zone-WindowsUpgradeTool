@@ -45,6 +45,9 @@ namespace Win10Upgrade.Platform
         [DllImport("kernel32.dll")]
         public static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
 
+        [DllImport("kernel32.dll")]
+        public static extern bool FreeConsole();
+
         [DllImport("dnsapi.dll", EntryPoint = "DnsQuery_W", CharSet = CharSet.Unicode, ExactSpelling = true)]
         private static extern int DnsQuery(string name, ushort type, uint options, IntPtr extra, out IntPtr results, IntPtr reserved);
 

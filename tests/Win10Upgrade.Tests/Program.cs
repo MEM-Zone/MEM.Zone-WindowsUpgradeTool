@@ -67,7 +67,7 @@ namespace Win10Upgrade.Tests
         {
             var args = SetupCommand.Upgrade(new SetupParameters { ImageIndex = 3, ProductKey = Keys.ProGvlk, WorkDir = WorkDir });
             Assert.Equal(
-                @"/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable /ImageIndex 3 /PKey W269N-WFGWX-YVC9B-4J6C9-PCKJ9 " +
+                @"/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable /ImageIndex 3 /PKey W269N-WFGWX-YVC9B-4J6C9-T83GX " +
                 @"/BitLocker AlwaysSuspend /ShowOOBE None /Telemetry Disable /PostOOBE C:\ProgramData\Win10Upgrade\PostOOBE " +
                 @"/PostRollback C:\ProgramData\Win10Upgrade\Rollback /PostRollbackContext System /CopyLogs C:\ProgramData\Win10Upgrade\Logs\Setup",
                 args, "upgrade command");
@@ -110,7 +110,7 @@ namespace Win10Upgrade.Tests
 
         private static MediaFacts Media(bool enablement = false) => new MediaFacts
         {
-            ManifestFound = true, HashMatches = true, HasSetupExe = true, EsuKeyOnMedia = true, HasEnablementPackage = enablement,
+            ManifestFound = true, HashMatches = true, HasSetupExe = true, EsuKeyOnMedia = true, EsuYears = 3, HasEnablementPackage = enablement,
             HasBaseLcuPackage = true, HasEsuPrepPackage = true,
             Images = new List<ImageInfo>
             {
@@ -297,6 +297,13 @@ namespace Win10Upgrade.Tests
             foreach (var image in stock.Images) image.SpBuild = 2006;
             Assert.True(Has(Evaluate(Device(), stock), "esu", Severity.Warn), "stock image can't reach ESU level");
             Assert.True(Has(Evaluate(Device(), Media()), "esu", Severity.Pass), "patched image");
+
+            var yearOneOnly = Media();
+            yearOneOnly.EsuYears = 1;
+            var inYearTwo = new PreflightOptions { Today = new DateTime(2026, 11, 18) };
+            Assert.True(Has(Evaluate(Device(), yearOneOnly, inYearTwo), "esu", Severity.Warn), "keys stop before the year in effect");
+            inYearTwo.Today = new DateTime(2026, 10, 1);
+            Assert.True(Has(Evaluate(Device(), yearOneOnly, inYearTwo), "esu", Severity.Pass), "Year 1 key in Year 1");
         }
 
         public static void PreflightWin11Warning()
@@ -431,11 +438,71 @@ namespace Win10Upgrade.Tests
             Assert.Equal("5136493", index.Find(PackageRoles.LatestLcu).Kb, "largest remaining LCU");
         }
 
+        public static void FolderKeepsEveryFileOfAMissingRole()
+        {
+            var index = new PackageIndex { Packages = { new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791", File = "catalog.msu" } } };
+            var folder = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791", File = "folder.msu" },
+                    new PackageEntry { Role = PackageRoles.DotNet, Kb = "5128925", File = "ndp481.msu" },
+                    new PackageEntry { Role = PackageRoles.DotNet, Kb = "5128925", File = "ndp48.msu" },
+                },
+            };
+            var added = UpdatePicker.MissingRoles(index, folder, noDotNet: false).Select(e => e.File).ToList();
+            Assert.Equal("ndp481.msu,ndp48.msu", string.Join(",", added), "both .NET files, not the Catalog's base LCU again");
+            Assert.Equal(0, UpdatePicker.MissingRoles(index, folder, noDotNet: true).Count, "/NoDotNet");
+        }
+
+        public static void StagingSkipsOnlyWhatTheImageCarries()
+        {
+            var media = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.Enablement, Kb = "5015684" },
+                    new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791" },
+                    new PackageEntry { Role = PackageRoles.EsuPrep, Kb = "5072653" },
+                    new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5136493" },
+                },
+            };
+            var image = new ImageInfo { EditionId = "Professional", SpBuild = 6575 };
+            var manifest = new MediaManifest { UpdatesApplied = { "Professional:KB5066791", "Professional:KB5072653", "Enterprise:KB5136493" } };
+            string Kbs(IEnumerable<PackageEntry> entries) => string.Join(",", entries.Select(e => e.Kb));
+
+            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.Iso, image, manifest)), "latest LCU failed offline on Pro: staged");
+            Assert.Equal("5066791,5072653,5136493", Kbs(Staging.Select(media, Lane.Fast, null, manifest)), "fast lane stages everything but enablement");
+            image.SpBuild = 2006;
+            Assert.Equal("5066791,5072653,5136493", Kbs(Staging.Select(media, Lane.Iso, image, null)), "stock image, no manifest");
+        }
+
+        public static void CleanupRulesKeepWhatMayBeInUse()
+        {
+            var cutoff = new DateTime(2026, 11, 10);
+            var old = cutoff.AddDays(-1);
+            Assert.True(CleanupRules.CcmItemRemovable(false, 0, old, cutoff), "unreferenced, old, not persisted");
+            Assert.True(CleanupRules.CcmItemRemovable(null, 0, old, cutoff), "older client without PersistInCache");
+            Assert.True(!CleanupRules.CcmItemRemovable(true, 0, old, cutoff), "persisted");
+            Assert.True(!CleanupRules.CcmItemRemovable(false, 1, old, cutoff), "referenced");
+            Assert.True(!CleanupRules.CcmItemRemovable(false, null, old, cutoff), "no reference count");
+            Assert.True(!CleanupRules.CcmItemRemovable(false, 0, null, cutoff), "no last reference");
+            Assert.True(!CleanupRules.CcmItemRemovable(false, 0, cutoff.AddHours(1), cutoff), "recent");
+            Assert.Equal("StateFlags5432", CleanupRules.StateFlagsName(CleanupRules.SageSet), "profile value");
+            Assert.True(!CleanupRules.HandlersFor(true).Contains("Temporary Setup Files"), "rollback kept until confirmed");
+            Assert.True(CleanupRules.HandlersFor(false).Contains("Temporary Setup Files"), "no rollback: reference profile");
+            Assert.True(CleanupRules.RollbackHandlers.Contains("Previous Installations"), "confirming removes Windows.old");
+            Assert.True(CleanupRules.HandlersFor(true).Length + 3 == CleanupRules.VolumeCacheHandlers.Length, "only the rollback handlers drop");
+            Assert.Equal("StateFlags0001", CleanupRules.StateFlagsName(1), "padded");
+            foreach (var unsafeHandler in new[] { "Recycle Bin", "Windows ESD installation files", "DownloadsFolder", "User file versions", "Previous Installations" })
+                Assert.True(!CleanupRules.VolumeCacheHandlers.Contains(unsafeHandler), unsafeHandler + " must not run");
+        }
+
         // ---- Keys and ESU blob ----
 
         public static void KeysBasics()
         {
-            Assert.True(Keys.IsWellFormed(" w269n-wfgwx-yvc9b-4j6c9-pckj9 "), "case and spaces");
+            Assert.True(Keys.IsWellFormed(" w269n-wfgwx-yvc9b-4j6c9-t83gx "), "case and spaces");
             Assert.True(!Keys.IsWellFormed("W269N-WFGWX-YVC9B-4J6C9"), "four blocks");
             Assert.Equal("*****", Keys.Mask("nope"), "mask of garbage");
             Assert.Equal(1, Keys.EsuYearFor(new DateTime(2026, 10, 13)), "year 1");
@@ -445,23 +512,29 @@ namespace Win10Upgrade.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => Keys.EsuActivationId(4), "year 4");
         }
 
+        private const string YearTwoKey = "BCDEF-GHIJK-LMNOP-QRSTV-WXYZ2";
+
         public static void EsuBlobRoundTrip()
         {
-            var json = EsuBlob.Protect(HomeKey.ToLowerInvariant(), 2);
-            Assert.True(!json.Contains("ABCDE") && !json.Contains("abcde"), "MAK not visible in esu.dat");
-            var key = EsuBlob.Unprotect(json);
-            Assert.Equal(HomeKey, key.Mak, "mak");
-            Assert.Equal(2, key.Year, "year");
-            Assert.Equal(Keys.EsuActivationId(2), key.ActivationId, "activation id");
-            Assert.True(EsuBlob.Protect(HomeKey, 2) != EsuBlob.Protect(HomeKey, 2), "random IV");
+            var json = EsuBlob.Protect(new List<string> { HomeKey.ToLowerInvariant(), YearTwoKey });
+            Assert.True(!json.Contains("ABCDE") && !json.Contains("abcde") && !json.Contains("BCDEF"), "MAKs not visible in esu.dat");
+            var keys = EsuBlob.Unprotect(json);
+            Assert.Equal(2, keys.Count, "both years");
+            Assert.Equal(HomeKey, keys[0].Mak, "year 1 mak, normalised");
+            Assert.Equal(1, keys[0].Year, "year 1 first");
+            Assert.Equal(Keys.EsuActivationId(2), keys[1].ActivationId, "year 2 activation id");
+            Assert.Equal("1,2", string.Join(",", EsuBlob.Years(json)), "years readable without the key");
+            Assert.True(EsuBlob.Protect(new List<string> { HomeKey }) != EsuBlob.Protect(new List<string> { HomeKey }), "random IV");
         }
 
         public static void EsuBlobDetectsTampering()
         {
-            var file = Json.Deserialize<EsuBlobFile>(EsuBlob.Protect(HomeKey, 2));
-            file.Year = 3;
-            Assert.Throws<CryptographicException>(() => EsuBlob.Unprotect(Json.Serialize(file)), "year swapped");
-            Assert.Throws<ArgumentException>(() => EsuBlob.Protect("not-a-key", 2), "bad MAK");
+            var file = Json.Deserialize<EsuBlobFile>(EsuBlob.Protect(new List<string> { HomeKey, YearTwoKey }));
+            file.Years = new List<int> { 2, 3 };
+            Assert.Throws<CryptographicException>(() => EsuBlob.Unprotect(Json.Serialize(file)), "years swapped");
+            Assert.Throws<ArgumentException>(() => EsuBlob.Protect(new List<string> { "not-a-key" }), "bad MAK");
+            Assert.True(EsuBlob.Problem(new List<string> { "", YearTwoKey }).Contains("cumulative"), "year 2 without year 1");
+            Assert.True(EsuBlob.Problem(new List<string>()) != null, "no key");
         }
 
         // ---- Command line ----
@@ -486,6 +559,15 @@ namespace Win10Upgrade.Tests
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/EsuYear", "2" }).Error.Contains("/Esu"), "year needs /Esu");
             var patch = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Esu", "/EsuYear", "3", "/ResultShare", @"\\srv\results" });
             Assert.True(patch.Error == null && patch.Esu && patch.EsuYear == 3, "patch options");
+
+            Assert.Equal(Command.Confirm, CommandLine.Parse(new[] { "confirm", "/Yes" }).Command, "confirm");
+            var enterpriseOnly = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Editions", "enterprise" });
+            Assert.Equal("Enterprise", string.Join(",", enterpriseOnly.Editions), "editions");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Editions", "home" }).Error.Contains("/Editions"), "bad edition");
+            var silent = CommandLine.Parse(new[] { "upgrade", "/ISO", "w.iso", "/Silent", "/Yes" });
+            Assert.True(silent.Error == null && silent.Silent, "silent");
+            Assert.True(CommandLine.Validate(new Options { Command = Command.PatchIso, Iso = "a" }).Contains("/Out"), "window shares the rules");
+            Assert.True(CommandLine.Validate(new Options { Command = Command.Cleanup }) == null, "cleanup needs nothing");
         }
 
         // ---- Post-upgrade planner ----
@@ -523,14 +605,17 @@ namespace Win10Upgrade.Tests
             var i = Inputs(ubr: 2006);
             i.EsuPrepInstalled = false;
             i.HasLatestLcuPackage = true;
-            Assert.Equal(FinishAction.InstallBaseLcu, FinishPlanner.Next(i).Action, "base first");
-            i.BaseLcuDone = true;
-            i.Ubr = 6456;
+            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "the newest LCU, not the superseded KB5066791");
+            i.LatestLcuDone = true;
+            i.Ubr = 7000;
             Assert.Equal(FinishAction.InstallEsuPrep, FinishPlanner.Next(i).Action, "then the prep package");
             i.EsuPrepDone = true;
-            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "then the latest LCU");
-            i.LatestLcuDone = true;
-            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(i).Action, "then activation");
+            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(i).Action, "then activation; KB5066791 never installs");
+
+            var fallback = Inputs(ubr: 2006);
+            fallback.HasLatestLcuPackage = true;
+            fallback.LatestLcuDone = true;
+            Assert.Equal(FinishAction.InstallBaseLcu, FinishPlanner.Next(fallback).Action, "newest didn't install: KB5066791"); 
         }
 
         public static void PlannerWithoutPackages()
@@ -546,7 +631,9 @@ namespace Win10Upgrade.Tests
 
         public static void PlannerIsoLaneWrongBuildFails()
         {
-            Assert.Equal(FinishAction.Fail, FinishPlanner.Next(Inputs(Lane.Iso, 18363, 2006)).Action, "ISO lane never waits for the build");
+            Assert.Equal(FinishAction.Fail, FinishPlanner.Next(Inputs(Lane.Iso, 18363, 2006)).Action, "restarted and still 1909: Setup rolled back");
+            Assert.Equal(FinishAction.WaitForRestart, FinishPlanner.Next(Inputs(Lane.Iso, 18363, 2006, boot: Staged.AddDays(-1))).Action,
+                "'Run finish now' before the restart must not end a staged upgrade");
         }
 
         public static void TimestampsRoundTrip()
@@ -576,6 +663,11 @@ namespace Win10Upgrade.Tests
             Assert.Equal("S-1-5-18", xml.Descendants(ns + "UserId").Single().Value, "SYSTEM");
             Assert.Equal("2026-11-17T10:00:00", xml.Descendants(ns + "StartBoundary").Single().Value, "start");
             Assert.True(TaskXml.SetupCompleteCmd(@"C:\x.exe").Contains("\"C:\\x.exe\" register-finish"), "setupcomplete");
+
+            var confirm = XDocument.Parse(TaskXml.ConfirmTask(@"C:\ProgramData\Win10Upgrade\Win10Upgrade.exe"));
+            Assert.Equal("confirm", confirm.Descendants(ns + "Arguments").Single().Value, "confirm arguments");
+            Assert.Equal("S-1-5-32-544", confirm.Descendants(ns + "GroupId").Single().Value, "administrators only");
+            Assert.Equal(1, confirm.Descendants(ns + "LogonTrigger").Count(), "at logon");
         }
     }
 }

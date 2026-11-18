@@ -81,7 +81,7 @@ namespace Win10Upgrade.Core
                 Add("lane", Severity.Stop, "Already Windows 10 22H2", "Nothing to do: the media has no ESU key or update packages.");
 
             if (mediaOk && osOk && route.Lane != Lane.None)
-                AddEsuCheck(d, m, route, report.Image, Add);
+                AddEsuCheck(d, m, route, report.Image, o.Today, Add);
 
             if (osOk && route.Lane == Lane.Iso)
             {
@@ -147,7 +147,7 @@ namespace Win10Upgrade.Core
             return report;
         }
 
-        private static void AddEsuCheck(DeviceFacts d, MediaFacts m, RouteDecision route, ImageInfo image,
+        private static void AddEsuCheck(DeviceFacts d, MediaFacts m, RouteDecision route, ImageInfo image, System.DateTime today,
             System.Action<string, Severity, string, string> add)
         {
             if (!m.EsuKeyOnMedia)
@@ -163,8 +163,11 @@ namespace Win10Upgrade.Core
                     $"The result would be below KB{Thresholds.BaseLcuKb} and the media has no update packages; install updates via WSUS or Windows Update, then run 'Win10Upgrade finish'.");
             else if (d.EsuEndpointReachable == false)
                 add("esu", Severity.Warn, "Microsoft activation servers unreachable", "ESU activation retries hourly after the upgrade.");
+            else if (m.EsuYears < Keys.EsuYearFor(today))
+                add("esu", Severity.Warn, $"ESU keys on media cover Year 1–{m.EsuYears}; Year {Keys.EsuYearFor(today)} is in effect",
+                    "The device won't get this year's security updates. Build the ISO again with the current year's key.");
             else
-                add("esu", Severity.Pass, "ESU key on media", "Installed and activated after the upgrade.");
+                add("esu", Severity.Pass, $"ESU keys on media (Year 1–{m.EsuYears})", "Installed and activated after the upgrade, Year 1 first.");
         }
 
         private static bool IsRetailOrOem(string channel) =>

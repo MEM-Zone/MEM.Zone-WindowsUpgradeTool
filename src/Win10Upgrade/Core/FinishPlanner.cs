@@ -41,18 +41,26 @@ namespace Win10Upgrade.Core
 
             if (i.Build != Thresholds.TargetBuild)
             {
-                if (i.Lane == Lane.Fast && i.LastBootUtc <= i.StagedUtc)
-                    return new FinishDecision { Action = FinishAction.WaitForRestart, Reason = "The enablement package activates after a restart." };
+                // No restart since staging: failing now would end the stage before Setup or the enablement package ran.
+                if (i.Lane != Lane.FinishOnly && i.LastBootUtc <= i.StagedUtc)
+                    return new FinishDecision
+                    {
+                        Action = FinishAction.WaitForRestart,
+                        Reason = i.Lane == Lane.Fast ? "The enablement package activates after a restart." : "The upgrade is staged; Setup finishes it after a restart.",
+                    };
                 return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr}, not {Thresholds.TargetBuild}." };
             }
 
             string esuBlocked = null;
             if (i.Ubr < Thresholds.EsuReadyUbr)
             {
+                // The newest LCU supersedes KB5066791, which is only the fallback when the newest didn't install.
+                if (i.HasLatestLcuPackage && !i.LatestLcuDone)
+                    return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}; the newest cumulative update supersedes it." };
                 if (i.HasBaseLcuPackage && !i.BaseLcuDone)
                     return new FinishDecision { Action = FinishAction.InstallBaseLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}." };
-                esuBlocked = i.BaseLcuDone
-                    ? $"KB{Thresholds.BaseLcuKb} was installed but the build is still {i.Build}.{i.Ubr}; install updates via WSUS or Windows Update"
+                esuBlocked = i.BaseLcuDone || i.LatestLcuDone
+                    ? $"a cumulative update was installed but the build is still {i.Build}.{i.Ubr}; install updates via WSUS or Windows Update"
                     : $"waiting for KB{Thresholds.BaseLcuKb} or later from WSUS or Windows Update";
             }
 

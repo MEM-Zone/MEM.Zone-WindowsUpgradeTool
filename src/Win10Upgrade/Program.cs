@@ -2,35 +2,95 @@ using System;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Win10Upgrade.Core;
 using Win10Upgrade.Flows;
+using Win10Upgrade.Gui;
 using Win10Upgrade.Platform;
 
 namespace Win10Upgrade
 {
     internal static class Program
     {
+        public static readonly string Version =
+            Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        [STAThread]
         private static int Main(string[] args)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var o = CommandLine.Parse(args);
+            bool window = args.Length == 0 ? Environment.UserInteractive : o.Error == null && UsesWindow(o);
+            if (window) return RunWindow(args.Length == 0 ? null : o);
+
             if (o.Error != null)
             {
                 Console.Error.WriteLine(o.Error);
                 Console.Error.WriteLine();
                 Console.WriteLine(CommandLine.Usage);
+                ConsoleSink.PauseIfOwnConsole();
                 return ExitCode.Usage;
             }
             if (o.Command == Command.Help)
             {
                 Console.WriteLine(CommandLine.Usage);
-                ConsoleUi.PauseIfOwnConsole();
+                ConsoleSink.PauseIfOwnConsole();
                 return ExitCode.Ok;
             }
 
-            var log = new Logger(LogFile(o));
-            var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-            log.Detail($"Win10Upgrade {version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
+            Logger log;
+            try
+            {
+                log = new Logger(LogFile(o));
+            }
+            catch (ToolException ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return ExitCode.Error;
+            }
+            log.Detail($"Win10Upgrade {Version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
+            try
+            {
+                return Execute(o, log);
+            }
+            finally
+            {
+                log.Detail("Log: " + log.File);
+                if (o.Command != Command.Finish && o.Command != Command.RegisterFinish && o.Command != Command.Rollback)
+                    ConsoleSink.PauseIfOwnConsole();
+            }
+        }
+
+        /// <summary>Kept out of Main so the headless commands the task and Setup run don't load WPF.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int RunWindow(Options launch) => MainWindow.Run(launch);
+
+        /// <summary>
+        /// The window for the technician's commands in a desktop session. finish, register-finish and rollback always run
+        /// headless: the scheduled task and Setup's hook scripts start them as SYSTEM.
+        /// </summary>
+        private static bool UsesWindow(Options o)
+        {
+            if (o.Silent || !Environment.UserInteractive) return false;
+            switch (o.Command)
+            {
+                case Command.Check:
+                case Command.Scan:
+                case Command.Upgrade:
+                case Command.Cleanup:
+                case Command.PatchIso:
+                    return true;
+                case Command.Confirm:
+                    // Started by the logon task: without rollback files there's nothing to show, only the task to remove.
+                    return ConfirmFlow.RollbackPresent;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>Runs one command; the window calls it on a worker thread.</summary>
+        public static int Execute(Options o, Logger log)
+        {
             try
             {
                 switch (o.Command)
@@ -40,7 +100,7 @@ namespace Win10Upgrade
                     case Command.Upgrade:
                         return UpgradeFlow.Run(o, log);
                     case Command.Finish:
-                        return FinishFlow.Run(log, interactive: !o.Yes && ConsoleUi.Interactive);
+                        return FinishFlow.Run(log, interactive: !o.Yes && Ui.Interactive, noRestart: o.NoRestart);
                     case Command.RegisterFinish:
                         return FinishFlow.RegisterOnly(log);
                     case Command.Rollback:
@@ -49,6 +109,8 @@ namespace Win10Upgrade
                         return CleanupFlow.Run(log);
                     case Command.PatchIso:
                         return PatchIsoFlow.Run(o, log);
+                    case Command.Confirm:
+                        return ConfirmFlow.Run(o, log);
                     default:
                         return ExitCode.Usage;
                 }
@@ -63,15 +125,9 @@ namespace Win10Upgrade
                 log.Error("Unexpected error: " + ex);
                 return ExitCode.Error;
             }
-            finally
-            {
-                log.Detail("Log: " + log.File);
-                if (o.Command != Command.Finish && o.Command != Command.RegisterFinish && o.Command != Command.Rollback)
-                    ConsoleUi.PauseIfOwnConsole();
-            }
         }
 
-        private static string LogFile(Options o)
+        public static string LogFile(Options o)
         {
             if (o.Command == Command.PatchIso) return Path.Combine(Path.GetFullPath(o.Out), "patch-iso.log");
             if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "Win10Upgrade.log");

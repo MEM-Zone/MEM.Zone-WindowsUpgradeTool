@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm }
 
     public static class ExitCode
     {
@@ -32,6 +33,11 @@ namespace Win10Upgrade.Core
         public bool Esu { get; set; }
         public int EsuYear { get; set; }
         public string ResultShare { get; set; }
+        public bool Silent { get; set; }
+        /// <summary>Image editions patch-iso keeps (EditionId); null keeps Professional and Enterprise.</summary>
+        public List<string> Editions { get; set; }
+        /// <summary>ESU MAKs typed in the window, Year 1 first; never read from the command line.</summary>
+        public List<string> EsuMaks { get; set; }
         public string Error { get; set; }
     }
 
@@ -39,22 +45,28 @@ namespace Win10Upgrade.Core
     {
         public const string Usage =
 @"Win10Upgrade — upgrade Windows 10 devices to 22H2, then patch and activate KMS and ESU.
+Without arguments it opens the window; with a command the window opens with those values and runs it, unless /Silent.
 
 Usage:
   Win10Upgrade check   /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>]
   Win10Upgrade scan    /ISO <iso|folder> [/ProKey <key>]          Setup compatibility scan, no changes
   Win10Upgrade upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/Yes] [/NoRestart]
   Win10Upgrade finish                                               Run pending post-upgrade steps now
-  Win10Upgrade cleanup                                              Free space on C: before upgrading
-  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> /Out <folder> [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]
-                         [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>]
+  Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
+  Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
+  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
+                         [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>]
 
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
   /TempDrive      Drive letter for Setup's temporary files on low-space devices.
   /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
+  /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).
   /Yes            Don't ask for confirmation.
   /NoRestart      Don't offer to restart when the upgrade is staged.
-  /Esu            Prompts (hidden) for the ESU MAK and stores it scrambled in the ISO.
+  /Editions       Images to keep: Pro (also for Home devices), Enterprise (also for LTSB/LTSC) or both (default).
+  /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
+                  them scrambled in the ISO. ESU is cumulative: every year needs the earlier ones.
+  /ResultShare    Share where each upgraded device copies result.json and its logs (share\COMPUTERNAME).
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 3010 restart required.";
@@ -97,6 +109,20 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "nocatalog": o.NoCatalog = true; break;
                     case "nodotnet": o.NoDotNet = true; break;
                     case "esu": o.Esu = true; break;
+                    case "silent": o.Silent = true; break;
+                    case "editions":
+                        if (!Value(args, ref i, out var editions)) return Missing(o, a);
+                        o.Editions = new List<string>();
+                        foreach (var edition in editions.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            switch (edition.Trim().ToLowerInvariant())
+                            {
+                                case "pro": case "professional": o.Editions.Add("Professional"); break;
+                                case "enterprise": o.Editions.Add("Enterprise"); break;
+                                default: return Fail(o, $"/Editions takes Pro, Enterprise or both, not '{edition.Trim()}'.");
+                            }
+                        }
+                        break;
                     case "esuyear":
                         if (!Value(args, ref i, out var year)) return Missing(o, a);
                         if (!int.TryParse(year, NumberStyles.Integer, CultureInfo.InvariantCulture, out var y) || y < 1 || y > 3)
@@ -109,13 +135,20 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 }
             }
 
-            bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
-            if (needsIso && string.IsNullOrWhiteSpace(o.Iso)) return Fail(o, "/ISO is required.");
-            if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return Fail(o, "/Out is required for patch-iso.");
-            if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder))
-                return Fail(o, "/NoCatalog needs /MsuFolder.");
-            if (o.EsuYear != 0 && !o.Esu) return Fail(o, "/EsuYear needs /Esu.");
+            o.Error = Validate(o);
             return o;
+        }
+
+        /// <summary>The cross-field rules, shared with the window. Null when the options are complete.</summary>
+        public static string Validate(Options o)
+        {
+            bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
+            if (needsIso && string.IsNullOrWhiteSpace(o.Iso)) return "/ISO is required.";
+            if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required for patch-iso.";
+            if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
+            if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
+            if (o.Editions != null && o.Editions.Count == 0) return "Keep at least one edition: Pro or Enterprise.";
+            return null;
         }
 
         private static bool TryCommand(string value, out Command command)
@@ -130,6 +163,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "rollback": command = Command.Rollback; return true;
                 case "cleanup": command = Command.Cleanup; return true;
                 case "patch-iso": command = Command.PatchIso; return true;
+                case "confirm": command = Command.Confirm; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,12 +10,12 @@ namespace Win10Upgrade.Core
     [DataContract]
     public sealed class EsuBlobFile
     {
-        [DataMember(Order = 1)] public int Version { get; set; } = 1;
-        [DataMember(Order = 2)] public int Year { get; set; }
-        [DataMember(Order = 3)] public string ActivationId { get; set; }
-        [DataMember(Order = 4)] public string Iv { get; set; }
-        [DataMember(Order = 5)] public string Data { get; set; }
-        [DataMember(Order = 6)] public string Mac { get; set; }
+        [DataMember(Order = 1)] public int Version { get; set; } = 2;
+        /// <summary>Years of the keys inside, in clear so the checks can report them; covered by the MAC.</summary>
+        [DataMember(Order = 2)] public List<int> Years { get; set; } = new List<int>();
+        [DataMember(Order = 3)] public string Iv { get; set; }
+        [DataMember(Order = 4)] public string Data { get; set; }
+        [DataMember(Order = 5)] public string Mac { get; set; }
     }
 
     public sealed class EsuKey
@@ -24,77 +26,96 @@ namespace Win10Upgrade.Core
     }
 
     /// <summary>
-    /// Scrambles the ESU MAK stored on the media (Win10Upgrade\esu.dat). The keys are compiled into the exe,
-    /// so this hides the MAK from browsing and pattern searches only; anyone with the media and the exe can recover it.
+    /// Scrambles the ESU MAKs stored on the media (Win10Upgrade\esu.dat). ESU is cumulative, so the file holds Year 1 up to
+    /// the last year bought. The keys are compiled into the exe, so this hides the MAKs from browsing and pattern searches
+    /// only; anyone with the media and the exe can recover them.
     /// </summary>
     public static class EsuBlob
     {
-        private static readonly byte[] EncKey = Derive("Win10Upgrade/esu/enc/v1");
-        private static readonly byte[] MacKey = Derive("Win10Upgrade/esu/mac/v1");
+        private static readonly byte[] EncKey = Derive("Win10Upgrade/esu/enc/v2");
+        private static readonly byte[] MacKey = Derive("Win10Upgrade/esu/mac/v2");
 
-        public static string Protect(string mak, int year)
+        /// <summary>Why the keys can't be stored, or null. <paramref name="maks"/> is Year 1 first.</summary>
+        public static string Problem(IList<string> maks)
         {
-            var key = Keys.Normalize(mak);
-            if (!Keys.IsWellFormed(key)) throw new ArgumentException("ESU key must look like XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.", nameof(mak));
-            var activationId = Keys.EsuActivationId(year);
+            if (maks == null || maks.Count == 0) return "Enter the ESU MAK for Year 1.";
+            if (maks.Count > 3) return "ESU has three years.";
+            for (int i = 0; i < maks.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(maks[i]))
+                    return $"ESU is cumulative: Year {maks.Count} needs the Year {i + 1} key too.";
+                if (!Keys.IsWellFormed(maks[i])) return $"The Year {i + 1} ESU key must look like XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.";
+            }
+            return null;
+        }
+
+        public static string Protect(IList<string> maks)
+        {
+            var problem = Problem(maks);
+            if (problem != null) throw new ArgumentException(problem, nameof(maks));
+            var years = Enumerable.Range(1, maks.Count).ToList();
 
             byte[] iv = new byte[16];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(iv);
-
             byte[] cipher;
-            using (var aes = Aes.Create())
+            using (var aes = Cipher(iv))
+            using (var enc = aes.CreateEncryptor())
             {
-                aes.Key = EncKey;
-                aes.IV = iv;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-                using (var enc = aes.CreateEncryptor())
-                {
-                    var plain = Encoding.UTF8.GetBytes(key);
-                    cipher = enc.TransformFinalBlock(plain, 0, plain.Length);
-                }
+                var plain = Encoding.UTF8.GetBytes(string.Join("|", maks.Select(Keys.Normalize)));
+                cipher = enc.TransformFinalBlock(plain, 0, plain.Length);
             }
 
-            var file = new EsuBlobFile
+            return Json.Serialize(new EsuBlobFile
             {
-                Year = year,
-                ActivationId = activationId,
+                Years = years,
                 Iv = Convert.ToBase64String(iv),
                 Data = Convert.ToBase64String(cipher),
-                Mac = Convert.ToBase64String(ComputeMac(year, activationId, iv, cipher)),
-            };
-            return Json.Serialize(file);
+                Mac = Convert.ToBase64String(ComputeMac(years, iv, cipher)),
+            });
         }
 
-        public static EsuKey Unprotect(string json)
+        /// <summary>The keys, Year 1 first: activate them in this order.</summary>
+        public static List<EsuKey> Unprotect(string json)
         {
-            var file = Json.Deserialize<EsuBlobFile>(json);
-            if (file.Version != 1) throw new FormatException($"Unsupported esu.dat version {file.Version}.");
+            var file = Read(json);
             var iv = Convert.FromBase64String(file.Iv);
             var cipher = Convert.FromBase64String(file.Data);
-            var expected = ComputeMac(file.Year, file.ActivationId, iv, cipher);
-            if (!FixedTimeEquals(expected, Convert.FromBase64String(file.Mac)))
+            if (!FixedTimeEquals(ComputeMac(file.Years, iv, cipher), Convert.FromBase64String(file.Mac)))
                 throw new CryptographicException("esu.dat failed its integrity check.");
 
-            using (var aes = Aes.Create())
-            {
-                aes.Key = EncKey;
-                aes.IV = iv;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-                using (var dec = aes.CreateDecryptor())
-                {
-                    var plain = dec.TransformFinalBlock(cipher, 0, cipher.Length);
-                    return new EsuKey { Mak = Encoding.UTF8.GetString(plain), Year = file.Year, ActivationId = file.ActivationId };
-                }
-            }
+            string[] maks;
+            using (var aes = Cipher(iv))
+            using (var dec = aes.CreateDecryptor())
+                maks = Encoding.UTF8.GetString(dec.TransformFinalBlock(cipher, 0, cipher.Length)).Split('|');
+            if (maks.Length != file.Years.Count) throw new CryptographicException("esu.dat holds a different number of keys than years.");
+            return file.Years.Select((year, i) => new EsuKey { Mak = maks[i], Year = year, ActivationId = Keys.EsuActivationId(year) }).ToList();
         }
 
-        private static byte[] ComputeMac(int year, string activationId, byte[] iv, byte[] cipher)
+        /// <summary>The years on the media without decrypting, for the checks. Unverified: Unprotect checks the MAC.</summary>
+        public static List<int> Years(string json) => Read(json).Years;
+
+        private static EsuBlobFile Read(string json)
+        {
+            var file = Json.Deserialize<EsuBlobFile>(json);
+            if (file.Version != 2) throw new FormatException($"Unsupported esu.dat version {file.Version}; build the ISO again.");
+            return file;
+        }
+
+        private static Aes Cipher(byte[] iv)
+        {
+            var aes = Aes.Create();
+            aes.Key = EncKey;
+            aes.IV = iv;
+            aes.Mode = CipherMode.CBC;
+            aes.Padding = PaddingMode.PKCS7;
+            return aes;
+        }
+
+        private static byte[] ComputeMac(IEnumerable<int> years, byte[] iv, byte[] cipher)
         {
             using (var hmac = new HMACSHA256(MacKey))
             {
-                var header = Encoding.UTF8.GetBytes(year + "|" + activationId + "|");
+                var header = Encoding.UTF8.GetBytes(string.Join(",", years) + "|");
                 var buffer = new byte[header.Length + iv.Length + cipher.Length];
                 Buffer.BlockCopy(header, 0, buffer, 0, header.Length);
                 Buffer.BlockCopy(iv, 0, buffer, header.Length, iv.Length);

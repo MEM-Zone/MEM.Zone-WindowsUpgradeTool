@@ -49,6 +49,44 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 </Task>
 ";
 
+        /// <summary>
+        /// Opens the window at every logon of an administrator, elevated, so the upgrade can be confirmed and the rollback files
+        /// removed. Standard users never see it. 'confirm' removes the task once Windows.old is gone.
+        /// </summary>
+        public static string ConfirmTask(string exePath) =>
+$@"<?xml version=""1.0"" encoding=""UTF-16""?>
+<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
+  <RegistrationInfo>
+    <Description>Win10Upgrade: asks an administrator to confirm the Windows 10 22H2 upgrade and remove the rollback files. Removes itself when done.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <Delay>PT30S</Delay>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id=""Administrators"">
+      <GroupId>S-1-5-32-544</GroupId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context=""Administrators"">
+    <Exec>
+      <Command>{SecurityElement.Escape(exePath)}</Command>
+      <Arguments>confirm</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+";
+
         public static string SetupCompleteCmd(string exePath) =>
             "@echo off\r\n\"" + exePath + "\" register-finish\r\nexit /b 0\r\n";
 

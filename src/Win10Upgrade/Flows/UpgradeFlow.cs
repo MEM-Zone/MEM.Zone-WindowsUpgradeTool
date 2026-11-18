@@ -26,15 +26,13 @@ namespace Win10Upgrade.Flows
                 var report = Preflight.Evaluate(device, media.Facts, preflightOptions);
 
                 bool keyMissing = report.Route.NeedsTypedKey && report.Route.Lane == Lane.Iso && string.IsNullOrWhiteSpace(o.ProKey);
-                if (keyMissing && o.Command != Command.Check && ConsoleUi.Interactive)
+                if (keyMissing && o.Command != Command.Check && Ui.Interactive)
                 {
-                    preflightOptions.HomeProKey = ConsoleUi.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
+                    preflightOptions.HomeProKey = Ui.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
                     report = Preflight.Evaluate(device, media.Facts, preflightOptions);
                 }
 
-                Console.WriteLine();
-                ConsoleUi.PrintChecks(report.Checks);
-                Console.WriteLine();
+                Ui.PrintChecks(report.Checks);
                 foreach (var check in report.Checks) log.Detail(check.ToString());
 
                 if (o.Command == Command.Check)
@@ -64,7 +62,7 @@ namespace Win10Upgrade.Flows
                 {
                     case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, log);
                     case Lane.Fast: return FastLane(o, device, media, report, log);
-                    default: return FinishOnly(device, media, report, log);
+                    default: return FinishOnly(o, device, media, report, log);
                 }
             }
         }
@@ -89,12 +87,12 @@ namespace Win10Upgrade.Flows
             if (report.Route.Lane == Lane.Iso) log.Info($"Key:     {Keys.Mask(report.SetupKey(pfo))}");
             if (warnings > 0) log.Warn($"Warnings: {warnings} (see [WARN] above)");
             if (o.Yes) return true;
-            if (!ConsoleUi.Interactive)
+            if (!Ui.Interactive)
             {
                 log.Error("Unattended run: pass /Yes to confirm.");
                 return false;
             }
-            var go = ConsoleUi.Confirm("Start the upgrade?");
+            var go = Ui.Confirm("Start the upgrade?");
             if (!go) log.Info("Cancelled.");
             return go;
         }
@@ -155,7 +153,7 @@ namespace Win10Upgrade.Flows
             return OfferRestart(o, log, "switch to Windows 10 22H2");
         }
 
-        private static int FinishOnly(DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
+        private static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
         {
             bool handedOff = false;
             try
@@ -169,7 +167,7 @@ namespace Win10Upgrade.Flows
                 if (!handedOff) ClearStagedWork(log);
             }
             media.Dispose();
-            return FinishFlow.Run(log, interactive: true);
+            return FinishFlow.Run(log, interactive: !o.Yes && Ui.Interactive, noRestart: o.NoRestart);
         }
 
         /// <summary>
@@ -198,24 +196,15 @@ namespace Win10Upgrade.Flows
                 File.Copy(blob, Paths.Esu, true);
             }
 
-            // The ISO lane skips staging only when the manifest says the image already carries the ESU prerequisites.
-            bool imageAlreadyPatched = lane == Lane.Iso && report.Image != null && report.Image.SpBuild >= Thresholds.EsuReadyUbr
-                                       && media.Manifest != null && media.Manifest.UpdatesApplied.Contains($"{report.Image.EditionId}:KB{Thresholds.EsuPrepKb}");
             var staged = new PackageIndex();
-            if (!imageAlreadyPatched)
+            foreach (var entry in Staging.Select(media.Packages, lane, report.Image, media.Manifest))
             {
-                foreach (var role in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu })
-                {
-                    foreach (var entry in media.Packages.FindAll(role))
-                    {
-                        var source = media.PackagePath(entry);
-                        if (!File.Exists(source)) continue;
-                        log.Info($"Staging {entry.Title}");
-                        Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => ConsoleUi.Progress("  copying", pct));
-                        ConsoleUi.EndProgress();
-                        staged.Packages.Add(entry);
-                    }
-                }
+                var source = media.PackagePath(entry);
+                if (!File.Exists(source)) continue;
+                log.Info($"Staging {entry.Title}");
+                Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("  copying", pct));
+                Ui.EndProgress();
+                staged.Packages.Add(entry);
             }
             Json.WriteFile(Path.Combine(Paths.Packages, "packages.json"), staged);
 
@@ -267,7 +256,7 @@ namespace Win10Upgrade.Flows
                 log.Info("Restart the device to " + reason + ".");
                 return ExitCode.RestartRequired;
             }
-            if (o.Yes || ConsoleUi.Confirm("Restart now to " + reason + "?"))
+            if (o.Yes || Ui.Confirm("Restart now to " + reason + "?"))
                 Tasks.Restart(log, 15, reason);
             else
                 log.Info("Restart the device to " + reason + ".");

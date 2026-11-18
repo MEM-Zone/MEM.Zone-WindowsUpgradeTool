@@ -1,0 +1,56 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.Serialization;
+using Win10Upgrade.Core;
+
+namespace Win10Upgrade.Gui
+{
+    /// <summary>The window's choices, remembered per user in %LocalAppData%\Win10Upgrade\settings.json. Keys are never saved.</summary>
+    [DataContract]
+    internal sealed class WindowSettings
+    {
+        private static readonly string File =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Win10Upgrade", "settings.json");
+
+        [DataMember(Order = 1)] public string Tab { get; set; }
+        [DataMember(Order = 2)] public string Media { get; set; }
+        [DataMember(Order = 3)] public bool IgnoreWarnings { get; set; }
+        [DataMember(Order = 4)] public string SourceIso { get; set; }
+        [DataMember(Order = 5)] public string Out { get; set; }
+        /// <summary>Editions patch-iso strips; empty keeps Pro and Enterprise.</summary>
+        [DataMember(Order = 6)] public List<string> StripEditions { get; set; }
+        [DataMember(Order = 7)] public bool UseMsuFolder { get; set; }
+        [DataMember(Order = 8)] public bool MsuFolderOnly { get; set; }
+        [DataMember(Order = 9)] public string MsuFolder { get; set; }
+        [DataMember(Order = 10)] public bool NoDotNet { get; set; }
+        [DataMember(Order = 11)] public bool Esu { get; set; }
+        [DataMember(Order = 12)] public string ResultShare { get; set; }
+
+        public static WindowSettings Load()
+        {
+            try
+            {
+                return System.IO.File.Exists(File) ? Json.ReadFile<WindowSettings>(File) : new WindowSettings();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+            {
+                // Remembered choices are a convenience: a damaged file starts from the defaults.
+                return new WindowSettings();
+            }
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(File));
+                Json.WriteFile(File, this);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // Not remembering is better than failing a run over it.
+            }
+        }
+    }
+}
