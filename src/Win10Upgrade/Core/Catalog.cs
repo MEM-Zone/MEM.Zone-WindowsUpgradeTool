@@ -133,7 +133,22 @@ namespace Win10Upgrade.Core
         public static List<PackageEntry> MissingRoles(PackageIndex index, PackageIndex found, bool noDotNet)
         {
             var present = new HashSet<string>(index.Packages.Select(p => p.Role));
+            // Checkpoints belong to the cumulative update they came with: never pair the Catalog's LCU with a folder's checkpoints.
+            if (present.Contains(PackageRoles.LatestLcu)) present.Add(PackageRoles.Checkpoint);
             return found.Packages.Where(e => !present.Contains(e.Role) && !(noDotNet && e.Role == PackageRoles.DotNet)).ToList();
+        }
+
+        /// <summary>
+        /// Whether a package from /MsuFolder belongs to the media being built: a folder may hold the other Windows's updates
+        /// (a shared download folder, an earlier build's updates.json).
+        /// </summary>
+        public static bool FitsTarget(PackageEntry entry, Target target)
+        {
+            var name = System.IO.Path.GetFileName(entry.File ?? "");
+            if (target == Target.Win11)
+                return entry.Role != PackageRoles.BaseLcu && entry.Role != PackageRoles.EsuPrep && entry.Role != PackageRoles.Enablement
+                       && !name.StartsWith("windows10.0-", StringComparison.OrdinalIgnoreCase);
+            return entry.Role != PackageRoles.Checkpoint && !name.StartsWith("windows11.0-", StringComparison.OrdinalIgnoreCase);
         }
 
         private static readonly Regex Sha1InFileName = new Regex(@"_(?<sha1>[0-9a-f]{40})\.(msu|cab)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -180,6 +195,132 @@ namespace Win10Upgrade.Core
                 index.Packages.Add(new PackageEntry { Role = PackageRoles.LatestLcu, Kb = KbFromFileName(name), File = name, Title = name });
             }
             return index;
+        }
+
+        /// <summary>
+        /// Windows 11 folder fallback without updates.json: .NET packages by "ndp" in the name; of the windows11.0 MSUs, the
+        /// highest KB is the cumulative update and the others are its checkpoints (KB numbers only grow, and a checkpoint is
+        /// always older than the update that needs it). Size doesn't work here: a checkpoint is often the largest file.
+        /// </summary>
+        public static PackageIndex ClassifyFolderWin11(IEnumerable<string> msuFiles)
+        {
+            var index = new PackageIndex();
+            var lcus = new List<KeyValuePair<long, string>>();
+            foreach (var file in msuFiles)
+            {
+                var name = System.IO.Path.GetFileName(file);
+                var kb = KbFromFileName(name);
+                if (name.IndexOf("ndp", StringComparison.OrdinalIgnoreCase) >= 0)
+                    index.Packages.Add(new PackageEntry { Role = PackageRoles.DotNet, Kb = kb, File = name, Title = name });
+                else if (kb != null && name.StartsWith("windows11.0-kb", StringComparison.OrdinalIgnoreCase))
+                    lcus.Add(new KeyValuePair<long, string>(long.Parse(kb, CultureInfo.InvariantCulture), name));
+            }
+            var ordered = lcus.OrderByDescending(l => l.Key).ToList();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var name = ordered[i].Value;
+                index.Packages.Add(new PackageEntry
+                {
+                    Role = i == 0 ? PackageRoles.LatestLcu : PackageRoles.Checkpoint,
+                    Kb = KbFromFileName(name),
+                    File = name,
+                    Title = name,
+                });
+            }
+            return index;
+        }
+    }
+
+    /// <summary>A cumulative update's download files, split into the update itself and the checkpoint updates it needs.</summary>
+    public sealed class LcuFiles
+    {
+        public string Target { get; set; }
+        public List<string> Checkpoints { get; set; } = new List<string>();
+        public string Problem { get; set; }
+    }
+
+    /// <summary>
+    /// Windows 11 24H2 and later cumulative updates can need checkpoint updates; the Catalog's download dialog lists them
+    /// with the update. Microsoft: put the update and its checkpoints alone in one folder and add the update's .msu; DISM
+    /// finds the checkpoints there.
+    /// </summary>
+    public static class Checkpoints
+    {
+        /// <summary>The update is the one file named for its KB; anything else ambiguous is refused, never guessed.</summary>
+        public static LcuFiles Split(string kb, IEnumerable<string> fileNames)
+        {
+            var names = fileNames.ToList();
+            var matching = names.Where(n => UpdatePicker.KbFromFileName(n) == kb).ToList();
+            if (matching.Count != 1)
+                return new LcuFiles { Problem = $"KB{kb} came with {names.Count} file(s), {matching.Count} of them named for it; can't tell the update from its checkpoints." };
+            var others = names.Where(n => n != matching[0]).ToList();
+            var unnamed = others.FirstOrDefault(n => UpdatePicker.KbFromFileName(n) == null || !n.EndsWith(".msu", StringComparison.OrdinalIgnoreCase));
+            if (unnamed != null)
+                return new LcuFiles { Problem = $"KB{kb} came with {unnamed}, which isn't a checkpoint update (.msu named for its KB)." };
+            return new LcuFiles { Target = matching[0], Checkpoints = others };
+        }
+
+        /// <summary>The folder an update and its checkpoints share, alone, under the download and package folders.</summary>
+        public static string Folder(string kb) => "KB" + kb;
+    }
+
+    /// <summary>
+    /// Windows 11 26H2 updates in the Catalog. Titles read ", version 26H2" since May 2026 and " Version 24H2" before, so both
+    /// forms match. LCU titles end with the OS build they bring, e.g. "(26300.9974)"; the older form doesn't, and then the
+    /// support page or DISM tells.
+    /// </summary>
+    public static class Win11UpdatePicker
+    {
+        public const string Version = "26H2";
+
+        private static string Product(string version) => @"Windows 11(?:, version| Version) " + Regex.Escape(version);
+
+        public static string LcuQuery(DateTime month, string arch) =>
+            $"{month:yyyy-MM} Cumulative Update for Windows 11, version {Version} for {arch}";
+
+        public static string DotNetQuery(DateTime month, string arch) =>
+            $"{month:yyyy-MM} Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11, version {Version} for {arch}";
+
+        public static string DynamicUpdateQuery(string arch) => $"Dynamic Update for Windows 11, version {Version} for {arch}";
+
+        private static Regex LcuTitle(string arch, string version) => new Regex(
+            @"^\d{4}-\d{2} Cumulative Update for " + Product(version) + " for " + Regex.Escape(arch) +
+            @"-based Systems \(KB\d+\)(?: \((?<build>\d{5})\.(?<ubr>\d+)\))?$", RegexOptions.CultureInvariant);
+
+        /// <summary>Monthly or out-of-band LCU, newest build first; excludes Preview, Dynamic and .NET titles.</summary>
+        public static CatalogEntry LatestLcu(IEnumerable<CatalogEntry> entries, string arch, string version = Version)
+        {
+            var pattern = LcuTitle(arch, version);
+            return entries.Where(e => pattern.IsMatch(e.Title))
+                .OrderByDescending(e => Ubr(e, arch, version))
+                .ThenByDescending(e => e.LastUpdated)
+                .FirstOrDefault();
+        }
+
+        /// <summary>The UBR an LCU's title says it brings; 0 when the title doesn't say.</summary>
+        public static int Ubr(CatalogEntry entry, string arch, string version = Version)
+        {
+            var m = LcuTitle(arch, version).Match(entry?.Title ?? "");
+            return m.Success && m.Groups["ubr"].Success ? int.Parse(m.Groups["ubr"].Value, CultureInfo.InvariantCulture) : 0;
+        }
+
+        /// <summary>
+        /// Newest Setup or Safe OS Dynamic Update, told apart by title (Windows 11 names them). Microsoft: use the most recent
+        /// published version of each, even when older than the cumulative update.
+        /// </summary>
+        public static CatalogEntry LatestDynamicUpdate(IEnumerable<CatalogEntry> entries, string arch, bool safeOs, string version = Version)
+        {
+            var pattern = new Regex(@"^\d{4}-\d{2} " + (safeOs ? "Safe OS" : "Setup") + " Dynamic Update for " + Product(version) + " for " +
+                                    Regex.Escape(arch) + @"-based Systems \(KB\d+\)$", RegexOptions.CultureInvariant);
+            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+        }
+
+        /// <summary>Selected by title, not KB: the .NET title ends "for x64", without "-based Systems".</summary>
+        public static CatalogEntry LatestDotNet(IEnumerable<CatalogEntry> entries, string arch, string version = Version)
+        {
+            var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for \.NET Framework 3\.5 and 4\.8\.1 for " + Product(version) + " for " +
+                                    Regex.Escape(arch) + @" \(KB\d+\)$", RegexOptions.CultureInvariant);
+            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
         }
     }
 }

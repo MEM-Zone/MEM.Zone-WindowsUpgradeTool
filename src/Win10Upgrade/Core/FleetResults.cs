@@ -22,6 +22,8 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 10)] public List<ReadinessCheck> Checks { get; set; } = new List<ReadinessCheck>();
         /// <summary>When the scan in ScanResult ran; a later check keeps both, so "last scanned" survives.</summary>
         [DataMember(Order = 11)] public string ScanUtc { get; set; }
+        /// <summary>"Win10" or "Win11", the target checked against; readiness from before 2.1.0 has none and is Windows 10.</summary>
+        [DataMember(Order = 12)] public string Target { get; set; }
 
         /// <summary>A check doesn't scan: it carries the previous scan forward.</summary>
         public void KeepScan(ReadinessResult previous)
@@ -31,8 +33,13 @@ namespace Win10Upgrade.Core
             ScanUtc = previous.ScanUtc;
         }
 
-        public static ReadinessResult From(string computer, string command, PreflightReport report, DeviceFacts device, string scanResult) => new ReadinessResult
+        public static ReadinessResult From(string computer, string command, PreflightReport report, DeviceFacts device, string scanResult) =>
+            From(computer, command, report, device, scanResult, Core.Target.Win10);
+
+        public static ReadinessResult From(string computer, string command, PreflightReport report, DeviceFacts device, string scanResult,
+            Target target) => new ReadinessResult
         {
+            Target = target.ToString(),
             ComputerName = computer,
             Command = command,
             CheckedUtc = Json.UtcNow(),

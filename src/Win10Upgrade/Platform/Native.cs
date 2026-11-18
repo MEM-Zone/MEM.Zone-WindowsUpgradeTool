@@ -30,6 +30,14 @@ namespace Win10Upgrade.Platform
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool GetPhysicallyInstalledSystemMemory(out ulong totalMemoryInKilobytes);
 
+        public const uint PfSsse3 = 36;
+        public const uint PfSse42 = 38;
+
+        /// <summary>False for a feature this Windows doesn't know as well as for one the CPU lacks.</summary>
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsProcessorFeaturePresent(uint processorFeature);
+
         [DllImport("kernel32.dll")]
         public static extern uint SetThreadExecutionState(uint flags);
 

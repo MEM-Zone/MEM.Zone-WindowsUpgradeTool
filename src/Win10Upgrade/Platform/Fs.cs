@@ -114,9 +114,14 @@ namespace Win10Upgrade.Platform
             }
         }
 
-        public static string Sha1(string path)
+        public static string Sha1(string path) => Hash(SHA1.Create(), path);
+
+        /// <summary>Only for Dell's catalog, which gives no other hash. FIPS-only policy refuses MD5: that throws, never skips.</summary>
+        public static string Md5(string path) => Hash(MD5.Create(), path);
+
+        private static string Hash(HashAlgorithm algorithm, string path)
         {
-            using (var sha = SHA1.Create())
+            using (var sha = algorithm)
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
             {
                 var buffer = new byte[1 << 20];

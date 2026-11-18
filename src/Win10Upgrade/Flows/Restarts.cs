@@ -8,18 +8,18 @@ namespace Win10Upgrade.Flows
     /// <summary>Restarts nobody confirms: the ISO's policy decides, and signed-in users are told what's happening.</summary>
     internal static class Restarts
     {
-        private const string Title = "Windows 10 upgrade";
         private static readonly TimeSpan NoticeEvery = TimeSpan.FromHours(4);
 
         /// <summary>Restarts now when the policy allows; otherwise tells signed-in users, at most every four hours.</summary>
         /// <returns>True when a restart was scheduled.</returns>
         public static bool Unattended(FinishState state, string reason, Logger log)
         {
+            var title = Targets.Windows(Targets.FromStored(state.Target)) + " upgrade";
             var policy = state.NoRestart ? RestartPolicy.Never : state.UnattendedRestart;
             var users = Native.SignedInSessions();
             if (RestartPolicy.AllowsNow(policy, users.Count > 0))
             {
-                if (users.Count > 0) Native.Notify(users, Title, $"This PC restarts in 2 minutes to {reason}. Save your work now.");
+                if (users.Count > 0) Native.Notify(users, title, $"This PC restarts in 2 minutes to {reason}. Save your work now.");
                 Tasks.Restart(log, users.Count > 0 ? 120 : 15, reason);
                 return true;
             }
@@ -30,7 +30,7 @@ namespace Win10Upgrade.Flows
             var last = FinishPlanner.ParseUtc(state.LastNoticeUtc);
             if (users.Count > 0 && (last == null || DateTime.UtcNow - last.Value >= NoticeEvery))
             {
-                Native.Notify(users, Title, $"Please restart this PC when you can, to {reason}." +
+                Native.Notify(users, title, $"Please restart this PC when you can, to {reason}." +
                     (policy == RestartPolicy.Never ? "" : " If you sign out instead, it restarts by itself."));
                 state.LastNoticeUtc = Json.UtcNow();
                 if (File.Exists(Paths.State)) Json.WriteFile(Paths.State, state);

@@ -134,6 +134,18 @@ namespace Win10Upgrade.Core
             return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
         }
 
+        /// <summary>
+        /// The same for another build, e.g. 26300 from "November 10, 2026—KB5132061 (OS Builds 26300.9974, 26200.9974 and
+        /// 26100.9974)".
+        /// </summary>
+        public static int OsBuildFromKbPage(string html, int build)
+        {
+            if (build == Thresholds.TargetBuild) return OsBuildFromKbPage(html);
+            var m = Regex.Match(html ?? "", @"<title>[^<]*?\b" + build.ToString(CultureInfo.InvariantCulture) + @"\.(\d{3,5})",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        }
+
         private static readonly Regex CpuIdentifier = new Regex(@"Family\s+(\d+)\s+Model\s+(\d+)\s+Stepping\s+(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0 Identifier, e.g. "Intel64 Family 6 Model 158 Stepping 10".</summary>

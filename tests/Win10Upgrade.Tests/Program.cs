@@ -921,6 +921,524 @@ namespace Win10Upgrade.Tests
             Assert.True(back.EsuKeyIncluded, "esu flag");
         }
 
+        // ---- Windows 11 target: routing, preflight, hardware ----
+
+        private static Win11Facts CapableHardware() => new Win11Facts
+        {
+            Is64Bit = true, TpmMajorVersion = 2, TpmFound = true, TpmEnabled = true, TpmActivated = true, TpmReady = true, Uefi = true,
+            SecureBootCapable = true, SecureBootOn = true, SystemDiskGpt = true, Sse42 = true, InstalledRamBytes = 8 * Thresholds.GiB,
+            SystemDriveBytes = 256 * Thresholds.GiB, LogicalProcessors = 4, ClockMhz = 2400, CpuVendor = "GenuineIntel",
+            CpuFamily = 6, CpuModel = 158, CpuStepping = 10,
+        };
+
+        private static DeviceFacts Win11Device(string edition = "Professional", int build = 19045, int ubr = 6456)
+        {
+            var d = Device(edition, build, ubr);
+            d.Win11 = CapableHardware();
+            return d;
+        }
+
+        private static MediaFacts Win11Media() => new MediaFacts
+        {
+            ManifestFound = true, HashMatches = true, HasSetupExe = true,
+            Images = new List<ImageInfo>
+            {
+                new ImageInfo { Index = 1, EditionId = "Enterprise", Architecture = "x64", Build = 26300, SpBuild = 9974, Languages = { "en-US" } },
+                new ImageInfo { Index = 2, EditionId = "Professional", Architecture = "x64", Build = 26300, SpBuild = 9974, Languages = { "en-US" } },
+            },
+        };
+
+        private static readonly PreflightOptions ToWin11 = new PreflightOptions { Target = Target.Win11 };
+
+        public static void TargetsParseStoreAndMedia()
+        {
+            Assert.Equal(Target.Win11, Targets.Parse(" WIN11 ").Value, "case-insensitive");
+            Assert.True(Targets.Parse("11") == null && Targets.Parse(null) == null, "only Win10 and Win11");
+            Assert.Equal(Target.Win10, Targets.FromStored(null), "files from before 2.1.0 mean Windows 10");
+            Assert.Equal(Target.Win11, Win11Media().Target, "26300 images are Windows 11 media");
+            Assert.Equal(Target.Win10, Media().Target, "19045 images are Windows 10 media");
+            Assert.Equal(Target.Win11, Targets.OfImages(new[] { new ImageInfo { Build = 26100 } }), "24H2 platform counts as Windows 11");
+            Assert.Equal("Windows 11 Pro", Targets.ProductName(Target.Win11, "Professional"), "product name");
+        }
+
+        public static void RouteWin11EverySourceTakesTheIsoLane()
+        {
+            var home = Routing.Route(Device("Core", 19045), Win11Media(), Target.Win11);
+            Assert.True(home.Lane == Lane.Iso && home.NeedsTypedKey && home.TargetEdition == "Professional", "Home → Pro with a typed key");
+            var pro = Routing.Route(Device("Professional", 19045, 6456), Media(enablement: true), Target.Win11);
+            Assert.Equal(Lane.Iso, pro.Lane, "22H2 isn't FinishOnly for Windows 11, and no enablement package");
+            Assert.Equal(Keys.ProGvlk, pro.VolumeKey, "same Pro KMS key");
+            var enterprise = Routing.Route(Device("Enterprise", 19044, 2006), Win11Media(), Target.Win11);
+            Assert.True(enterprise.Lane == Lane.Iso && enterprise.VolumeKey == Keys.EnterpriseGvlk && enterprise.TargetEdition == "Enterprise", "Enterprise stays");
+            Assert.Equal(Lane.None, Routing.Route(Device("EnterpriseS", 19044, 5000), Win11Media(), Target.Win11).Lane, "LTSC has no path");
+            Assert.Equal(Lane.FinishOnly, Routing.Route(Device("Professional", 19045), Media()).Lane, "Windows 10 routing unchanged");
+        }
+
+        public static void SelectImageWin11NeedsThe26H2Build()
+        {
+            var images = Win11Media().Images;
+            Assert.Equal(2, Routing.SelectImage(images, "Professional", "x64", "en-US", Target.Win11).Image.Index, "26H2 Pro");
+            foreach (var image in images) image.Build = 26100;
+            Assert.True(Routing.SelectImage(images, "Professional", "x64", "en-US", Target.Win11).Problem.Contains("26300"), "24H2 media isn't 26H2");
+        }
+
+        public static void PreflightWin11CleanDevice()
+        {
+            var r = Evaluate(Win11Device(), Win11Media(), ToWin11);
+            Assert.True(r.CanProceed, "should proceed: " + string.Join("; ", r.Checks.Where(c => c.Severity == Severity.Stop)));
+            Assert.Equal(2, r.Image.Index, "Pro image");
+            Assert.Equal(Keys.ProGvlk, r.SetupKey(ToWin11), "Pro KMS key");
+            Assert.True(!r.Checks.Any(c => c.Id == "esu" || c.Id == "win11" || c.Id == "ltsc"), "no ESU, no advisory, no LTSC warning");
+            foreach (var id in new[] { "tpm", "secureboot", "gpt", "cpu", "ram", "storage" })
+                Assert.True(Has(r, id, Severity.Pass), id + " passes");
+            Assert.True(r.Checks.Single(c => c.Id == "edition").Title.EndsWith("26H2"), "edition line names 26H2");
+        }
+
+        public static void PreflightWin11SourceFloor()
+        {
+            Assert.True(Has(Evaluate(Win11Device(build: 18363, ubr: 2212), Win11Media(), ToWin11), "oslevel", Severity.Stop), "1909 is older than 2004");
+            Assert.True(Has(Evaluate(Win11Device(build: 19043, ubr: 1236), Win11Media(), ToWin11), "oslevel", Severity.Stop), "before KB5005565");
+            Assert.True(!Has(Evaluate(Win11Device(build: 19041, ubr: 1237), Win11Media(), ToWin11), "oslevel", Severity.Stop), "19041.1237 is KB5005565");
+            Assert.True(Evaluate(Win11Device(build: 19044, ubr: 1237), Win11Media(), ToWin11).CanProceed, "21H2 at the floor proceeds");
+            Assert.True(!Evaluate(Device(build: 18363, ubr: 2212), Media()).Checks.Any(c => c.Id == "oslevel"), "no floor for Windows 10");
+            var eleven = Evaluate(Win11Device(build: 22631), Win11Media(), ToWin11);
+            Assert.True(eleven.Checks.Single(c => c.Id == "os").Detail.Contains("Windows Update"), "Windows 11 source still stops");
+        }
+
+        public static void PreflightTargetMustMatchMedia()
+        {
+            var r = Evaluate(Win11Device(), Media(), ToWin11);
+            Assert.True(Has(r, "target", Severity.Stop), "Windows 10 media, Windows 11 target");
+            Assert.True(!r.Checks.Any(c => c.Id == "image"), "the image check would only repeat it");
+            Assert.Equal(CheckFix.ChooseMedia, CheckFixes.For(r.Checks.Single(c => c.Id == "target")), "fix picks media");
+            Assert.True(Has(Evaluate(Device(), Win11Media()), "target", Severity.Stop), "Windows 11 media, Windows 10 target");
+            Assert.True(!Evaluate(Device(), Media()).Checks.Any(c => c.Id == "target"), "matching media adds nothing");
+        }
+
+        public static void PreflightWin11LtscStops()
+        {
+            var r = Evaluate(Win11Device("EnterpriseS", 19044, 5000), Win11Media(), ToWin11);
+            Assert.True(Has(r, "edition", Severity.Stop), "LTSC can't go to Windows 11");
+            Assert.True(!r.CanProceed, "blocked");
+        }
+
+        public static void Win11HardwareChecksAndFixes()
+        {
+            CheckResult Only(Action<Win11Facts> change, string id)
+            {
+                var f = CapableHardware();
+                change(f);
+                return Win11Rules.Checks(f).Single(c => c.Id == id);
+            }
+            CheckFix Fix(CheckResult c) => CheckFixes.For(c);
+
+            var noTpm = Only(f => { f.TpmFound = false; f.TpmMajorVersion = 0; }, "tpm");
+            Assert.True(noTpm.Severity == Severity.Stop && Fix(noTpm) == CheckFix.EnableTpm, "no TPM: stop, try the vendor");
+            var old = Win11Rules.Checks(Tweak(f => f.TpmMajorVersion = 1)).Single(c => c.Id == "tpmversion");
+            Assert.True(old.Severity == Severity.Stop && Fix(old) == CheckFix.None, "TPM 1.2: stop, nothing Windows can do");
+            Assert.Equal(CheckFix.EnableTpm, Fix(Only(f => f.TpmEnabled = false, "tpm")), "disabled TPM");
+            Assert.Equal(Severity.Stop, Only(f => f.TpmReady = false, "tpm").Severity, "not ready");
+            var unknownTpm = Only(f => f.TpmFound = null, "tpm");
+            Assert.True(unknownTpm.Severity == Severity.Warn && Fix(unknownTpm) == CheckFix.None, "unknown TPM: no fix offered");
+
+            var legacy = Only(f => f.Uefi = false, "uefi");
+            Assert.True(legacy.Severity == Severity.Stop && Fix(legacy) == CheckFix.ConvertToGpt, "legacy BIOS: the conversion fixes it");
+            var off = Only(f => f.SecureBootOn = false, "secureboot");
+            Assert.True(off.Severity == Severity.Warn && Fix(off) == CheckFix.EnableSecureBoot, "capable but off: warn, offer it");
+            var unsupported = Win11Rules.Checks(Tweak(f => f.SecureBootCapable = false)).Single(c => c.Id == "securebootsupport");
+            Assert.True(unsupported.Severity == Severity.Stop && Fix(unsupported) == CheckFix.None, "no Secure Boot support");
+            var mbr = Only(f => f.SystemDiskGpt = false, "gpt");
+            Assert.True(mbr.Severity == Severity.Stop && Fix(mbr) == CheckFix.ConvertToGpt, "MBR");
+            Assert.Equal(CheckFix.None, Fix(Only(f => f.SystemDiskGpt = null, "gpt")), "unknown disk is never offered the conversion");
+
+            Assert.Equal(Severity.Stop, Only(f => f.Sse42 = false, "cpu").Severity, "no SSE4.2/POPCNT");
+            Assert.Equal(Severity.Pass, Only(f => f.Sse42 = null, "cpu").Severity, "unreported SSE4.2 falls back on the generation");
+            Assert.Equal(Severity.Stop, Only(f => f.CpuModel = 94, "cpu").Severity, "Skylake");
+            Assert.Equal(Severity.Stop, Only(f => f.InstalledRamBytes = 3 * Thresholds.GiB, "ram").Severity, "3 GB");
+            Assert.Equal(Severity.Stop, Only(f => f.SystemDriveBytes = 32 * Thresholds.GiB, "storage").Severity, "32 GB");
+            Assert.Equal(Severity.Pass, Only(f => f.SystemDriveBytes = 60 * Thresholds.GiB, "storage").Severity, "a 64 GB disk as sold");
+        }
+
+        private static Win11Facts Tweak(Action<Win11Facts> change)
+        {
+            var f = CapableHardware();
+            change(f);
+            return f;
+        }
+
+        public static void SetupCommandAcceptsTheEulaForWindows11Only()
+        {
+            var win11 = SetupCommand.Upgrade(new SetupParameters { ImageIndex = 2, ProductKey = Keys.ProGvlk, WorkDir = WorkDir, AcceptEula = true });
+            Assert.True(win11.StartsWith("/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable /EULA accept /ImageIndex 2"), win11);
+            Assert.True(SetupCommand.ScanOnly(new SetupParameters { ImageIndex = 2, ProductKey = Keys.ProGvlk, WorkDir = WorkDir, AcceptEula = true }).Contains(" /EULA accept "), "scan too");
+            Assert.True(!SetupCommand.Upgrade(new SetupParameters { ImageIndex = 2, ProductKey = Keys.ProGvlk, WorkDir = WorkDir }).Contains("EULA"), "Windows 10 unchanged");
+        }
+
+        // ---- Windows 11 Catalog and media (real responses captured from catalog.update.microsoft.com, 2026-11-18) ----
+
+        public static void CatalogWin11LcuDotNet()
+        {
+            var rows = CatalogParser.ParseSearch(Fixture("catalog-search-win11-lcu.html"));
+            Assert.Equal(18, rows.Count, "rows");
+            var lcu = Win11UpdatePicker.LatestLcu(rows, "x64");
+            Assert.Equal("5132061", lcu.Kb, "November LCU");
+            Assert.Equal(9974, Win11UpdatePicker.Ubr(lcu, "x64"), "UBR from the title's (26300.9974)");
+            var withoutNovember = rows.Where(r => r.Kb != "5132061").ToList();
+            Assert.Equal("5134133", Win11UpdatePicker.LatestLcu(withoutNovember, "x64").Kb, "out-of-band 26300.9725, never the 26300.9818 Preview");
+            Assert.Equal("5127694", Win11UpdatePicker.LatestDotNet(rows, "x64").Kb, ".NET 3.5 and 4.8.1, title ends 'for x64'");
+            Assert.True(Win11UpdatePicker.LatestLcu(rows, "arm64") == null, "no other architecture");
+            Assert.True(UpdatePicker.LatestLcu(rows, "x64") == null, "the Windows 10 picker ignores Windows 11 titles");
+        }
+
+        public static void CatalogWin11DynamicUpdatesByTitle()
+        {
+            var rows = CatalogParser.ParseSearch(Fixture("catalog-search-win11-du.html"));
+            Assert.Equal("5128977", Win11UpdatePicker.LatestDynamicUpdate(rows, "x64", safeOs: false).Kb, "newest Setup DU (2026-10)");
+            Assert.Equal("5132060", Win11UpdatePicker.LatestDynamicUpdate(rows, "x64", safeOs: true).Kb, "newest Safe OS DU (2026-11)");
+            Assert.True(UpdatePicker.LatestDynamicUpdate(rows, "x64", safeOs: false) == null, "Windows 10 DU picker unaffected");
+        }
+
+        public static void CatalogWin11OlderTitleForm()
+        {
+            // Before May 2026 LCU titles read "Windows 11 Version 24H2" and carried no build.
+            var rows = CatalogParser.ParseSearch(Fixture("catalog-search-win11-oldform.html"));
+            var lcu = Win11UpdatePicker.LatestLcu(rows, "x64", "24H2");
+            Assert.Equal("5055523", lcu.Kb, "old form matched, Previews excluded");
+            Assert.Equal(0, Win11UpdatePicker.Ubr(lcu, "x64", "24H2"), "no build in the title: the support page or DISM tells");
+            Assert.Equal("5054979", Win11UpdatePicker.LatestDotNet(rows, "x64", "24H2").Kb, ".NET, comma form");
+            Assert.True(Win11UpdatePicker.LatestLcu(rows, "x64") == null, "24H2 titles aren't 26H2");
+            Assert.Equal(9974, Parsers.OsBuildFromKbPage("<title>November 10, 2026&#x2014;KB5132061 (OS Builds 26300.9974, 26200.9974 and 26100.9974)  | Microsoft Support</title>", 26300), "support page");
+            Assert.Equal(0, Parsers.OsBuildFromKbPage("<title>April 8, 2025&#x2014;KB5055523 (OS Build 26100.3775) for Windows | Microsoft Support</title>", 26300), "another build");
+        }
+
+        public static void CheckpointsShareTheLcuFolder()
+        {
+            var urls = CatalogParser.ParseDownloadUrls(Fixture("catalog-download-dialog-win11.html"));
+            Assert.Equal(2, urls.Count, "update and checkpoint");
+            var names = urls.Select(u => Path.GetFileName(new Uri(u).LocalPath)).ToList();
+            var files = Checkpoints.Split("5132061", names);
+            Assert.True(files.Problem == null, files.Problem);
+            Assert.Equal("windows11.0-kb5132061-x64_aedc878e9e078df2ec7e2cfb98dd5b21831cdbcc.msu", files.Target, "the update, though listed second");
+            Assert.Equal("windows11.0-kb5043080-x64_953449672073f8fb99badb4cc6d5d7849b9c83e8.msu", files.Checkpoints.Single(), "checkpoint KB5043080");
+            Assert.True(Checkpoints.Split("5132061", new[] { names[0] }).Problem != null, "no file named for the update");
+            Assert.True(Checkpoints.Split("5132061", new[] { names[1], "windows11.0-kb5132061-x64_b.msu" }).Problem != null, "two candidates");
+            Assert.True(Checkpoints.Split("5132061", new[] { names[1], "readme.txt" }).Problem != null, "a stray file isn't a checkpoint");
+            Assert.Equal("KB5132061", Checkpoints.Folder("5132061"), "folder name");
+        }
+
+        public static void Win11FolderAndTargetFilters()
+        {
+            var index = UpdatePicker.ClassifyFolderWin11(new[]
+            {
+                "windows11.0-kb5043080-x64_a.msu", "windows11.0-kb5132061-x64_b.msu", "windows11.0-kb5127694-x64-ndp481_c.msu", "notes.msu",
+            });
+            Assert.Equal("5132061", index.Find(PackageRoles.LatestLcu).Kb, "highest KB is the update");
+            Assert.Equal("5043080", index.Find(PackageRoles.Checkpoint).Kb, "the rest are checkpoints");
+            Assert.Equal("5127694", index.Find(PackageRoles.DotNet).Kb, ".NET");
+            Assert.Equal(3, index.Packages.Count, "unrelated files ignored");
+
+            Assert.True(!UpdatePicker.FitsTarget(new PackageEntry { Role = PackageRoles.BaseLcu, File = "windows10.0-kb5066791-x64_a.msu" }, Target.Win11), "ESU baseline isn't Windows 11's");
+            Assert.True(!UpdatePicker.FitsTarget(new PackageEntry { Role = PackageRoles.LatestLcu, File = "windows10.0-kb5136493-x64_a.msu" }, Target.Win11), "Windows 10 LCU");
+            Assert.True(UpdatePicker.FitsTarget(new PackageEntry { Role = PackageRoles.Checkpoint, File = "windows11.0-kb5043080-x64_a.msu" }, Target.Win11), "checkpoint");
+            Assert.True(!UpdatePicker.FitsTarget(new PackageEntry { Role = PackageRoles.LatestLcu, File = "windows11.0-kb5132061-x64_b.msu" }, Target.Win10), "Windows 11 LCU on Windows 10 media");
+            Assert.True(UpdatePicker.FitsTarget(new PackageEntry { Role = PackageRoles.EsuPrep, File = "windows10.0-kb5072653-x64_b.msu" }, Target.Win10), "Windows 10 unchanged");
+
+            var catalog = new PackageIndex { Packages = { new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5132061" } } };
+            Assert.Equal(1, UpdatePicker.MissingRoles(catalog, index, noDotNet: false).Count, "the folder's checkpoints never pair with the Catalog's LCU");
+        }
+
+        public static void StagingWin11CarriesCheckpointsNoEsu()
+        {
+            var media = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5132061", Ubr = 9974, File = @"KB5132061\windows11.0-kb5132061-x64_b.msu" },
+                    new PackageEntry { Role = PackageRoles.Checkpoint, Kb = "5043080", File = @"KB5132061\windows11.0-kb5043080-x64_a.msu" },
+                    new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791" },
+                },
+            };
+            string Kbs(IEnumerable<PackageEntry> entries) => string.Join(",", entries.Select(e => e.Kb));
+            var image = new ImageInfo { EditionId = "Professional", Build = 26300, SpBuild = 9457 };
+            Assert.Equal("5132061,5043080", Kbs(Staging.Select(media, Lane.Iso, image, null, 2006, false, kb => false, Target.Win11)), "LCU with its checkpoint, no ESU baseline");
+            var applied = new MediaManifest { UpdatesApplied = { "Professional:KB5132061" } };
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.Iso, image, applied, 2006, false, kb => false, Target.Win11)), "in the image: nothing, checkpoint included");
+            image.SpBuild = 9974;
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.Iso, image, null, 2006, false, kb => false, Target.Win11)), "image already at its level");
+        }
+
+        public static void Win11ManifestAndOldJson()
+        {
+            var manifest = Json.Deserialize<MediaManifest>(Json.Serialize(new MediaManifest { ImageUbr = 9974, Target = Target.Win11.ToString(), CreatedUtc = "x" }));
+            Assert.Equal("Win11", manifest.Target, "target recorded");
+            Assert.True(manifest.Summary().StartsWith("26300.9974"), manifest.Summary());
+            var old = Json.Deserialize<MediaManifest>("{\"ImageUbr\":7000,\"CreatedUtc\":\"x\",\"UpdatesApplied\":[]}");
+            Assert.True(old.Target == null && old.Summary().StartsWith("19045.7000"), "manifest from 2.0.0 is Windows 10");
+        }
+
+        // ---- Windows 11 finish stage and stored records ----
+
+        private static FinishInputs Win11Inputs(int build = 26300, int ubr = 9457)
+        {
+            var i = Inputs(Lane.Iso, build, ubr);
+            i.Target = Target.Win11;
+            i.EsuRequested = false;
+            i.EsuPrepInstalled = false;
+            i.HasBaseLcuPackage = false;
+            i.HasEsuPrepPackage = false;
+            return i;
+        }
+
+        public static void PlannerWin11NoEsuNoBaseLcu()
+        {
+            var i = Win11Inputs();
+            i.HasLatestLcuPackage = true;
+            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "the newest LCU the image lacked");
+            i.LatestLcuDone = true;
+            var done = FinishPlanner.Next(i);
+            Assert.True(done.Action == FinishAction.Activate && done.EsuBlockedReason == null, "then activation, nothing ESU");
+
+            var stale = Win11Inputs(ubr: 100);
+            stale.HasBaseLcuPackage = true;
+            stale.EsuRequested = true;
+            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(stale).Action, "a low UBR isn't Windows 10's KB5066791 gate");
+            Assert.True(FinishPlanner.Next(stale).EsuBlockedReason == null, "no ESU reason for Windows 11");
+
+            var rolledBack = Win11Inputs(19045, 6456);
+            rolledBack.SetupCompleted = false;
+            Assert.Equal(FinishAction.Fail, FinishPlanner.Next(rolledBack).Action, "back on Windows 10 after the restart: rolled back");
+            var landed = Win11Inputs(26300, 9457);
+            landed.SetupCompleted = false;
+            Assert.Equal(FinishAction.WaitForSetup, FinishPlanner.Next(landed).Action, "on 26300 before setupcomplete");
+            var recorded = Win11Inputs(26200, 9457);
+            recorded.TargetBuild = 26200;
+            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(recorded).Action, "the recorded image build wins over the target's");
+            Assert.True(FinishPlanner.Next(Win11Inputs(26100, 9457)).Reason.Contains("not 26300"), "wrong build fails with the target's");
+        }
+
+        public static void StoredRecordsCarryTheTargetAndOldOnesStayWindows10()
+        {
+            var state = Json.Deserialize<FinishState>(Json.Serialize(new FinishState { Lane = "Iso", Target = "Win11", TargetBuild = 26300 }));
+            Assert.True(state.Target == "Win11" && state.TargetBuild == 26300, "state round trip");
+            var oldState = Json.Deserialize<FinishState>("{\"Lane\":\"Iso\",\"EsuRequested\":true}");
+            Assert.True(Targets.FromStored(oldState.Target) == Target.Win10 && oldState.TargetBuild == 0, "2.0.0 state.json is Windows 10");
+
+            var result = Json.Deserialize<UpgradeResult>(Json.Serialize(new UpgradeResult { Outcome = "Success", Target = "Win11" }));
+            Assert.Equal("Win11", result.Target, "result round trip");
+            Assert.Equal(Target.Win10, Targets.FromStored(Json.Deserialize<UpgradeResult>("{\"Outcome\":\"Success\"}").Target), "2.0.0 result.json");
+
+            var readiness = ReadinessResult.From("PC1", "check", Evaluate(Win11Device(), Win11Media(), ToWin11), Win11Device(), null, Target.Win11);
+            Assert.Equal("Win11", Json.Deserialize<ReadinessResult>(Json.Serialize(readiness)).Target, "readiness round trip");
+            Assert.Equal("Win10", ReadinessResult.From("PC1", "check", Evaluate(Device(), Media()), Device(), null).Target, "Windows 10 checks say so");
+            Assert.True(Json.Deserialize<ReadinessResult>("{\"Ready\":true}").Target == null, "2.0.0 readiness.json reads");
+        }
+
+        // ---- prepare-win11: firmware rules and the prerequisite planner ----
+
+        private static FirmwareSetting Setting(string name, string current, params string[] allowed) =>
+            new FirmwareSetting { Name = name, Current = current, Allowed = allowed.ToList() };
+
+        private static FirmwareSnapshot Firmware(Vendor vendor, bool? passwordSet, params FirmwareSetting[] settings)
+        {
+            var fw = new FirmwareSnapshot { Vendor = vendor, Reachable = true, PasswordSet = passwordSet };
+            foreach (var s in settings) fw.Settings[s.Name] = s;
+            return fw;
+        }
+
+        private static Win11Facts Mbr() => Tweak(f => { f.Uefi = false; f.SystemDiskGpt = false; f.SecureBootCapable = false; f.SecureBootOn = null; });
+
+        private static string Kinds(PrereqPlan plan) => string.Join(",", plan.Steps.Select(s => s.Kind));
+
+        public static void VendorsAndFirmwareRules()
+        {
+            Assert.Equal(Vendor.Dell, Vendors.FromManufacturer("Dell Inc."), "Dell");
+            Assert.Equal(Vendor.Hp, Vendors.FromManufacturer("Hewlett-Packard"), "HP old");
+            Assert.Equal(Vendor.Hp, Vendors.FromManufacturer("HP"), "HP");
+            Assert.Equal(Vendor.Lenovo, Vendors.FromManufacturer("LENOVO"), "Lenovo");
+            Assert.Equal(Vendor.Unknown, Vendors.FromManufacturer("HPE-ish Contoso"), "not HP");
+
+            var dell = Firmware(Vendor.Dell, false, Setting("TpmSecurity", "Disabled", "Disabled", "Enabled"), Setting("TpmActivation", "Disabled", "Disabled", "Enabled"));
+            var first = FirmwareRules.Tpm(dell);
+            Assert.True(first.Writes.Single().ToString() == "TpmSecurity = Enabled" && first.AgainAfterRestart, "Dell: security first, activation next run");
+            dell.Settings["TpmSecurity"].Current = "Enabled";
+            var second = FirmwareRules.Tpm(dell);
+            Assert.True(second.Writes.Single().Name == "TpmActivation" && second.NeedsPasswordSet, "Dell activation needs an admin password set");
+
+            var hp = Firmware(Vendor.Hp, false, Setting("TPM Device", "Hidden", "Hidden", "Available"), Setting("TPM State", "Disable", "Disable", "Enable"));
+            Assert.Equal("TPM Device = Available|TPM State = Enable", string.Join("|", FirmwareRules.Tpm(hp).Writes), "HP: both in one run");
+            var lenovo = Firmware(Vendor.Lenovo, false, Setting("SecurityChip", "Disable", "Disable", "Enable"));
+            Assert.Equal("SecurityChip = Enable", FirmwareRules.Tpm(lenovo).Writes.Single().ToString(), "Lenovo fTPM picks Enable from what's allowed");
+            Assert.True(!FirmwareRules.Tpm(Firmware(Vendor.Lenovo, false, Setting("SecurityChip", "Disable", "Disable"))).Ok, "no allowed on-value: refuse");
+
+            var hpSecure = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Legacy Support Enable and Secure Boot Disable",
+                "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            Assert.Equal(FirmwareRules.HpUefiWithSecureBoot, FirmwareRules.HpUefi(hpSecure).Writes.Single().Value, "HP 2019 switch");
+            Assert.True(!FirmwareRules.HpUefi(Firmware(Vendor.Hp, false, Setting("Secure Boot", "Disable", "Disable", "Enable"))).Ok, "2020+ HP has no legacy switch");
+            var dellSecure = Firmware(Vendor.Dell, false, Setting("SecureBoot", "Disabled", "Disabled", "Enabled"), Setting("LegacyOrom", "Enabled", "Enabled", "Disabled"));
+            Assert.Equal("LegacyOrom = Disabled|SecureBoot = Enabled", string.Join("|", FirmwareRules.SecureBoot(dellSecure).Writes), "Dell: legacy option ROMs off first");
+
+            // The one write gate: only what the firmware reported, never read-only, only an allowed value.
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM State", "Enable") == null, "allowed");
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM State", "Enabled") != null, "unlisted value");
+            Assert.True(FirmwareRules.CheckWrite(hp, "Secure Boot", "Enable") != null, "unreported name");
+            hp.Settings["TPM State"].ReadOnly = true;
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM State", "Enable").Contains("read-only"), "read-only");
+            hp.SureAdmin = true;
+            Assert.True(FirmwareRules.CheckWrite(hp, "TPM Device", "Available").Contains("Sure Admin"), "Sure Admin");
+
+            Assert.Equal(WriteResult.AccessDenied, FirmwareRules.HpStatus(6), "HP access denied");
+            Assert.Equal(WriteResult.AccessDenied, FirmwareRules.DellStatus(3), "Dell access denied");
+            Assert.Equal(WriteResult.Ok, FirmwareRules.LenovoStatus("Success"), "Lenovo success");
+            Assert.Equal(WriteResult.Failed, FirmwareRules.LenovoStatus("success"), "Lenovo is case-sensitive");
+        }
+
+        public static void ParsersForLenovoAndCctk()
+        {
+            var chip = FirmwareRules.ParseLenovo("SecurityChip,Inactive;[Optional:Disable,Active,Inactive]");
+            Assert.True(chip.Name == "SecurityChip" && chip.Current == "Inactive", "name and value");
+            Assert.Equal("Disable,Active,Inactive", string.Join(",", chip.Allowed), "allowed from the Optional list");
+            Assert.Equal(0, FirmwareRules.ParseLenovo("SecureBoot,Disable").Allowed.Count, "no list: asked with GetBiosSelections");
+            Assert.True(FirmwareRules.ParseLenovo("") == null, "empty");
+            Assert.Equal("Enable,Disable", string.Join(",", FirmwareRules.ParseLenovoSelections("Enable,Disable")), "selections");
+            Assert.Equal("legacy", FirmwareRules.ParseActiveBootList("ActiveBootList=Legacy\r\n"), "legacy");
+            Assert.True(FirmwareRules.ParseActiveBootList("Error: option not supported") == null, "unparseable answer refuses");
+            Assert.True(FirmwareRules.CctkAnswered("LegacyOrom=Enabled", "LegacyOrom") && !FirmwareRules.CctkAnswered("Unknown option", "LegacyOrom"), "option read");
+        }
+
+        public static void PlannerGptGatesOnTheFirmwareSwitch()
+        {
+            var hp = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Legacy Support Enable and Secure Boot Disable",
+                "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            var plan = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, BitLockerOn = true });
+            Assert.Equal("Mbr2GptValidate,ProveFirmwareWrite,SuspendBitLocker,Mbr2GptConvert,SwitchToUefi,Restart", Kinds(plan),
+                "validate, prove a write with the password while still MBR, suspend, convert, switch, restart");
+            Assert.True(plan.Converts && plan.Outcome == PrereqOutcome.Planned, "planned");
+            var prove = plan.Steps.Single(s => s.Kind == StepKind.ProveFirmwareWrite);
+            Assert.Equal("Legacy Support Enable and Secure Boot Disable", prove.Value, "the current value is written back");
+            var oddCurrent = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Custom", "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            Assert.True(!PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = oddCurrent, Fix = PrereqFix.Gpt }).Converts, "a write that can't be proven refuses");
+
+            var lenovo = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = Firmware(Vendor.Lenovo, false), Fix = PrereqFix.Gpt });
+            Assert.True(lenovo.Steps.Count == 0 && lenovo.Refusals.Single().Contains("Lenovo"), "Lenovo: refused with the manual way");
+            Assert.True(lenovo.Refusals.Single().Contains("MBR2GPT /convert"), "manual guidance");
+
+            hp.PasswordSet = null;
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt }).Refusals.Single().Contains("password"),
+                "unknown password state can't be proven: refused before converting");
+            hp.PasswordSet = true;
+            var locked = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt });
+            Assert.True(locked.Outcome == PrereqOutcome.PasswordNeeded && locked.Steps.Count == 0, "password set, none given: nothing at all");
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, PasswordGiven = true }).Converts, "with the password");
+            hp.SureAdmin = true;
+            Assert.True(!PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, PasswordGiven = true }).Converts, "Sure Admin refused");
+
+            var dell = Firmware(Vendor.Dell, false);
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt }).Refusals.Single().Contains("Dell Command | Configure isn't installed"), "no cctk");
+            dell.CctkPresent = true;
+            Assert.True(!PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt }).Converts, "cctk's boot list unread: fail closed");
+            dell.DellActiveBootList = "legacy";
+            dell.CctkOptions.Add("LegacyOrom");
+            var dellPlan = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt });
+            Assert.Equal("BootOrder --ActiveBootList=uefi|--LegacyOrom=Disabled|--SecureBoot=Enabled",
+                string.Join("|", dellPlan.Steps.Where(s => s.Kind == StepKind.SwitchToUefi).Select(s => s.Value)), "Dell commands, only options read on this model");
+            Assert.Equal("BootOrder --ActiveBootList=legacy", dellPlan.Steps.Single(s => s.Kind == StepKind.ProveFirmwareWrite).Value, "Dell proves with the list it has");
+            Assert.True(!dellPlan.Steps.Any(s => s.Kind == StepKind.SuspendBitLocker), "no BitLocker, no suspend");
+
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.SystemDiskGpt = null), Firmware = hp, Fix = PrereqFix.Gpt }).Refusals.Any(), "unknown disk is never converted");
+            Assert.Equal(PrereqOutcome.NothingToDo, PrereqPlanner.Plan(new PrereqInputs { Hardware = CapableHardware(), Firmware = hp, Fix = PrereqFix.All }).Outcome, "capable device: nothing");
+
+            Assert.True(!PrereqPlanner.AfterConversion(false).RestartAllowed, "converted but not switched: never restart by itself");
+            Assert.True(PrereqPlanner.AfterConversion(false).Message.Contains("UEFI"), "tells how to switch");
+            Assert.True(PrereqPlanner.AfterConversion(true).RestartAllowed, "switched: restart");
+            Assert.True(Mbr2GptCodes.Describe(6).Contains("encrypted"), "MBR2GPT code 6");
+        }
+
+        public static void PlannerTpmAndSecureBoot()
+        {
+            var hidden = Tweak(f => { f.TpmFound = false; f.TpmMajorVersion = 0; f.TpmEnabled = null; f.TpmActivated = null; f.TpmReady = null; });
+            var hp = Firmware(Vendor.Hp, false, Setting("TPM Device", "Hidden", "Hidden", "Available"), Setting("TPM State", "Disable", "Disable", "Enable"));
+            Assert.Equal("VendorSet,VendorSet,Restart", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = hidden, Firmware = hp, Fix = PrereqFix.Tpm })), "HP turns a hidden TPM on");
+            var noVendor = PrereqPlanner.Plan(new PrereqInputs { Hardware = hidden, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Tpm });
+            Assert.True(noVendor.Steps.Count == 0 && noVendor.Refusals.Single().Contains("firmware settings"), "hidden TPM without vendor tools: by hand");
+
+            var off = Tweak(f => f.TpmEnabled = false);
+            Assert.Equal("TpmPhysicalPresence,Restart", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = off, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Tpm })),
+                "Windows sees it off: physical presence request, the logged fallback");
+            Assert.Equal("TpmInitialize", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.TpmReady = false), Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Tpm })), "provision only");
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.TpmMajorVersion = 1), Firmware = hp, Fix = PrereqFix.Tpm }).Refusals.Single().Contains("1.2"), "TPM 1.2");
+
+            var dell = Firmware(Vendor.Dell, false, Setting("TpmSecurity", "Enabled", "Disabled", "Enabled"), Setting("TpmActivation", "Disabled", "Disabled", "Enabled"));
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = off, Firmware = dell, Fix = PrereqFix.Tpm }).Refusals.Single().Contains("admin password"), "Dell activation without a password set");
+
+            var sbOff = Tweak(f => f.SecureBootOn = false);
+            var lenovo = Firmware(Vendor.Lenovo, true, Setting("SecureBoot", "Disable", "Disable", "Enable"));
+            Assert.Equal(PrereqOutcome.PasswordNeeded, PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = lenovo, Fix = PrereqFix.SecureBoot }).Outcome, "supervisor password set");
+            Assert.Equal("VendorSet,VendorSave,Restart", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = lenovo, Fix = PrereqFix.SecureBoot, PasswordGiven = true })),
+                "Lenovo saves once after the writes");
+            Assert.Equal("OfferFirmwareSetup", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.SecureBoot })),
+                "no vendor setting: the firmware screen, as the operator's choice");
+            Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = lenovo, Fix = PrereqFix.SecureBoot }).Refusals.Single().Contains("UEFI"), "legacy boot first");
+
+            var pending = Firmware(Vendor.Hp, false, Setting("TPM Device", "Available", "Hidden", "Available"), Setting("TPM State", "Enable", "Disable", "Enable"));
+            var waiting = PrereqPlanner.Plan(new PrereqInputs { Hardware = hidden, Firmware = pending, Fix = PrereqFix.Tpm });
+            Assert.True(waiting.Steps.Count == 0 && waiting.Notes.Any(n => n.Contains("next restart")), "already on in the firmware: a note, no restart every run");
+            Assert.Equal(Severity.Warn, Win11Rules.Checks(Tweak(f => f.TpmMajorVersion = 0)).Single(c => c.Id == "tpm").Severity, "found but no version: unknown");
+
+            var converted = PrereqPlanner.Plan(new PrereqInputs { Hardware = CapableHardware(), Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Gpt, ConvertedEarlier = true });
+            Assert.Equal("ResumeBitLocker", Kinds(converted), "after the conversion boots UEFI: BitLocker's protector for the new boot");
+        }
+
+        public static void DellCatalogPicksCommandConfigure()
+        {
+            Stream Open() => File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "dell-catalog-trimmed.xml"));
+            using (var s = Open())
+            {
+                var listed = DellCatalog.FindCommandConfigure(s, "0BCC", x64: true);
+                Assert.Equal("5.2.2.292", listed.Version.ToString(), "newest listing this system");
+                Assert.Equal("https://downloads.dell.com/FOLDER14333137M/1/Dell-Command-Configure-Application_F2V9N_WIN64_5.2.2.292_A00.EXE", listed.Url, "baseLocation + path");
+                Assert.Equal("d2f66423d2d29c887f7b84b30f9fd40e", listed.Md5, "catalog MD5");
+                Assert.True(listed.ListsThisSystem, "matched");
+            }
+            using (var s = Open())
+                Assert.Equal("4.6.0.277", DellCatalog.FindCommandConfigure(s, "07A8", x64: true).Version.ToString(), "the package that lists an older system");
+            using (var s = Open())
+            {
+                var unlisted = DellCatalog.FindCommandConfigure(s, "FFFF", x64: true);
+                Assert.True(unlisted.Version.ToString() == "5.2.2.292" && !unlisted.ListsThisSystem, "unlisted: newest, flagged for the log");
+            }
+            using (var s = Open())
+                Assert.Equal("4.6.0.277", DellCatalog.FindCommandConfigure(s, "0BCC", x64: false).Version.ToString(), "32-bit Windows: LWXP only");
+        }
+
+        public static void SecretsNeverReachTheLog()
+        {
+            var masked = Secrets.MaskArgs(new[] { "prepare-win11", "/Fix", "All", "/BiosPassword", "Hunter2!", "/ProKey", HomeKey });
+            Assert.True(!string.Join(" ", masked).Contains("Hunter2!"), "BIOS password hidden");
+            Assert.True(!string.Join(" ", masked).Contains("ABCDE"), "Pro key masked as before");
+            Assert.Equal("BootOrder --ActiveBootList=uefi --ValSetupPwd=********", Secrets.Mask("BootOrder --ActiveBootList=uefi --ValSetupPwd=Hunter2!", "Hunter2!"), "cctk line");
+        }
+
+        public static void CommandLineTargetAndPrepare()
+        {
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "w.iso" }).Target == null, "no /Target: Windows 10 as before");
+            var win11 = CommandLine.Parse(new[] { "check", "/ISO", "w.iso", "/Target", "win11" });
+            Assert.True(win11.Error == null && win11.Target == Target.Win11, "check /Target Win11");
+            Assert.True(CommandLine.Parse(new[] { "scan", "/ISO", "w.iso", "/Target", "Win12" }).Error.Contains("/Target"), "bad target");
+            Assert.True(CommandLine.Parse(new[] { "cleanup", "/Target", "Win11" }).Error.Contains("/Target applies"), "only where it means something");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Target", "Win11" }).Error.Contains("Windows 10 only"), "no Microsoft image for Windows 11");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Target", "Win11", "/Esu" }).Error.Contains("no ESU"), "no ESU for Windows 11");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Target", "Win11" }).Error == null, "patch-iso asserts the target");
+
+            var prepare = CommandLine.Parse(new[] { "prepare-win11", "/Fix", "Tpm,SecureBoot", "/BiosPassword", "pw", "/Yes" });
+            Assert.True(prepare.Error == null && prepare.Command == Command.PrepareWin11, "prepare-win11: " + prepare.Error);
+            Assert.Equal(PrereqFix.Tpm | PrereqFix.SecureBoot, prepare.Fix, "two fixes");
+            Assert.Equal(PrereqFix.All, CommandLine.Parse(new[] { "prepare-win11", "/Fix", "all" }).Fix, "all");
+            Assert.Equal(PrereqFix.None, CommandLine.Parse(new[] { "prepare-win11" }).Fix, "report only");
+            Assert.True(CommandLine.Parse(new[] { "prepare-win11", "/Fix", "bios" }).Error.Contains("/Fix"), "bad fix");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "w.iso", "/BiosPassword", "pw" }).Error.Contains("prepare-win11"), "password only for prepare-win11");
+            Assert.True(CommandLine.Usage.Contains("/Target") && CommandLine.Usage.Contains("prepare-win11") && CommandLine.Usage.Contains("/BiosPassword") && CommandLine.Usage.Contains("/Fix"), "documented");
+        }
+
         public static void FinishTaskXml()
         {
             var xml = XDocument.Parse(TaskXml.FinishTask(@"C:\ProgramData\WindowsUpgradeTool\WindowsUpgradeTool.exe", new DateTime(2026, 11, 17, 10, 0, 0)));

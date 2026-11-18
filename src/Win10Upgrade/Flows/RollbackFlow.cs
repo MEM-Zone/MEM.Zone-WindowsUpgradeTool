@@ -58,6 +58,7 @@ namespace Win10Upgrade.Flows
                 StartedUtc = state.StartedUtc,
                 FinishedUtc = Json.UtcNow(),
                 Timeline = state.Timeline,
+                Target = Targets.FromStored(state.Target).ToString(),
             }, state.ResultShare, log);
             return ExitCode.Failed;
         }

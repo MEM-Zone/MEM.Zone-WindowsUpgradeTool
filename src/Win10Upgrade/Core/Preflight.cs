@@ -22,11 +22,15 @@ namespace Win10Upgrade.Core
                 Add("lock", Severity.Stop, "The upgrade is locked after an earlier run",
                     $"{(UpgradeLock.Locks(o.Lock.Outcome) ? o.Lock.Outcome : "Failed")} on {o.Lock.LockedUtc}: {o.Lock.Detail} Fix the cause, then remove the lock.");
 
+            var target = o.Target;
+            bool win11 = target == Target.Win11;
             bool osOk = false;
             if (!string.Equals(d.InstallationType, "Client", System.StringComparison.OrdinalIgnoreCase))
                 Add("os", Severity.Stop, "Not a Windows client OS", $"InstallationType is '{d.InstallationType}'.");
             else if (d.Build >= 22000)
-                Add("os", Severity.Stop, "Windows 11 detected", "Windows 11 can't be moved back to Windows 10.");
+                Add("os", Severity.Stop, "Windows 11 detected", win11
+                    ? "This tool upgrades Windows 10. Windows 11 gets its feature updates from Windows Update or WSUS."
+                    : "Windows 11 can't be moved back to Windows 10.");
             else if (d.Build < 10240)
                 Add("os", Severity.Stop, "Not Windows 10", $"Build {d.Build}.");
             else if (d.Build > Thresholds.TargetBuild)
@@ -37,16 +41,27 @@ namespace Win10Upgrade.Core
                 Add("os", Severity.Pass, $"Windows 10 build {d.Build}.{d.Ubr} ({d.Architecture}, {d.UiLanguage})");
             }
 
-            var route = Routing.Route(d, m);
+            // Microsoft's minimum source for Windows 11; a check of its own, so the other checks still show.
+            if (win11 && osOk && d.Build < Targets.Win11SourceFirstBuild)
+                Add("oslevel", Severity.Stop, "Windows 10 2004 or later needed for Windows 11",
+                    $"Build {d.Build} is older. Move it to Windows 10 22H2 first (the Windows 10 target), then to Windows 11.");
+            else if (win11 && osOk && d.Ubr < Targets.Win11SourceMinUbr)
+                Add("oslevel", Severity.Stop, "September 2021 security update missing",
+                    $"Windows 11 needs Windows 10 with the September 14, 2021 update (KB{Targets.Win11SourceMinKb}, {d.Build}.{Targets.Win11SourceMinUbr}) or later; this device is at {d.Build}.{d.Ubr}. Install updates from Windows Update or WSUS first.");
+
+            var route = Routing.Route(d, m, target);
             var report = new PreflightReport { Route = route, Checks = checks };
 
             if (route.Family == Family.Other)
                 Add("edition", Severity.Stop, $"Edition '{d.EditionId}' not in scope",
                     "Supported: Home (Core), Pro, Enterprise, LTSB/LTSC. Education, N, Single Language, China and IoT editions are not handled.");
+            else if (win11 && route.Family == Family.Ltsc)
+                Add("edition", Severity.Stop, $"{Routing.LtscRelease(d.Build)} can't be upgraded to Windows 11",
+                    "LTSB/LTSC has no in-place path to Windows 11. Choose the Windows 10 target (Enterprise 22H2), or install Windows 11 clean.");
             else
-                Add("edition", Severity.Info, $"{d.EditionId} → {route.TargetEdition} 22H2", route.Summary);
+                Add("edition", Severity.Info, $"{d.EditionId} → {route.TargetEdition} {Targets.Release(target)}", route.Summary);
 
-            if (route.Family == Family.Ltsc)
+            if (!win11 && route.Family == Family.Ltsc)
             {
                 var end = Routing.LtscSupportEnd(d.Build);
                 if (end != null)
@@ -69,17 +84,26 @@ namespace Win10Upgrade.Core
                     Add("hash", Severity.Warn, "ISO not verified", "No <name>.iso.manifest.json next to the ISO; it wasn't built by patch-iso or was copied without it.");
             }
 
-            if (mediaOk && osOk && route.Lane != Lane.Iso && m.Images.Count > 0
+            // Media declares what it is; a mismatch stops before the image check, which would only repeat it.
+            bool mediaFits = true;
+            if (mediaOk && m.Images.Count > 0 && m.Target != target)
+            {
+                mediaFits = false;
+                Add("target", Severity.Stop, $"The media is {Targets.Name(m.Target)}, the target is {Targets.Name(target)}",
+                    $"Choose {Targets.Name(target)} media, or change this device's target to {Targets.Windows(m.Target)}.");
+            }
+
+            if (mediaOk && mediaFits && osOk && route.Lane != Lane.Iso && m.Images.Count > 0
                 && !m.Images.Any(i => string.Equals(i.Architecture, d.Architecture, System.StringComparison.OrdinalIgnoreCase)))
                 Add("arch", Severity.Stop, $"The media is {m.Images[0].Architecture}; this device is {d.Architecture}",
                     "Its updates and enablement package are for another architecture. Use media built for this one.");
 
-            if (mediaOk && osOk && route.Lane == Lane.Iso)
+            if (mediaOk && mediaFits && osOk && route.Lane == Lane.Iso)
             {
                 if (!m.HasSetupExe)
                     Add("setup", Severity.Stop, "setup.exe missing on media");
 
-                var selection = Routing.SelectImage(m.Images, route.TargetEdition, d.Architecture, d.UiLanguage);
+                var selection = Routing.SelectImage(m.Images, route.TargetEdition, d.Architecture, d.UiLanguage, target);
                 if (selection.Ok)
                 {
                     report.Image = selection.Image;
@@ -94,7 +118,7 @@ namespace Win10Upgrade.Core
             if (mediaOk && osOk && route.Lane == Lane.FinishOnly && !m.EsuKeyOnMedia && !m.HasUpdatesFor(d.Ubr))
                 Add("lane", Severity.Stop, $"Already Windows 10 22H2 at 19045.{d.Ubr}", "Nothing to do: no update on the media is newer, and it has no ESU key.");
 
-            if (mediaOk && osOk && route.Lane != Lane.None)
+            if (mediaOk && osOk && route.Lane != Lane.None && Targets.HasEsu(target))
                 AddEsuCheck(d, m, route, report.Image, o.Today, Add);
 
             if (osOk && route.Lane == Lane.Iso)
@@ -166,7 +190,12 @@ namespace Win10Upgrade.Core
                     Add("encryption", Severity.Pass, $"{d.ThirdPartyEncryption} driver passed to Setup", o.ReflectDrivers);
             }
 
-            if (d.Win11 != null)
+            if (win11)
+            {
+                if (d.Win11 == null) Add("hardware", Severity.Stop, "Hardware not checked", "The device's Windows 11 requirements couldn't be read.");
+                else checks.AddRange(Win11Rules.Checks(d.Win11));
+            }
+            else if (d.Win11 != null)
             {
                 var verdict = Win11Rules.Evaluate(d.Win11);
                 if (verdict.LikelyEligible)

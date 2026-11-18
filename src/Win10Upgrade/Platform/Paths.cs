@@ -20,6 +20,12 @@ namespace Win10Upgrade.Platform
         public static string ExeCopy => Path.Combine(WorkDir, "WindowsUpgradeTool.exe");
         public static string VerifiedCache => Path.Combine(WorkDir, "verified.txt");
         public static string Lock => Path.Combine(WorkDir, "upgrade.lock");
+        /// <summary>Vendor tools prepare-win11 downloads (Dell Command | Configure and its catalog).</summary>
+        public static string Tools => Path.Combine(WorkDir, "Tools");
+        /// <summary>Left by prepare-win11's MBR2GPT conversion while BitLocker is suspended; its next run renews the protector.</summary>
+        public static string Mbr2GptMarker => Path.Combine(WorkDir, "mbr2gpt.converted");
+        public static string Mbr2Gpt => Path.Combine(System32, "mbr2gpt.exe");
+        public static string ManageBde => Path.Combine(System32, "manage-bde.exe");
 
         /// <summary>Folder inside the media that holds packages.json and Packages\ (the post-install updates).</summary>
         public const string MediaToolFolder = "WindowsUpgradeTool";

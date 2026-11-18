@@ -73,6 +73,24 @@ namespace Win10Upgrade.Core
         public int CpuFamily { get; set; }
         public int CpuModel { get; set; }
         public int CpuStepping { get; set; }
+
+        // The Windows 11 target's checks. Null means the probe couldn't tell: never read as "missing" or "MBR", so an
+        // unknown is never offered a fix.
+        /// <summary>Win32_Tpm has an instance; false when it has none (absent, or hidden by the firmware).</summary>
+        public bool? TpmFound { get; set; }
+        public bool? TpmEnabled { get; set; }
+        public bool? TpmActivated { get; set; }
+        /// <summary>Win32_Tpm.IsReady: provisioned and usable by Windows.</summary>
+        public bool? TpmReady { get; set; }
+        /// <summary>UEFISecureBootEnabled is 1; only meaningful when <see cref="SecureBootCapable"/>.</summary>
+        public bool? SecureBootOn { get; set; }
+        /// <summary>The disk with the system partition is GPT (MSFT_Disk.PartitionStyle 2).</summary>
+        public bool? SystemDiskGpt { get; set; }
+        /// <summary>
+        /// IsProcessorFeaturePresent(38). Null when Windows doesn't report the SSE feature family at all (older Windows 10
+        /// kernels predate those flags), so a "false" there isn't the CPU's answer.
+        /// </summary>
+        public bool? Sse42 { get; set; }
     }
 
     public sealed class DeviceFacts
@@ -126,6 +144,9 @@ namespace Win10Upgrade.Core
         /// <summary>The UBR the newest LCU on the media brings; 0 when unknown.</summary>
         public int LatestLcuUbr { get; set; }
 
+        /// <summary>What the media is, from its image builds.</summary>
+        public Target Target => Targets.OfImages(Images);
+
         /// <summary>Whether the media has an update a 22H2 device at <paramref name="ubr"/> still lacks (KB5072653 only matters with ESU).</summary>
         public bool HasUpdatesFor(int ubr) =>
             (HasLatestLcuPackage && (LatestLcuUbr == 0 || ubr < LatestLcuUbr)) || (HasBaseLcuPackage && ubr < Thresholds.EsuReadyUbr);
@@ -165,6 +186,8 @@ namespace Win10Upgrade.Core
         public string InProgress { get; set; }
         /// <summary>The temp drive is removable: Setup keeps $WINDOWS.~BT there across restarts.</summary>
         public bool TempDriveRemovable { get; set; }
+        /// <summary>The operator's choice for this device; the media must match it.</summary>
+        public Target Target { get; set; } = Target.Win10;
 
         public bool TempDriveSelected => !string.IsNullOrEmpty(TempDrive);
     }

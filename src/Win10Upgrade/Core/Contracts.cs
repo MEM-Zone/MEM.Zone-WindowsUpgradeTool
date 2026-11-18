@@ -19,6 +19,8 @@ namespace Win10Upgrade.Core
         public const string SetupDu = "SetupDu";
         /// <summary>Safe OS Dynamic Update: applied to WinRE, which Setup runs the SafeOS phase from.</summary>
         public const string SafeOsDu = "SafeOsDu";
+        /// <summary>A checkpoint update the LatestLcu needs; never installed by itself, it shares the LCU's folder.</summary>
+        public const string Checkpoint = "Checkpoint";
     }
 
     /// <summary>&lt;iso&gt;.manifest.json, written by patch-iso next to the ISO.</summary>
@@ -42,8 +44,10 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 14)] public string ResultShare { get; set; }
         /// <summary>RestartPolicy for the post-upgrade stage on the devices; null means WhenSignedOut.</summary>
         [DataMember(Order = 15)] public string UnattendedRestart { get; set; }
+        /// <summary>"Win10" or "Win11"; manifests from before 2.1.0 have none and are Windows 10.</summary>
+        [DataMember(Order = 16)] public string Target { get; set; }
 
-        public string Summary() => $"19045.{ImageUbr}, built {CreatedUtc}, {UpdatesApplied.Count} updates";
+        public string Summary() => $"{Targets.Build(Targets.FromStored(Target))}.{ImageUbr}, built {CreatedUtc}, {UpdatesApplied.Count} updates";
     }
 
     /// <summary>When the post-upgrade task may restart a device by itself to continue installing updates.</summary>
@@ -121,13 +125,19 @@ namespace Win10Upgrade.Core
         /// </summary>
         /// <param name="kbInstalled">Whether the running Windows has a KB; not asked on the ISO lane, which replaces it.</param>
         public static List<PackageEntry> Select(PackageIndex media, Lane lane, ImageInfo image, MediaManifest manifest,
-            int deviceUbr, bool esuRequested, Func<string, bool> kbInstalled)
+            int deviceUbr, bool esuRequested, Func<string, bool> kbInstalled) =>
+            Select(media, lane, image, manifest, deviceUbr, esuRequested, kbInstalled, Target.Win10);
+
+        /// <summary>Windows 11 has no base LCU or ESU preparation; an LCU's checkpoints travel with it.</summary>
+        public static List<PackageEntry> Select(PackageIndex media, Lane lane, ImageInfo image, MediaManifest manifest,
+            int deviceUbr, bool esuRequested, Func<string, bool> kbInstalled, Target target)
         {
             bool iso = lane == Lane.Iso && image != null;
             int ubr = iso ? image.SpBuild : deviceUbr;
             var selected = new List<PackageEntry>();
             foreach (var role in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu })
             {
+                if (target == Target.Win11 && role != PackageRoles.LatestLcu) continue;
                 foreach (var entry in media.FindAll(role))
                 {
                     if (iso && manifest != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
@@ -138,6 +148,7 @@ namespace Win10Upgrade.Core
                     selected.Add(entry);
                 }
             }
+            if (selected.Any(e => e.Role == PackageRoles.LatestLcu)) selected.AddRange(media.FindAll(PackageRoles.Checkpoint));
             return selected;
         }
     }
@@ -168,6 +179,10 @@ namespace Win10Upgrade.Core
         /// <summary>Set by setupcomplete.cmd: Setup has finished the ISO upgrade, so the post-upgrade steps may start.</summary>
         [DataMember(Order = 18)] public bool SetupCompleted { get; set; }
         [DataMember(Order = 19)] public List<TimelineEntry> Timeline { get; set; } = new List<TimelineEntry>();
+        /// <summary>"Win10" or "Win11"; state.json from before 2.1.0 has none and is Windows 10.</summary>
+        [DataMember(Order = 20)] public string Target { get; set; }
+        /// <summary>The build the upgrade lands on (the chosen image's); 0 means the target's build.</summary>
+        [DataMember(Order = 21)] public int TargetBuild { get; set; }
 
         public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 
@@ -196,6 +211,8 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 12)] public string StartedUtc { get; set; }
         [DataMember(Order = 13)] public string FinishedUtc { get; set; }
         [DataMember(Order = 14)] public List<TimelineEntry> Timeline { get; set; } = new List<TimelineEntry>();
+        /// <summary>"Win10" or "Win11"; results from before 2.1.0 have none and are Windows 10.</summary>
+        [DataMember(Order = 15)] public string Target { get; set; }
     }
 
     /// <summary>One line of "What happened": kept in state.json across restarts and copied into result.json.</summary>

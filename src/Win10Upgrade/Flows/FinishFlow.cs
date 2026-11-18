@@ -36,7 +36,7 @@ namespace Win10Upgrade.Flows
             if (!File.Exists(Paths.State)) return ExitCode.Ok;
             var state = Json.ReadFile<FinishState>(Paths.State);
             state.SetupCompleted = true;
-            state.Note(TimelineEntry.Done, "Setup finished: Windows 10 22H2 is running");
+            state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target))} is running");
             Json.WriteFile(Paths.State, state);
             Tasks.RegisterFinish(log);
             if (state.Lane == nameof(Lane.Iso)) Tasks.RegisterConfirm(log);
@@ -92,6 +92,7 @@ namespace Win10Upgrade.Flows
         private static int Steps(FinishState state, Logger log, bool interactive, bool noRestart)
         {
             var lane = (Lane)Enum.Parse(typeof(Lane), state.Lane);
+            var target = Targets.FromStored(state.Target);
             var packagesFile = Path.Combine(Paths.Packages, "packages.json");
             var packages = File.Exists(packagesFile) ? Json.ReadFile<PackageIndex>(packagesFile) : new PackageIndex();
 
@@ -115,6 +116,8 @@ namespace Win10Upgrade.Flows
                     HasEsuPrepPackage = packages.Find(PackageRoles.EsuPrep) != null,
                     LatestLcuDone = state.IsDone(Step.LatestLcu) || state.IsDone(Step.LatestLcuFailed),
                     HasLatestLcuPackage = packages.Find(PackageRoles.LatestLcu) != null,
+                    Target = target,
+                    TargetBuild = state.TargetBuild,
                 });
                 log.Detail($"Next step: {decision.Action} {decision.Reason}");
 
@@ -163,8 +166,8 @@ namespace Win10Upgrade.Flows
                         catch (ToolException ex)
                         {
                             // An ESU-era LCU may need the ESU licence. Never let it hold up KB5066791 (the fallback) or
-                            // activation: carry on and retry it once ESU is active.
-                            log.Warn(ex.Message + " Carrying on; it's tried again after ESU activation.");
+                            // activation: carry on and retry it once ESU is active (Windows 11: once Windows is activated).
+                            log.Warn(ex.Message + (Targets.HasEsu(target) ? " Carrying on; it's tried again after ESU activation." : " Carrying on; it's tried again after activation."));
                             state.MarkDone(Step.LatestLcuFailed);
                         }
                         Save(state);
@@ -205,7 +208,9 @@ namespace Win10Upgrade.Flows
                 }
             }
             if (windowsActivated && esuSatisfied)
-                return Terminal(state, "Success", state.EsuRequested ? "22H2, Windows and ESU activated." : "22H2, Windows activated.", log,
+                return Terminal(state, "Success", Targets.FromStored(state.Target) == Target.Win11
+                        ? "Windows 11 26H2, Windows activated."
+                        : state.EsuRequested ? "22H2, Windows and ESU activated." : "22H2, Windows activated.", log,
                     windowsActivated, esuActivated);
 
             var pending = esuBlockedReason ?? (!esuSatisfied ? "ESU activation pending" : "Windows activation pending");
@@ -336,6 +341,7 @@ namespace Win10Upgrade.Flows
                 StartedUtc = state.StartedUtc,
                 FinishedUtc = Json.UtcNow(),
                 Timeline = state.Timeline,
+                Target = Targets.FromStored(state.Target).ToString(),
             }, state.ResultShare, log);
             return outcome == "Success" ? ExitCode.Ok : ExitCode.Failed;
         }

@@ -63,6 +63,10 @@ namespace Win10Upgrade.Platform
             return d;
         }
 
+        /// <summary>The Windows 11 requirements alone, for prepare-win11.</summary>
+        public static Win11Facts Hardware(Logger log) =>
+            Win11(log, new DriveInfo(Paths.SystemDriveRoot).TotalSize, Environment.Is64BitOperatingSystem);
+
         public static void ReadVersion(out string edition, out string installationType, out int build, out int ubr)
         {
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
@@ -105,7 +109,7 @@ namespace Win10Upgrade.Platform
             return names;
         }
 
-        private static bool BitLockerOn(Logger log)
+        public static bool BitLockerOn(Logger log)
         {
             var drive = Paths.SystemDriveRoot.TrimEnd('\\');
             try
@@ -131,15 +135,24 @@ namespace Win10Upgrade.Platform
                 Is64Bit = is64Bit,
                 SystemDriveBytes = systemDriveBytes,
                 LogicalProcessors = Environment.ProcessorCount,
-                TpmMajorVersion = TpmMajorVersion(log),
             };
+            ReadTpm(f, log);
+            f.SystemDiskGpt = SystemDiskGpt(log);
+            // Windows reports SSE4.2 only from the kernels that know the SSE flags; SSSE3 (36) tells whether this one does.
+            if (Native.IsProcessorFeaturePresent(Native.PfSse42)) f.Sse42 = true;
+            else if (Native.IsProcessorFeaturePresent(Native.PfSsse3)) f.Sse42 = false;
+            else log.Detail("This Windows doesn't report SSE features; the CPU generation decides.");
             if (Native.GetFirmwareType(out var firmware)) f.Uefi = firmware == 2;
             if (Native.GetPhysicallyInstalledSystemMemory(out var kb)) f.InstalledRamBytes = (long)kb * 1024;
 
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             {
                 using (var sb = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State"))
-                    f.SecureBootCapable = sb?.GetValue("UEFISecureBootEnabled") != null;
+                {
+                    var secureBoot = sb?.GetValue("UEFISecureBootEnabled");
+                    f.SecureBootCapable = secureBoot != null;
+                    f.SecureBootOn = secureBoot is int on ? on == 1 : (bool?)null;
+                }
                 using (var cpu = hklm.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
                 {
                     f.ClockMhz = cpu?.GetValue("~MHz") is int mhz ? mhz : 0;
@@ -156,27 +169,81 @@ namespace Win10Upgrade.Platform
             return f;
         }
 
-        private static int TpmMajorVersion(Logger log)
+        /// <summary>
+        /// Win32_Tpm: no instance means Windows sees no TPM (absent, or hidden by the firmware). A failed query leaves every
+        /// TPM fact unknown, never "missing".
+        /// </summary>
+        private static void ReadTpm(Win11Facts f, Logger log)
         {
             try
             {
-                using (var searcher = new ManagementObjectSearcher(@"root\CIMV2\Security\MicrosoftTpm", "SELECT SpecVersion FROM Win32_Tpm"))
+                // Every property, so the instance carries the path IsReady is invoked on.
+                using (var searcher = new ManagementObjectSearcher(@"root\CIMV2\Security\MicrosoftTpm", "SELECT * FROM Win32_Tpm"))
                 {
+                    f.TpmFound = false;
                     foreach (ManagementObject mo in searcher.Get())
                     {
                         using (mo)
                         {
+                            f.TpmFound = true;
                             var spec = (mo["SpecVersion"] as string ?? "").Split(',')[0].Trim();
-                            return int.TryParse(spec.Split('.')[0], out var major) ? major : 0;
+                            f.TpmMajorVersion = int.TryParse(spec.Split('.')[0], out var major) ? major : 0;
+                            f.TpmEnabled = mo["IsEnabled_InitialValue"] as bool?;
+                            f.TpmActivated = mo["IsActivated_InitialValue"] as bool?;
+                            f.TpmReady = TpmIsReady(mo, log);
                         }
+                        break;
                     }
                 }
             }
-            catch (ManagementException ex)
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
             {
+                f.TpmFound = null;
                 log.Detail("TPM query failed: " + ex.Message);
             }
-            return 0;
+        }
+
+        private static bool? TpmIsReady(ManagementObject tpm, Logger log)
+        {
+            try
+            {
+                using (var result = tpm.InvokeMethod("IsReady", null, null))
+                    return result != null && Convert.ToUInt32(result["ReturnValue"]) == 0 ? result["IsReady"] as bool? : null;
+            }
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
+            {
+                log.Detail("TPM IsReady failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>MSFT_Disk.PartitionStyle of the disk holding the system partition: 1 MBR, 2 GPT; null when it can't be read.</summary>
+        private static bool? SystemDiskGpt(Logger log)
+        {
+            try
+            {
+                foreach (var filter in new[] { "IsSystem = TRUE", "IsBoot = TRUE" })
+                {
+                    using (var searcher = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT Number, PartitionStyle FROM MSFT_Disk WHERE " + filter))
+                    {
+                        foreach (ManagementObject mo in searcher.Get())
+                        {
+                            using (mo)
+                            {
+                                var style = Convert.ToUInt32(mo["PartitionStyle"]);
+                                log.Detail($"System disk {mo["Number"]} partition style {style} ({filter})");
+                                return style == 2 ? true : style == 1 ? false : (bool?)null;
+                            }
+                        }
+                    }
+                }
+                log.Detail("No disk reports the system partition.");
+            }
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
+            {
+                log.Detail("Disk query failed: " + ex.Message);
+            }
+            return null;
         }
     }
 }

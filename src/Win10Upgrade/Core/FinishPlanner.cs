@@ -23,6 +23,11 @@ namespace Win10Upgrade.Core
         public bool HasEsuPrepPackage { get; set; }
         public bool LatestLcuDone { get; set; }
         public bool HasLatestLcuPackage { get; set; }
+        public Target Target { get; set; } = Target.Win10;
+        /// <summary>The build the upgrade lands on; 0 means the target's.</summary>
+        public int TargetBuild { get; set; }
+
+        public int ExpectedBuild => TargetBuild != 0 ? TargetBuild : Targets.Build(Target);
     }
 
     public sealed class FinishDecision
@@ -46,12 +51,12 @@ namespace Win10Upgrade.Core
             {
                 if (i.LastBootUtc <= i.StagedUtc)
                     return new FinishDecision { Action = FinishAction.WaitForRestart, Reason = "The upgrade is staged; Setup finishes it after a restart." };
-                if (i.Build != Thresholds.TargetBuild)
+                if (i.Build != i.ExpectedBuild)
                     return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr} after the restart: Setup rolled back or the upgrade was undone." };
                 return new FinishDecision { Action = FinishAction.WaitForSetup, Reason = "Setup is finishing the upgrade." };
             }
 
-            if (i.Build != Thresholds.TargetBuild)
+            if (i.Build != i.ExpectedBuild)
             {
                 // No restart since staging: failing now would end the stage before Setup or the enablement package ran.
                 if (i.Lane != Lane.FinishOnly && i.LastBootUtc <= i.StagedUtc)
@@ -60,11 +65,13 @@ namespace Win10Upgrade.Core
                         Action = FinishAction.WaitForRestart,
                         Reason = i.Lane == Lane.Fast ? "The enablement package activates after a restart." : "The upgrade is staged; Setup finishes it after a restart.",
                     };
-                return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr}, not {Thresholds.TargetBuild}." };
+                return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr}, not {i.ExpectedBuild}." };
             }
 
+            // Windows 11 has no ESU and no KB5066791 baseline: the newest LCU if the image lacked it, then activation.
+            bool esu = Targets.HasEsu(i.Target);
             string esuBlocked = null;
-            if (i.Ubr < Thresholds.EsuReadyUbr)
+            if (esu && i.Ubr < Thresholds.EsuReadyUbr)
             {
                 // The newest LCU supersedes KB5066791, which is only the fallback when the newest didn't install.
                 if (i.HasLatestLcuPackage && !i.LatestLcuDone)
@@ -76,7 +83,7 @@ namespace Win10Upgrade.Core
                     : $"waiting for KB{Thresholds.BaseLcuKb} or later from WSUS or Windows Update";
             }
 
-            if (esuBlocked == null && i.EsuRequested && !i.EsuPrepInstalled && !i.EsuPrepDone)
+            if (esu && esuBlocked == null && i.EsuRequested && !i.EsuPrepInstalled && !i.EsuPrepDone)
             {
                 if (i.HasEsuPrepPackage)
                     return new FinishDecision { Action = FinishAction.InstallEsuPrep, Reason = $"KB{Thresholds.EsuPrepKb} missing." };
@@ -89,7 +96,7 @@ namespace Win10Upgrade.Core
             return new FinishDecision
             {
                 Action = FinishAction.Activate,
-                EsuBlockedReason = i.EsuRequested ? esuBlocked : null,
+                EsuBlockedReason = esu && i.EsuRequested ? esuBlocked : null,
             };
         }
 

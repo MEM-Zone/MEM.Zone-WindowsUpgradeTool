@@ -56,7 +56,7 @@ namespace Win10Upgrade.Core
                     return o;
                 case 0xC190010E:
                     o.Title = "Setup wants EULA acceptance";
-                    o.Detail = "Unexpected for Windows 10 media; check that the ISO is Windows 10 22H2.";
+                    o.Detail = "Windows 11 Setup needs /EULA accept, which the tool passes for the Windows 11 target; check that the media matches the target.";
                     return o;
             }
 
