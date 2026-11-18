@@ -1387,6 +1387,27 @@ namespace Win10Upgrade.Tests
             Assert.Equal("BootOrder --ActiveBootList=uefi --ValSetupPwd=********", Secrets.Mask("BootOrder --ActiveBootList=uefi --ValSetupPwd=Hunter2!", "Hunter2!"), "cctk line");
         }
 
+        public static void CommandLineTargetAndPrepare()
+        {
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "w.iso" }).Target == null, "no /Target: Windows 10 as before");
+            var win11 = CommandLine.Parse(new[] { "check", "/ISO", "w.iso", "/Target", "win11" });
+            Assert.True(win11.Error == null && win11.Target == Target.Win11, "check /Target Win11");
+            Assert.True(CommandLine.Parse(new[] { "scan", "/ISO", "w.iso", "/Target", "Win12" }).Error.Contains("/Target"), "bad target");
+            Assert.True(CommandLine.Parse(new[] { "cleanup", "/Target", "Win11" }).Error.Contains("/Target applies"), "only where it means something");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Target", "Win11" }).Error.Contains("Windows 10 only"), "no Microsoft image for Windows 11");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Target", "Win11", "/Esu" }).Error.Contains("no ESU"), "no ESU for Windows 11");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Target", "Win11" }).Error == null, "patch-iso asserts the target");
+
+            var prepare = CommandLine.Parse(new[] { "prepare-win11", "/Fix", "Tpm,SecureBoot", "/BiosPassword", "pw", "/Yes" });
+            Assert.True(prepare.Error == null && prepare.Command == Command.PrepareWin11, "prepare-win11: " + prepare.Error);
+            Assert.Equal(PrereqFix.Tpm | PrereqFix.SecureBoot, prepare.Fix, "two fixes");
+            Assert.Equal(PrereqFix.All, CommandLine.Parse(new[] { "prepare-win11", "/Fix", "all" }).Fix, "all");
+            Assert.Equal(PrereqFix.None, CommandLine.Parse(new[] { "prepare-win11" }).Fix, "report only");
+            Assert.True(CommandLine.Parse(new[] { "prepare-win11", "/Fix", "bios" }).Error.Contains("/Fix"), "bad fix");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "w.iso", "/BiosPassword", "pw" }).Error.Contains("prepare-win11"), "password only for prepare-win11");
+            Assert.True(CommandLine.Usage.Contains("/Target") && CommandLine.Usage.Contains("prepare-win11") && CommandLine.Usage.Contains("/BiosPassword") && CommandLine.Usage.Contains("/Fix"), "documented");
+        }
+
         public static void FinishTaskXml()
         {
             var xml = XDocument.Parse(TaskXml.FinishTask(@"C:\ProgramData\Win10Upgrade\Win10Upgrade.exe", new DateTime(2026, 11, 17, 10, 0, 0)));

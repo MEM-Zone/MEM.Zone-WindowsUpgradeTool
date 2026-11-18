@@ -67,14 +67,19 @@ namespace Win10Upgrade.Core
     public static class CommandLine
     {
         public const string Usage =
-@"Win10Upgrade — upgrade Windows 10 devices to 22H2, then patch and activate KMS and ESU.
+@"Win10Upgrade — upgrade Windows 10 devices in place to Windows 10 22H2 (then patch, activate KMS and ESU) or to
+Windows 11 26H2 (then patch and activate KMS).
 Without arguments it opens the window; with a command the window opens with those values and runs it, unless /Silent.
 
 Usage:
-  Win10Upgrade check   /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>]
-  Win10Upgrade scan    /ISO <iso|folder> [/ProKey <key>]          Setup compatibility scan, no changes
-  Win10Upgrade upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/ReflectDrivers <folder>]
-                       [/Yes] [/NoRestart]
+  Win10Upgrade check   /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>]
+  Win10Upgrade scan    /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>]
+                                                                    Setup compatibility scan, no changes
+  Win10Upgrade upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
+                       [/ReflectDrivers <folder>] [/Yes] [/NoRestart]
+  Win10Upgrade prepare-win11 [/Fix Tpm|SecureBoot|Gpt|All] [/BiosPassword <password>] [/Yes] [/NoRestart]
+                                                                    Check the Windows 11 hardware requirements; with /Fix,
+                                                                    turn on the TPM and Secure Boot and convert the disk to GPT
   Win10Upgrade finish                                               Run pending post-upgrade steps now
   Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
   Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
@@ -87,9 +92,23 @@ Usage:
                                                                     Win10Upgrade$); devices report to its Results folder
   Win10Upgrade stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
   Win10Upgrade boot-stick /ISO <iso> /Drive <X> [/Yes]              Emergency only: erase the stick and make it boot Windows Setup
-  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
-                         /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
+  Win10Upgrade patch-iso /ISO <stock 22H2 or 26H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
+                         /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                          [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
+
+  /Target         What check, scan and upgrade move this device to: Win10 (default: Windows 10 22H2 with ESU) or Win11
+                  (Windows 11 26H2: every source takes the full-media upgrade, Home becomes Pro, LTSB/LTSC can't; no ESU).
+                  The media must match: an image of build 26100 or later is Windows 11 media. Windows 11 Setup runs with
+                  /EULA accept, so choosing Win11 accepts Microsoft's license terms for the device. patch-iso follows its
+                  ISO; /Target there only checks the ISO is what you expect.
+  /Fix            prepare-win11: what to change, one or more of Tpm, SecureBoot, Gpt (comma-separated) or All. Without
+                  /Fix it only reports. Dell, HP and Lenovo firmware settings are read first and changed through the
+                  vendor's WMI; otherwise Windows' own TPM request, or a restart into the firmware screen for Secure Boot
+                  when you choose it. Gpt converts with MBR2GPT only when this model's firmware can be switched to UEFI
+                  from Windows (HP 2019 models; Dell with Dell Command | Configure, downloaded from Dell when missing);
+                  it suspends BitLocker for 3 restarts first. Run prepare-win11 again after each restart.
+  /BiosPassword   prepare-win11: the firmware's setup (admin, supervisor) password, when one is set. Never logged or
+                  stored. Without it, a device that has one is left unchanged (exit code 6).
 
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
   /TempDrive      Drive letter for Setup's temporary files on low-space devices.
@@ -100,17 +119,19 @@ Usage:
   /NoRestart      Don't offer to restart when the upgrade is staged.
   /FromMicrosoft  Last resort without a stock ISO: Microsoft's public Windows 10 22H2 business image (build 19045.3803,
                   December 2023, about 4 GB), verified and patched like any ISO. Default language and architecture: this PC's.
+                  Windows 10 only: Microsoft publishes no Windows 11 26H2 image to download.
   /Editions       Images to keep: Pro (also for Home devices), Enterprise (also for LTSB/LTSC) or both (default).
   /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
                   them scrambled beside the ISO (<iso>.esu.dat), never inside it. ESU is cumulative: every year needs the
-                  earlier ones.
+                  earlier ones. Windows 10 media only.
   /ResultShare    Share where each device copies result.json, readiness.json and its logs (share\COMPUTERNAME).
                   Default: a Results folder next to the exe the tool was started from.
   /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
-Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 3010 restart required.";
+Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed (prepare-win11),
+3010 restart required.";
 
         public static Options Parse(string[] args)
         {
@@ -186,6 +207,27 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         o.EsuYear = y;
                         break;
                     case "resultshare": if (!Value(args, ref i, out var share)) return Missing(o, a); o.ResultShare = share; break;
+                    case "target":
+                        if (!Value(args, ref i, out var target)) return Missing(o, a);
+                        o.Target = Targets.Parse(target);
+                        if (o.Target == null) return Fail(o, "/Target takes Win10 or Win11.");
+                        break;
+                    case "fix":
+                        if (!Value(args, ref i, out var fixes)) return Missing(o, a);
+                        foreach (var fix in fixes.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            switch (fix.Trim().ToLowerInvariant())
+                            {
+                                case "tpm": o.Fix |= PrereqFix.Tpm; break;
+                                case "secureboot": o.Fix |= PrereqFix.SecureBoot; break;
+                                case "gpt": o.Fix |= PrereqFix.Gpt; break;
+                                case "all": o.Fix |= PrereqFix.All; break;
+                                default: return Fail(o, $"/Fix takes Tpm, SecureBoot, Gpt or All, not '{fix.Trim()}'.");
+                            }
+                        }
+                        if (o.Fix == PrereqFix.None) return Fail(o, "/Fix takes Tpm, SecureBoot, Gpt or All.");
+                        break;
+                    case "biospassword": if (!Value(args, ref i, out var password)) return Missing(o, a); o.BiosPassword = password; break;
                     case "restarts":
                         if (!Value(args, ref i, out var restarts)) return Missing(o, a);
                         o.Restarts = RestartPolicy.Parse(restarts);
@@ -216,6 +258,12 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
             if (o.Editions != null && o.Editions.Count == 0) return "Keep at least one edition: Pro or Enterprise.";
+            bool targeted = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
+            if (o.Target != null && !targeted) return "/Target applies to check, scan, upgrade and patch-iso.";
+            if (o.Target == Target.Win11 && o.FromMicrosoft)
+                return "/FromMicrosoft is Windows 10 only: Microsoft publishes no Windows 11 26H2 image to download. Build from a Windows 11 26H2 ISO with /ISO.";
+            if (o.Target == Target.Win11 && o.Esu) return "/Esu is Windows 10 only: Windows 11 has no ESU.";
+            if ((o.Fix != PrereqFix.None || o.BiosPassword != null) && o.Command != Command.PrepareWin11) return "/Fix and /BiosPassword apply to prepare-win11.";
             return null;
         }
 
@@ -238,6 +286,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "stick": command = Command.Stick; return true;
                 case "boot-stick": command = Command.BootStick; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
+                case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

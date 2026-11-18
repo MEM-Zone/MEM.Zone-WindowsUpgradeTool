@@ -133,6 +133,8 @@ namespace Win10Upgrade
                     case Command.ExportLogs:
                         LogBundle.ExportThisDevice(Path.GetFullPath(o.Out), log);
                         return ExitCode.Ok;
+                    case Command.PrepareWin11:
+                        return PrereqFlow.Run(o, log);
                     default:
                         return ExitCode.Usage;
                 }
@@ -162,13 +164,6 @@ namespace Win10Upgrade
             return Path.Combine(Paths.Logs, "Win10Upgrade.log");
         }
 
-        private static string[] MaskedArgs(string[] args)
-        {
-            var masked = (string[])args.Clone();
-            for (int i = 0; i < masked.Length - 1; i++)
-                if (masked[i].TrimStart('/', '-').Equals("ProKey", StringComparison.OrdinalIgnoreCase))
-                    masked[i + 1] = Keys.Mask(masked[i + 1]);
-            return masked;
-        }
+        private static string[] MaskedArgs(string[] args) => Secrets.MaskArgs(args);
     }
 }

@@ -9,7 +9,7 @@
     <AssemblyName>Win10Upgrade</AssemblyName>
     <RootNamespace>Win10Upgrade</RootNamespace>
     <!-- Semantic versioning: major for breaking changes (2.0.0: ESU keys moved beside the ISO), minor for features, patch for fixes. -->
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <!-- The window and the log show the plain version, not the commit the SDK appends. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>MEM.Zone Windows 10 22H2 Upgrade</Product>
