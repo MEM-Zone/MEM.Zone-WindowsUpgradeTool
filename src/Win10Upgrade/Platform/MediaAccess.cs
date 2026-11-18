@@ -55,19 +55,45 @@ namespace Win10Upgrade.Platform
 
     internal static class MediaAccess
     {
+        /// <summary>
+        /// A file beside the ISO or media folder: "x.iso.esu.dat". Media at a drive root has nothing beside it, so the file
+        /// sits inside: "E:\media.esu.dat".
+        /// </summary>
+        public static string Beside(string path, string suffix)
+        {
+            var full = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(full);
+            return string.Equals(full.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(root, "media" + suffix)
+                : full.TrimEnd('\\') + suffix;
+        }
+
+        /// <summary>A damaged manifest or package list makes the media unusable, said so, not an unexpected error.</summary>
+        private static T ReadJson<T>(string path)
+        {
+            try
+            {
+                return Json.ReadFile<T>(path);
+            }
+            catch (System.Runtime.Serialization.SerializationException ex)
+            {
+                throw new ToolException($"{path} is damaged ({ex.Message}). Build the ISO again or copy it with its files.", ex);
+            }
+        }
+
         public static MediaSession Open(string path, Logger log)
         {
             var session = new MediaSession();
             session.Facts.SourcePath = path;
-            session.EsuPath = Path.GetFullPath(path).TrimEnd('\\') + PackageIndex.EsuSuffix;
+            session.EsuPath = Beside(path, PackageIndex.EsuSuffix);
             try
             {
                 if (Directory.Exists(path))
                 {
                     session.Facts.IsFolder = true;
                     session.Root = Path.GetFullPath(path);
-                    var folderManifest = session.Root.TrimEnd('\\') + PackageIndex.ManifestSuffix;
-                    if (File.Exists(folderManifest)) session.Manifest = Json.ReadFile<MediaManifest>(folderManifest);
+                    var folderManifest = Beside(path, PackageIndex.ManifestSuffix);
+                    if (File.Exists(folderManifest)) session.Manifest = ReadJson<MediaManifest>(folderManifest);
                 }
                 else if (File.Exists(path) && path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
                 {
@@ -96,7 +122,7 @@ namespace Win10Upgrade.Platform
             var manifestPath = iso + PackageIndex.ManifestSuffix;
             if (File.Exists(manifestPath))
             {
-                session.Manifest = Json.ReadFile<MediaManifest>(manifestPath);
+                session.Manifest = ReadJson<MediaManifest>(manifestPath);
                 session.Facts.ManifestFound = string.Equals(session.Manifest.IsoFile, Path.GetFileName(iso), StringComparison.OrdinalIgnoreCase);
                 session.Facts.ManifestSummary = session.Manifest.Summary();
             }
@@ -123,8 +149,9 @@ namespace Win10Upgrade.Platform
                 return target;
             }
 
+            // Room for the copy only: the checks then apply each lane's own free-space need to what's left.
             var free = new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace;
-            long needed = source.Length + Thresholds.IsoLaneFreeBytes;
+            long needed = source.Length + 2 * Thresholds.GiB;
             if (free < needed)
                 throw new ToolException($"The ISO is on a share and C: has {Text.Gb(free)} free; copying it locally needs {Text.Gb(needed)}.");
 
@@ -228,7 +255,7 @@ Get-WindowsImage -ImagePath $p | ForEach-Object {{
             }
             var index = Path.Combine(tool, "packages.json");
             if (!File.Exists(index)) return;
-            session.Packages = Json.ReadFile<PackageIndex>(index);
+            session.Packages = ReadJson<PackageIndex>(index);
             bool Present(string role) => session.Packages.FindAll(role).Any(e => File.Exists(session.PackagePath(e)));
             session.Facts.HasEnablementPackage = Present(PackageRoles.Enablement);
             session.Facts.HasBaseLcuPackage = Present(PackageRoles.BaseLcu);

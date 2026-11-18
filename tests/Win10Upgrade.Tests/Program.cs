@@ -838,6 +838,26 @@ namespace Win10Upgrade.Tests
             Assert.True(args.EndsWith(" /ReflectDrivers \"D:\\Enc Drivers\""), "reflect drivers: " + args);
         }
 
+        public static void SecondRunAndUnsafeOptionsStop()
+        {
+            Assert.True(Has(Evaluate(Device(), Media(), new PreflightOptions { InProgress = "Started 2026-11-18 (Iso lane)." }), "inprogress", Severity.Stop),
+                "an unfinished upgrade stops a second one");
+            Assert.True(Has(Evaluate(Device(), Media(), new PreflightOptions { TempDrive = "E", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveRemovable = true }),
+                "tempdrive", Severity.Stop), "Setup's files can't live on a removable drive");
+            var x86 = Device(build: 19045, ubr: 6456);
+            x86.Is64Bit = false;
+            Assert.True(Has(Evaluate(x86, Media()), "arch", Severity.Stop), "x64 media on an x86 device, whatever the lane");
+            Assert.True(!Has(Evaluate(Device(build: 19045, ubr: 6456), Media()), "arch", Severity.Stop), "matching architecture");
+        }
+
+        public static void SetupPathsAndScanOptions()
+        {
+            var upgrade = SetupCommand.Upgrade(new SetupParameters { ImageIndex = 1, ProductKey = Keys.ProGvlk, WorkDir = WorkDir, ReflectDrivers = @"D:\Enc Drivers\" });
+            Assert.True(upgrade.EndsWith(" /ReflectDrivers \"D:\\Enc Drivers\""), "no backslash escaping the closing quote: " + upgrade);
+            var scan = SetupCommand.ScanOnly(new SetupParameters { ImageIndex = 1, ProductKey = Keys.ProGvlk, WorkDir = WorkDir, IgnoreWarnings = true, TempDrive = "d" });
+            Assert.True(scan.Contains("/Compat ScanOnly /NoReboot") && scan.Contains("/Compat IgnoreWarning") && scan.EndsWith(" /TempDrive D"), "scan like the upgrade: " + scan);
+        }
+
         // ---- Results, sticks and shares ----
 
         public static void StatusWordsAndGroups()

@@ -13,6 +13,11 @@ namespace Win10Upgrade.Core
             if (d.IsAdmin) Add("admin", Severity.Pass, "Administrator rights");
             else Add("admin", Severity.Stop, "Not elevated", "Run from an elevated prompt.");
 
+            // A second run would overwrite or clear the first one's staged work and its post-upgrade task.
+            if (o.InProgress != null)
+                Add("inprogress", Severity.Stop, "An upgrade is already in progress on this device",
+                    o.InProgress + " Let it finish (see Status), or go back first.");
+
             if (o.Lock != null)
                 Add("lock", Severity.Stop, "The upgrade is locked after an earlier run",
                     $"{(UpgradeLock.Locks(o.Lock.Outcome) ? o.Lock.Outcome : "Failed")} on {o.Lock.LockedUtc}: {o.Lock.Detail} Fix the cause, then remove the lock.");
@@ -63,6 +68,11 @@ namespace Win10Upgrade.Core
                 else
                     Add("hash", Severity.Warn, "ISO not verified", "No <name>.iso.manifest.json next to the ISO; it wasn't built by patch-iso or was copied without it.");
             }
+
+            if (mediaOk && osOk && route.Lane != Lane.Iso && m.Images.Count > 0
+                && !m.Images.Any(i => string.Equals(i.Architecture, d.Architecture, System.StringComparison.OrdinalIgnoreCase)))
+                Add("arch", Severity.Stop, $"The media is {m.Images[0].Architecture}; this device is {d.Architecture}",
+                    "Its updates and enablement package are for another architecture. Use media built for this one.");
 
             if (mediaOk && osOk && route.Lane == Lane.Iso)
             {
@@ -122,7 +132,10 @@ namespace Win10Upgrade.Core
             else
                 Add("disk", Severity.Pass, $"Free space on C: {Text.Gb(d.SystemFreeBytes)}");
 
-            if (o.TempDriveSelected && o.TempDriveFreeBytes < Thresholds.TempDriveMinFreeBytes)
+            if (o.TempDriveSelected && o.TempDriveRemovable)
+                Add("tempdrive", Severity.Stop, $"Temp drive {o.TempDrive}: is removable",
+                    "Setup keeps its files there across restarts; a removable drive can be unplugged or get another letter. Choose a fixed drive.");
+            else if (o.TempDriveSelected && o.TempDriveFreeBytes < Thresholds.TempDriveMinFreeBytes)
                 Add("tempdrive", Severity.Stop, $"Temp drive {o.TempDrive}: has {Text.Gb(o.TempDriveFreeBytes)} free",
                     $"{Text.Gb(Thresholds.TempDriveMinFreeBytes)} needed, or the drive isn't ready.");
 

@@ -13,17 +13,55 @@ namespace Win10Upgrade.Flows
     {
         public static int Run(Options o, Logger log)
         {
+            // Setup runs with the media as its working folder: a relative driver path must be made absolute here.
+            var reflect = o.ReflectDrivers == null ? null : Path.GetFullPath(o.ReflectDrivers);
+            if (reflect != null && !Directory.Exists(reflect)) throw new ToolException("Encryption driver folder not found: " + reflect);
             var preflightOptions = new PreflightOptions
             {
-                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = LockFile.Read(), ReflectDrivers = o.ReflectDrivers,
+                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = LockFile.Read(), ReflectDrivers = reflect,
+                InProgress = UnfinishedUpgrade(),
             };
-            if (o.ReflectDrivers != null && !Directory.Exists(o.ReflectDrivers)) throw new ToolException("Encryption driver folder not found: " + o.ReflectDrivers);
             if (o.TempDrive != null)
             {
                 var drive = new DriveInfo(o.TempDrive + @":\");
                 preflightOptions.TempDriveFreeBytes = drive.IsReady ? drive.AvailableFreeSpace : 0;
+                preflightOptions.TempDriveRemovable = drive.DriveType == DriveType.Removable;
             }
+            if (o.Command == Command.Check) return Evaluate(o, preflightOptions, log);
 
+            // One scan or upgrade at a time: two would race for the same work folder and Setup.
+            using (var mutex = new System.Threading.Mutex(false, @"Global\WindowsUpgradeTool.Upgrade"))
+            {
+                bool owned;
+                try { owned = mutex.WaitOne(0); }
+                catch (System.Threading.AbandonedMutexException) { owned = true; }
+                if (!owned)
+                {
+                    log.Error("Another scan or upgrade is running on this device.");
+                    return ExitCode.Blocked;
+                }
+                try { return Evaluate(o, preflightOptions, log); }
+                finally { mutex.ReleaseMutex(); }
+            }
+        }
+
+        /// <summary>state.json of an upgrade whose post-upgrade stage hasn't ended, described; null when there's none.</summary>
+        private static string UnfinishedUpgrade()
+        {
+            if (!File.Exists(Paths.State)) return null;
+            try
+            {
+                var state = Json.ReadFile<FinishState>(Paths.State);
+                return state.Terminal ? null : $"Started {state.StartedUtc} ({state.Lane} lane){(string.IsNullOrEmpty(state.LastError) ? "" : ": " + state.LastError)}.";
+            }
+            catch (System.Runtime.Serialization.SerializationException)
+            {
+                return "Its state.json is unreadable.";
+            }
+        }
+
+        private static int Evaluate(Options o, PreflightOptions preflightOptions, Logger log)
+        {
             log.Step($"Open the media {o.Iso}");
             using (var media = MediaAccess.Open(o.Iso, log))
             {
@@ -60,7 +98,7 @@ namespace Win10Upgrade.Flows
                         log.Error($"The compatibility scan only applies to the ISO lane; this device takes the {report.Route.Lane} lane.");
                         return ExitCode.Usage;
                     }
-                    return Scan(media, device, report, preflightOptions, log);
+                    return Scan(o, media, device, report, preflightOptions, log);
                 }
 
                 // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
@@ -77,11 +115,15 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static int Scan(MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, Logger log)
+        private static int Scan(Options o, MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, Logger log)
         {
             Directory.CreateDirectory(Path.Combine(Paths.Logs, "Setup"));
             var key = report.SetupKey(pfo);
-            var p = new SetupParameters { ImageIndex = report.Image.Index, ProductKey = key, WorkDir = Paths.WorkDir };
+            var p = new SetupParameters
+            {
+                ImageIndex = report.Image.Index, ProductKey = key, WorkDir = Paths.WorkDir, IgnoreWarnings = o.IgnoreWarnings,
+                TempDrive = o.TempDrive, ReflectDrivers = pfo.ReflectDrivers,
+            };
             var args = SetupCommand.ScanOnly(p);
             log.Step("Compatibility scan");
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
@@ -131,7 +173,7 @@ namespace Win10Upgrade.Flows
                     IgnoreWarnings = o.IgnoreWarnings,
                     WorkDir = Paths.WorkDir,
                     TempDrive = o.TempDrive,
-                    ReflectDrivers = o.ReflectDrivers,
+                    ReflectDrivers = pfo.ReflectDrivers,
                 };
                 var args = SetupCommand.Upgrade(p);
                 log.Step("Run Setup");
@@ -183,10 +225,30 @@ namespace Win10Upgrade.Flows
                 Prepare(o, Lane.Fast, d, media, report, plan, log);
                 var enablement = media.Packages.Find(PackageRoles.Enablement);
                 log.Step("Install the 22H2 enablement package");
-                PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
+                try
+                {
+                    PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
+                }
+                catch (ToolException ex)
+                {
+                    // Recorded and locked like a failed Setup: a deployment mustn't repeat the same failing install.
+                    var failed = Result(d, report, "Failed", "The enablement package didn't install: " + ex.Message, null);
+                    failed.Timeline = Note(TimelineEntry.Failed, "The enablement package didn't install")?.Timeline ?? failed.Timeline;
+                    Results.Publish(failed, Results.Root(media.Manifest), log);
+                    log.Error(ex.Message);
+                    return ExitCode.Failed;
+                }
                 Note(TimelineEntry.Done, "Enablement package installed");
-                Tasks.RegisterFinish(log);
+                // Installed: the device becomes 22H2 at the next start whatever happens next, so the staged work stays.
                 handedOff = true;
+                try
+                {
+                    Tasks.RegisterFinish(log);
+                }
+                catch (ToolException ex)
+                {
+                    log.Error(ex.Message + " After the restart, run 'WindowsUpgradeTool finish' for the updates and activation.");
+                }
             }
             finally
             {
@@ -289,6 +351,7 @@ namespace Win10Upgrade.Flows
         {
             var root = Path.GetPathRoot(Path.GetFullPath(o.Iso));
             if (root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(root).DriveType != DriveType.Removable) return;
+            if (o.TempDrive != null && root.StartsWith(o.TempDrive, StringComparison.OrdinalIgnoreCase)) return;
             log.Info($"The installation media on {root.TrimEnd('\\')} isn't needed any more: you can unplug the stick.");
         }
 

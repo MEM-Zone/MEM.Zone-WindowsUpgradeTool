@@ -37,8 +37,13 @@ namespace Win10Upgrade.Core
             var sb = new StringBuilder("/Auto Upgrade /Quiet /Compat ScanOnly /NoReboot /DynamicUpdate Disable");
             sb.Append(" /ImageIndex ").Append(p.ImageIndex);
             sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
+            // The scan asks what the upgrade would hit, so it runs with the upgrade's own options (Microsoft pairs ScanOnly
+            // with IgnoreWarning in its examples).
+            if (p.IgnoreWarnings) sb.Append(" /Compat IgnoreWarning");
             sb.Append(" /Telemetry Disable");
             sb.Append(" /CopyLogs ").Append(Quote(Join(p.WorkDir, @"Logs\Setup")));
+            if (!string.IsNullOrEmpty(p.TempDrive)) sb.Append(" /TempDrive ").Append(p.TempDrive.TrimEnd(':', '\\').ToUpperInvariant());
+            if (!string.IsNullOrEmpty(p.ReflectDrivers)) sb.Append(" /ReflectDrivers ").Append(Quote(p.ReflectDrivers));
             return sb.ToString();
         }
 
@@ -50,6 +55,11 @@ namespace Win10Upgrade.Core
 
         private static string Join(string dir, string child) => dir.TrimEnd('\\') + "\\" + child;
 
-        private static string Quote(string path) => path.IndexOf(' ') >= 0 ? "\"" + path + "\"" : path;
+        /// <summary>A trailing backslash before the closing quote would escape it (CommandLineToArgvW), so folders lose it.</summary>
+        private static string Quote(string path)
+        {
+            path = path.Length > 3 ? path.TrimEnd('\\') : path;
+            return path.IndexOf(' ') >= 0 ? "\"" + path + "\"" : path;
+        }
     }
 }

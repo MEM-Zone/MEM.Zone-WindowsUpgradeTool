@@ -161,6 +161,10 @@ namespace Win10Upgrade.Core
         public UpgradeLock Lock { get; set; }
         /// <summary>Folder with a third-party encryption driver, handed to Setup with /ReflectDrivers.</summary>
         public string ReflectDrivers { get; set; }
+        /// <summary>An earlier upgrade on this device hasn't finished (state.json not terminal); null when none.</summary>
+        public string InProgress { get; set; }
+        /// <summary>The temp drive is removable: Setup keeps $WINDOWS.~BT there across restarts.</summary>
+        public bool TempDriveRemovable { get; set; }
 
         public bool TempDriveSelected => !string.IsNullOrEmpty(TempDrive);
     }
