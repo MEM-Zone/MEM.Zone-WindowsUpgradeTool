@@ -506,6 +506,24 @@ namespace Win10Upgrade.Tests
             Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, kb => kb == "5136493")), "unknown level but installed");
         }
 
+        public static void FleetResultsPickTheNewerRecord()
+        {
+            var failed = new UpgradeResult { Outcome = "Failed", Detail = "Driver error", FinalBuild = "19044.2006", FinishedUtc = "2026-11-10T10:00:00Z" };
+            var blocked = ReadinessResult.From("PC1", "check", Evaluate(Device(), new MediaFacts { LoadError = "no media" }), Device(), null);
+            blocked.CheckedUtc = "2026-11-12T10:00:00Z";
+            var status = FleetResults.Of("PC1", failed, blocked);
+            Assert.Equal("Blocked", status.Status, "a later check shows the device as it is now");
+            Assert.True(status.Detail.Contains("not usable"), "stop titles as detail: " + status.Detail);
+            blocked.CheckedUtc = "2026-11-01T10:00:00Z";
+            Assert.Equal("Failed", FleetResults.Of("PC1", failed, blocked).Status, "the upgrade came after the check");
+
+            var damaged = Json.Deserialize<ReadinessResult>("{\"Ready\":true,\"CheckedUtc\":\"not a date\"}");
+            Assert.Equal("Ready", FleetResults.Of("PC2", null, damaged).Status, "missing lists and bad dates don't break a line");
+            Assert.Equal("2 device(s): 1 Blocked, 1 Ready",
+                FleetResults.Summary(new[] { FleetResults.Of("PC1", null, Json.Deserialize<ReadinessResult>(Json.Serialize(ReadinessResult.From("PC1", "check", Evaluate(Device(), new MediaFacts { LoadError = "x" }), Device(), null)))), FleetResults.Of("PC2", null, damaged) }),
+                "summary");
+        }
+
         public static void PatchLevelParsers()
         {
             const string dism = "Deployment Image Servicing and Management tool\r\n\r\n" +

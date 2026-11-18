@@ -55,6 +55,7 @@
         <RadioButton x:Name="RbTabDevice" Content="This device" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
         <RadioButton x:Name="RbTabBuild" Content="Build ISO" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
         <RadioButton x:Name="RbTabStatus" Content="Status" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
+        <RadioButton x:Name="RbTabResults" Content="Results" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
       </StackPanel>
       <TextBlock Grid.Column="3" x:Name="TxtVersion" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
     </Grid>
@@ -153,7 +154,7 @@
         <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,10,0,0">
           <StackPanel Orientation="Horizontal">
             <Button Content="Check" Style="{StaticResource SecondaryButton}" Click="BtnCheck_Click"
-                    ToolTip="Read-only checks: edition, media, image, key, disk, power, pending restart"/>
+                    ToolTip="Checks edition, media, image, key, disk, power and pending restart, changing nothing; the report goes to the results folder"/>
             <Button Content="Compatibility scan" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnScan_Click"
                     ToolTip="Setup /Compat ScanOnly: no changes (10-30 minutes)"/>
             <Button Content="Free up space" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnCleanup_Click"
@@ -282,7 +283,7 @@
               <TextBlock Grid.Row="1" Text="Result share" Style="{StaticResource FieldLabel}"/>
               <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtResultShare" VerticalAlignment="Center" ToolTip="\\server\share"/>
               <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Hint}" Margin="0,0,0,6"
-                         Text="Optional. Each device copies result.json and its logs to share\COMPUTERNAME; Domain Computers need write access."/>
+                         Text="Optional. Empty: each device writes to a Results folder next to the exe it was started from. A share needs write access for Domain Computers."/>
               <TextBlock Grid.Row="3" Text="Restarts" Style="{StaticResource FieldLabel}"/>
               <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
                 <RadioButton x:Name="RbRestartSignedOut" Content="Signed out only" GroupName="Restarts" IsChecked="True"/>
@@ -351,6 +352,77 @@
           <Button x:Name="BtnFinish" HorizontalAlignment="Right" Content="Run finish now" Style="{StaticResource PrimaryButton}" Click="BtnFinish_Click"
                   ToolTip="Runs the pending post-upgrade steps now instead of waiting for the hourly task"/>
         </Grid>
+      </Grid>
+
+      <!-- Results: what devices reported to a results folder or share -->
+      <Grid x:Name="PanelResults" Visibility="Hidden">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border Style="{StaticResource Card}">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="{StaticResource LabelWidth}"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="{StaticResource RowHeight}"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Grid.ColumnSpan="4" Text="RESULTS FOLDER" Style="{StaticResource CardTitle}"/>
+            <TextBlock Grid.Row="1" Text="Folder" Style="{StaticResource FieldLabel}"/>
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtResultsFolder" VerticalAlignment="Center"
+                     ToolTip="A Results folder next to the exe, or the result share of an ISO"/>
+            <Button Grid.Row="1" Grid.Column="2" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnResultsFolder_Click"/>
+            <Button Grid.Row="1" Grid.Column="3" Content="Refresh" Style="{StaticResource InlineButton}" Click="BtnResultsRefresh_Click"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TxtResultsSummary" Style="{StaticResource Hint}"/>
+          </Grid>
+        </Border>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0">
+          <DockPanel>
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150"/>
+                <ColumnDefinition Width="96"/>
+                <ColumnDefinition Width="96"/>
+                <ColumnDefinition Width="126"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="56"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="DEVICE" Style="{StaticResource CardTitle}" Margin="0"/>
+              <TextBlock Grid.Column="1" Text="STATUS" Style="{StaticResource CardTitle}" Margin="0"/>
+              <TextBlock Grid.Column="2" Text="BUILD" Style="{StaticResource CardTitle}" Margin="0"/>
+              <TextBlock Grid.Column="3" Text="UPDATED" Style="{StaticResource CardTitle}" Margin="0"/>
+              <TextBlock Grid.Column="4" Text="DETAIL" Style="{StaticResource CardTitle}" Margin="0"/>
+            </Grid>
+            <ListBox x:Name="LstResults" Height="236" HorizontalContentAlignment="Stretch">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid Margin="0,3">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="150"/>
+                      <ColumnDefinition Width="96"/>
+                      <ColumnDefinition Width="96"/>
+                      <ColumnDefinition Width="126"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="56"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Computer}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{Binding Brush}" FontWeight="SemiBold"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Build}"/>
+                    <TextBlock Grid.Column="3" Text="{Binding Updated}" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Grid.Column="4" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Margin="0,0,8,0"/>
+                    <Button Grid.Column="5" Content="Logs" Tag="{Binding Computer}" Style="{StaticResource SmallButton}" Click="BtnDeviceFolder_Click"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
       </Grid>
     </Grid>
 

@@ -68,7 +68,8 @@ Usage:
   /Editions       Images to keep: Pro (also for Home devices), Enterprise (also for LTSB/LTSC) or both (default).
   /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
                   them scrambled in the ISO. ESU is cumulative: every year needs the earlier ones.
-  /ResultShare    Share where each upgraded device copies result.json and its logs (share\COMPUTERNAME).
+  /ResultShare    Share where each device copies result.json, readiness.json and its logs (share\COMPUTERNAME).
+                  Default: a Results folder next to the exe the tool was started from.
   /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.

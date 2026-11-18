@@ -38,6 +38,7 @@ namespace Win10Upgrade.Flows
 
                 if (o.Command == Command.Check)
                 {
+                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null), Results.Root(media.Manifest), log);
                     log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
@@ -54,7 +55,7 @@ namespace Win10Upgrade.Flows
                         log.Error($"The compatibility scan only applies to the ISO lane; this device takes the {report.Route.Lane} lane.");
                         return ExitCode.Usage;
                     }
-                    return Scan(media, report, preflightOptions, log);
+                    return Scan(media, device, report, preflightOptions, log);
                 }
 
                 if (!Confirm(o, device, report, preflightOptions, log)) return ExitCode.Cancelled;
@@ -68,7 +69,7 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static int Scan(MediaSession media, PreflightReport report, PreflightOptions pfo, Logger log)
+        private static int Scan(MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, Logger log)
         {
             Directory.CreateDirectory(Path.Combine(Paths.Logs, "Setup"));
             var key = report.SetupKey(pfo);
@@ -76,6 +77,8 @@ namespace Win10Upgrade.Flows
             var args = SetupCommand.ScanOnly(p);
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
             WinSetup.Report(outcome, log);
+            var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
+            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan), Results.Root(media.Manifest), log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
 
@@ -125,7 +128,7 @@ namespace Win10Upgrade.Flows
                 WinSetup.Report(outcome, log);
                 if (!outcome.Success)
                 {
-                    Results.Publish(Result(d, report, "Failed", outcome.Title, outcome.Hex), media.Manifest?.ResultShare, log);
+                    Results.Publish(Result(d, report, "Failed", outcome.Title, outcome.Hex), Results.Root(media.Manifest), log);
                     return ExitCode.Failed;
                 }
                 handedOff = true;
@@ -238,10 +241,11 @@ namespace Win10Upgrade.Flows
                 SourceEdition = d.EditionId,
                 TargetEdition = report.Route.TargetEdition,
                 EsuRequested = esu,
-                ResultShare = media.Manifest?.ResultShare,
+                ResultShare = Results.Root(media.Manifest),
                 UnattendedRestart = media.Manifest?.UnattendedRestart,
                 NoRestart = o.NoRestart,
             });
+            Results.MarkInProgress(lane.ToString(), log);
             log.Detail("Prepared " + Paths.WorkDir);
         }
 

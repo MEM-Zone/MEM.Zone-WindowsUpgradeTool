@@ -34,6 +34,16 @@ namespace Win10Upgrade.Gui
         public Brush Brush { get; set; }
     }
 
+    internal sealed class ResultRow
+    {
+        public string Computer { get; set; }
+        public string Status { get; set; }
+        public string Build { get; set; }
+        public string Updated { get; set; }
+        public string Detail { get; set; }
+        public Brush Brush { get; set; }
+    }
+
     internal sealed class FieldRow
     {
         public string Label { get; set; }
@@ -144,6 +154,8 @@ namespace Win10Upgrade.Gui
             PanelDevice.Visibility = RbTabDevice.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
             PanelBuild.Visibility = RbTabBuild.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
             PanelStatus.Visibility = RbTabStatus.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+            PanelResults.Visibility = RbTabResults.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+            if (RbTabResults.IsChecked == true) LoadResults();
         }
 
         private static string ExeDir => Path.GetDirectoryName(Paths.RunningExe);
@@ -192,14 +204,18 @@ namespace Win10Upgrade.Gui
             ChkEsu.IsChecked = _settings.Esu;
             TxtResultShare.Text = _settings.ResultShare ?? "";
             SelectRestarts(_settings.Restarts);
+            TxtResultsFolder.Text = Existing(_settings.ResultsFolder) ?? Path.Combine(ExeDir, "Results");
             if (_settings.Tab == "Build") RbTabBuild.IsChecked = true;
             else if (_settings.Tab == "Status") RbTabStatus.IsChecked = true;
+            else if (_settings.Tab == "Results") RbTabResults.IsChecked = true;
             else RbTabDevice.IsChecked = true;
         }
 
         private void SaveSettings()
         {
-            _settings.Tab = RbTabBuild.IsChecked == true ? "Build" : RbTabStatus.IsChecked == true ? "Status" : "Device";
+            _settings.Tab = RbTabBuild.IsChecked == true ? "Build" : RbTabStatus.IsChecked == true ? "Status"
+                : RbTabResults.IsChecked == true ? "Results" : "Device";
+            _settings.ResultsFolder = Optional(TxtResultsFolder.Text);
             _settings.Media = Optional(TxtIso.Text);
             _settings.IgnoreWarnings = ChkIgnoreWarnings.IsChecked == true;
             _settings.SourceIso = Optional(TxtSourceIso.Text);
@@ -408,6 +424,44 @@ namespace Win10Upgrade.Gui
 
         private static FieldRow Field(string label, string value) => new FieldRow { Label = label, Value = value ?? "" };
 
+        private async void LoadResults()
+        {
+            var root = TxtResultsFolder.Text.Trim();
+            if (root.Length == 0 || !Directory.Exists(root))
+            {
+                LstResults.ItemsSource = null;
+                TxtResultsSummary.Text = "No results yet: devices create the folder when they report.";
+                return;
+            }
+            TxtResultsSummary.Text = "Reading…";
+            try
+            {
+                var devices = await Task.Run(() => Results.Read(root));
+                LstResults.ItemsSource = devices.Select(d => new ResultRow
+                {
+                    Computer = d.Computer, Status = d.Status, Build = d.Build, Updated = d.Updated, Detail = d.Detail, Brush = StatusBrush(d.Status),
+                }).ToList();
+                TxtResultsSummary.Text = FleetResults.Summary(devices);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
+                                       || ex is NotSupportedException || ex is System.Security.SecurityException)
+            {
+                LstResults.ItemsSource = null;
+                TxtResultsSummary.Text = "Can't read the folder: " + ex.Message;
+            }
+        }
+
+        private static Brush StatusBrush(string status)
+        {
+            switch (status)
+            {
+                case "Success": case "Ready": return AccentBrush;
+                case "Partial": case "Blocked": case "InProgress": return WarningBrush;
+                case "Failed": case "RolledBack": case "WentBack": return ErrorBrush;
+                default: return MintBrush;
+            }
+        }
+
         #endregion
 
         #region Buttons
@@ -427,6 +481,25 @@ namespace Win10Upgrade.Gui
         private void BtnConfirm_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Confirm });
 
         private void BtnRefresh_Click(object sender, RoutedEventArgs e) => RefreshStatus();
+
+        private void BtnResultsRefresh_Click(object sender, RoutedEventArgs e) => LoadResults();
+
+        private void BtnResultsFolder_Click(object sender, RoutedEventArgs e)
+        {
+            PickFolder(TxtResultsFolder, "Results folder or result share");
+            LoadResults();
+        }
+
+        /// <summary>Opens a device's folder in Explorer; only a folder directly under the results root, whatever the files say.</summary>
+        private void BtnDeviceFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var name = (sender as Button)?.Tag as string;
+            var root = TxtResultsFolder.Text.Trim();
+            if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
+            var folder = Path.Combine(root, name);
+            if (!Directory.Exists(folder)) return;
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = false });
+        }
 
         private void BtnIso_Click(object sender, RoutedEventArgs e) => PickIso(TxtIso, "Windows 10 22H2 ISO");
 

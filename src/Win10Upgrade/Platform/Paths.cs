@@ -15,6 +15,7 @@ namespace Win10Upgrade.Platform
         public static string MediaCache => Path.Combine(WorkDir, "Media");
         public static string State => Path.Combine(WorkDir, "state.json");
         public static string Result => Path.Combine(WorkDir, "result.json");
+        public static string Readiness => Path.Combine(WorkDir, "readiness.json");
         public static string Esu => Path.Combine(WorkDir, "esu.dat");
         public static string ExeCopy => Path.Combine(WorkDir, "Win10Upgrade.exe");
         public static string VerifiedCache => Path.Combine(WorkDir, "verified.txt");
