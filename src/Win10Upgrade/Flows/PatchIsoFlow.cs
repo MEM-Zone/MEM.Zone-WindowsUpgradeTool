@@ -83,9 +83,23 @@ namespace Win10Upgrade.Flows
                 var editions = o.Editions ?? new List<string> { "Professional", "Enterprise" };
                 var selected = images.Where(i => editions.Contains(i.EditionId)).ToList();
                 var missing = editions.Where(e => selected.All(i => i.EditionId != e)).ToList();
+                // The media declares its target; /Target only asserts it.
+                var target = Targets.OfImages(images);
+                if (o.Target != null && o.Target != target)
+                    throw new ToolException($"The ISO is {Targets.Name(target)}, not {Targets.Name(o.Target.Value)} as /Target says.");
                 if (selected.Count == 0 || (o.Editions != null && missing.Count > 0))
-                    throw new ToolException($"The ISO has no {string.Join(" or ", missing)} image; use the business (volume licensing) 22H2 ISO."); 
-                if (selected.Any(i => i.Build != Thresholds.TargetBuild)) throw new ToolException("The ISO isn't Windows 10 22H2 (build 19045).");
+                    throw new ToolException($"The ISO has no {string.Join(" or ", missing)} image; use the business (volume licensing) {Targets.Release(target)} ISO.");
+                if (target == Target.Win11)
+                {
+                    // ESU is Windows 10's: refused before anything is serviced, and the keys typed are never written.
+                    if (esuMaks != null) throw new ToolException("ESU is for Windows 10 only; build Windows 11 media without /Esu.");
+                    // The Catalog titles and the ISO's name are 26H2's, so other Windows 11 releases aren't serviced as if they were.
+                    if (selected.Any(i => i.Build != Targets.Win11Build))
+                        throw new ToolException($"The ISO is Windows 11 build {string.Join(", ", selected.Select(i => i.Build).Distinct())}; this tool builds Windows 11 26H2 (build {Targets.Win11Build}) media only.");
+                    if (SystemProbe.CurrentBuild(out _) < Targets.Win11FirstBuild)
+                        log.Warn($"This PC runs build {SystemProbe.CurrentBuild(out _)}: Microsoft services Windows 11 26H2 images with the DISM of Windows 11 24H2 or later. An update DISM can't add here is installed on the devices instead.");
+                }
+                else if (selected.Any(i => i.Build != Thresholds.TargetBuild)) throw new ToolException("The ISO isn't Windows 10 22H2 (build 19045).");
                 var arch = selected[0].Architecture;
                 var language = selected[0].Languages.FirstOrDefault() ?? "unknown";
                 log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
@@ -94,7 +108,7 @@ namespace Win10Upgrade.Flows
                 plan.Add("Download the updates");
                 log.Plan(plan);
                 log.Step("Download the updates");
-                var packages = UpdateResolver.Resolve(o, arch, updates, log);
+                var packages = UpdateResolver.Resolve(o, arch, updates, log, target);
                 var warnings = new List<string>();
                 var applied = new List<string>();
                 bool updateWinRe = packages.Find(PackageRoles.SafeOsDu) != null;
@@ -103,7 +117,7 @@ namespace Win10Upgrade.Flows
                 if (!updateSetup) warnings.Add("Setup not updated: no Setup Dynamic Update was found.");
                 plan.Add("Export the kept images");
                 if (updateWinRe) plan.Add("Update the recovery environment");
-                plan.AddRange(selected.Select(i => "Service " + EditionName(i.EditionId)));
+                plan.AddRange(selected.Select(i => "Service " + Targets.ProductName(target, i.EditionId)));
                 plan.Add("Recompress the images");
                 if (updateSetup) plan.Add("Update Setup");
                 plan.AddRange(new[] { "Add the post-install updates", "Write the ISO", "Verify the ISO" });
@@ -118,7 +132,7 @@ namespace Win10Upgrade.Flows
 
                     var winre = updateWinRe ? UpdateWinRe(serviced, packages, updates, work, mount, applied, warnings, log) : null;
                     for (int index = 1; index <= selected.Count; index++)
-                        ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, winre, applied, warnings, log);
+                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, applied, warnings, log);
                 }
 
                 log.Step("Recompress the images");
@@ -138,12 +152,14 @@ namespace Win10Upgrade.Flows
                 Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
                 File.Move(final, Path.Combine(media, @"sources\install.wim"));
 
-                if (updateSetup) UpdateSetup(media, packages, updates, work, applied, log);
+                if (updateSetup) UpdateSetup(media, target, packages, updates, work, applied, log);
 
                 log.Step("Add the post-install updates");
                 StageUpdates(Path.Combine(media, Paths.MediaToolFolder), packages, updates);
 
-                var isoName = $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
+                var isoName = target == Target.Win11
+                    ? $"Win11_26H2_{language}_{arch}_{Targets.Win11Build}.{ubr}.iso"
+                    : $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
                 var isoPath = Path.Combine(outDir, isoName);
                 var manifest = new MediaManifest
                 {
@@ -159,6 +175,7 @@ namespace Win10Upgrade.Flows
                     EnablementPackageIncluded = packages.Find(PackageRoles.Enablement) != null,
                     ResultShare = o.ResultShare,
                     UnattendedRestart = o.Restarts,
+                    Target = target.ToString(),
                 };
 
                 var oscdimg = FindOscdimg();
@@ -177,7 +194,7 @@ namespace Win10Upgrade.Flows
                 {
                     log.Step("Write the ISO");
                     partialIso = isoPath;
-                    BuildIso(oscdimg, media, isoPath, arch, log);
+                    BuildIso(oscdimg, media, isoPath, arch, target, log);
                     log.Step("Verify the ISO");
                     manifest.IsoFile = isoName;
                     manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
@@ -190,7 +207,9 @@ namespace Win10Upgrade.Flows
 
                 Fs.DeleteDirectoryIfExists(work);
                 foreach (var w in warnings) log.Warn(w);
-                log.Success($"Image level 19045.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}; ESU keys {(esuMaks != null ? $"Year 1–{esuMaks.Count}" : "not included")}.");
+                log.Success(target == Target.Win11
+                    ? $"Image level {Targets.Win11Build}.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}."
+                    : $"Image level 19045.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}; ESU keys {(esuMaks != null ? $"Year 1–{esuMaks.Count}" : "not included")}.");
                 return ExitCode.Ok;
             }
             catch (OperationCanceledException)
@@ -215,19 +234,16 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static string EditionName(string editionId) =>
-            editionId == "Professional" ? "Windows 10 Pro" : "Windows 10 " + editionId;
-
         /// <summary>
         /// Microsoft's order for each edition: the cumulative update (it carries the servicing stack), the refreshed WinRE,
         /// component clean-up, then the .NET update. The ESU preparation package isn't added: /Auto Upgrade supports only
         /// cumulative, servicing stack, Setup and Safe OS updates in the image, so the device installs it after the upgrade.
         /// </summary>
-        private static void ServiceImage(string wim, int index, ImageInfo original, PackageIndex packages, string updates, string mount, string winre,
-            List<string> applied, List<string> warnings, Logger log)
+        private static void ServiceImage(string wim, int index, ImageInfo original, Target target, PackageIndex packages, string updates, string mount,
+            string winre, List<string> applied, List<string> warnings, Logger log)
         {
-            log.Step("Service " + EditionName(original.EditionId));
-            log.Info($"  {original.EditionId} is at 19045.{original.SpBuild}");
+            log.Step("Service " + Targets.ProductName(target, original.EditionId));
+            log.Info($"  {original.EditionId} is at {original.Build}.{original.SpBuild}");
             Directory.CreateDirectory(mount);
             Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:{index} /MountDir:\"{mount}\"", log);
             bool committed = false;
@@ -240,11 +256,12 @@ namespace Win10Upgrade.Flows
                 foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
                 {
                     if (PatchNeeds.Lcu(entry, original.SpBuild)) latest.Add(entry);
-                    else log.Info($"  already at or past 19045.{entry.Ubr}: {entry.Title}");
+                    else log.Info($"  already at or past {original.Build}.{entry.Ubr}: {entry.Title}");
                 }
                 bool lcuApplied = latest.Aggregate(false, (any, entry) => TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log) | any);
                 bool changed = lcuApplied;
-                if (!lcuApplied && PatchNeeds.BaseLcu(original.SpBuild))
+                // KB5066791 is Windows 10's ESU baseline; Windows 11 has none.
+                if (!lcuApplied && target == Target.Win10 && PatchNeeds.BaseLcu(original.SpBuild))
                     changed |= Add(mount, original.EditionId, packages.Find(PackageRoles.BaseLcu), updates, applied, log);
                 if (winre != null)
                 {
@@ -356,18 +373,20 @@ namespace Win10Upgrade.Flows
         /// <summary>
         /// The Setup Dynamic Update brings newer Setup files and compatibility data into \sources. boot.wim isn't serviced
         /// here, so setup.exe stays the media's own: it must match the one in boot.wim (Microsoft copies that one back too).
+        /// From 24H2 Microsoft copies setuphost.exe back as well, and the Windows 11 Setup DU carries its own: both stay the media's.
         /// </summary>
-        private static void UpdateSetup(string media, PackageIndex packages, string updates, string work, List<string> applied, Logger log)
+        private static void UpdateSetup(string media, Target target, PackageIndex packages, string updates, string work, List<string> applied, Logger log)
         {
             log.Step("Update Setup");
             var setupDu = packages.Find(PackageRoles.SetupDu);
             var sources = Path.Combine(media, "sources");
-            var setupExe = Path.Combine(sources, "setup.exe");
-            var kept = Path.Combine(work, "setup.exe");
-            File.Copy(setupExe, kept, true);
+            var keep = target == Target.Win11 ? new[] { "setup.exe", "setuphost.exe" } : new[] { "setup.exe" };
+            var kept = keep.Where(name => File.Exists(Path.Combine(sources, name))).ToList();
+            foreach (var name in keep.Except(kept)) log.Detail($"The media has no sources\\{name} to keep.");
+            foreach (var name in kept) File.Copy(Path.Combine(sources, name), Path.Combine(work, name), true);
             var r = Proc.Run(Path.Combine(Paths.System32, "expand.exe"), $"\"{Path.Combine(updates, setupDu.File)}\" -F:* \"{sources}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"Couldn't expand {setupDu.Title} ({r.Hex}): {r.Tail(2)}");
-            File.Copy(kept, setupExe, true);
+            foreach (var name in kept) File.Copy(Path.Combine(work, name), Path.Combine(sources, name), true);
             applied.Add($"Setup:KB{setupDu.Kb}");
             log.Info("  added " + setupDu.Title);
         }
@@ -401,17 +420,22 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        /// <summary>Win10Upgrade\ on the media: the updates the fast lane and the post-upgrade stage install on the device.</summary>
+        /// <summary>
+        /// Win10Upgrade\ on the media: the updates the fast lane and the post-upgrade stage install on the device. A Windows 11
+        /// LCU keeps its own folder with its checkpoints, so the device's DISM finds them beside it.
+        /// </summary>
         private static void StageUpdates(string toolDir, PackageIndex packages, string updates)
         {
             var packageDir = Path.Combine(toolDir, "Packages");
             Directory.CreateDirectory(packageDir);
             var onMedia = new PackageIndex();
-            foreach (var role in new[] { PackageRoles.Enablement, PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu })
+            foreach (var role in new[] { PackageRoles.Enablement, PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu, PackageRoles.Checkpoint })
             {
                 foreach (var entry in packages.FindAll(role))
                 {
-                    File.Copy(Path.Combine(updates, entry.File), Path.Combine(packageDir, entry.File), true);
+                    var destination = Path.Combine(packageDir, entry.File);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    File.Copy(Path.Combine(updates, entry.File), destination, true);
                     onMedia.Packages.Add(entry);
                 }
             }
@@ -446,7 +470,7 @@ namespace Win10Upgrade.Flows
             return null;
         }
 
-        private static void BuildIso(string oscdimg, string media, string isoPath, string arch, Logger log)
+        private static void BuildIso(string oscdimg, string media, string isoPath, string arch, Target target, Logger log)
         {
             var etfs = Path.Combine(media, @"boot\etfsboot.com");
             var efi = Path.Combine(media, @"efi\microsoft\boot\efisys.bin");
@@ -455,7 +479,8 @@ namespace Win10Upgrade.Flows
                 : File.Exists(etfs) ? $"-b\"{etfs}\"" : "";
             Fs.DeleteFileIfExists(isoPath);
             log.Info("Writing the ISO…");
-            var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -lW10_22H2_{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
+            var label = target == Target.Win11 ? "W11_26H2_" : "W10_22H2_";
+            var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
         }
 
@@ -483,14 +508,15 @@ namespace Win10Upgrade.Flows
     /// <summary>Finds the update packages: Microsoft Update Catalog first, then /MsuFolder for anything missing.</summary>
     internal static class UpdateResolver
     {
-        public static PackageIndex Resolve(Options o, string arch, string updates, Logger log)
+        public static PackageIndex Resolve(Options o, string arch, string updates, Logger log, Target target)
         {
             var index = new PackageIndex();
             if (!o.NoCatalog)
             {
                 try
                 {
-                    FromCatalog(index, o, arch, updates, log);
+                    if (target == Target.Win11) FromCatalogWin11(index, o, arch, updates, log);
+                    else FromCatalog(index, o, arch, updates, log);
                 }
                 catch (WebException ex)
                 {
@@ -498,7 +524,18 @@ namespace Win10Upgrade.Flows
                     log.Warn("Microsoft Update Catalog unreachable (" + ex.Message + "); using /MsuFolder.");
                 }
             }
-            if (!string.IsNullOrWhiteSpace(o.MsuFolder)) FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, log);
+            if (!string.IsNullOrWhiteSpace(o.MsuFolder)) FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, target, log);
+
+            if (target == Target.Win11)
+            {
+                // No ESU baseline, ESU preparation or enablement package: only the LCU matters, and the devices install a
+                // missing one from Windows Update or WSUS, so its absence warns.
+                if (index.Find(PackageRoles.LatestLcu) == null)
+                    log.Warn($"No Windows 11 26H2 cumulative update for {arch}: the image keeps its own level.");
+                Json.WriteFile(Path.Combine(updates, "updates.json"), index);
+                foreach (var p in index.Packages) log.Info($"  {p.Role}: {p.Title}");
+                return index;
+            }
 
             foreach (var entry in index.FindAll(PackageRoles.BaseLcu)) entry.Ubr = Thresholds.EsuReadyUbr;
             foreach (var required in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep })
@@ -577,19 +614,106 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static void FromFolder(PackageIndex index, string folder, string updates, bool noDotNet, Logger log)
+        /// <summary>
+        /// Windows 11 26H2: the newest LCU of this month or the last (with its checkpoints), the .NET update, and the newest
+        /// Setup and Safe OS Dynamic Updates. No ESU baseline, ESU preparation or enablement package exists for it.
+        /// </summary>
+        private static void FromCatalogWin11(PackageIndex index, Options o, string arch, string updates, Logger log)
+        {
+            log.Info("Looking up Windows 11 26H2 updates in the Microsoft Update Catalog…");
+            var catalog = new CatalogClient(log);
+            var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            var lcuRows = catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth, arch)).Concat(catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), arch))).ToList();
+            var latest = Win11UpdatePicker.LatestLcu(lcuRows, arch);
+            if (latest == null) log.Warn($"No Windows 11 26H2 cumulative update for {arch} in the Catalog.");
+            else
+            {
+                int ubr = Win11UpdatePicker.Ubr(latest, arch);
+                if (ubr == 0)
+                {
+                    log.Detail($"KB{latest.Kb}'s title doesn't name its build; asking its support page.");
+                    ubr = catalog.OsBuild(latest.Kb, Targets.Win11Build);
+                }
+                DownloadLcu(index, catalog, latest, ubr, updates, log);
+                log.Detail($"KB{latest.Kb} brings {Targets.Win11Build}.{(ubr > 0 ? ubr.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}");
+            }
+
+            if (!o.NoDotNet)
+            {
+                var dotNetRows = catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+                var dotNet = Win11UpdatePicker.LatestDotNet(dotNetRows, arch);
+                if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
+                else log.Warn($"No .NET Framework cumulative update for Windows 11 26H2 {arch} in the Catalog.");
+            }
+
+            var dynamicRows = catalog.Search(Win11UpdatePicker.DynamicUpdateQuery(arch));
+            foreach (var safeOs in new[] { false, true })
+            {
+                var du = Win11UpdatePicker.LatestDynamicUpdate(dynamicRows, arch, safeOs);
+                if (du == null) log.Warn($"No {(safeOs ? "Safe OS" : "Setup")} Dynamic Update for Windows 11 26H2 {arch} in the Catalog.");
+                else Add(index, catalog, safeOs ? PackageRoles.SafeOsDu : PackageRoles.SetupDu, du, updates, log);
+            }
+        }
+
+        /// <summary>
+        /// Every file of the LCU's download dialog goes into a folder of its own (updates\KB&lt;lcu&gt;\): the update and its
+        /// checkpoints alone, so a single DISM /Add-Package of the update finds them, as Microsoft documents.
+        /// </summary>
+        private static void DownloadLcu(PackageIndex index, CatalogClient catalog, CatalogEntry lcu, int ubr, string updates, Logger log)
+        {
+            var urls = catalog.DownloadUrls(lcu);
+            var byName = urls.ToDictionary(u => Path.GetFileName(new Uri(u).LocalPath), u => u, StringComparer.OrdinalIgnoreCase);
+            var files = Checkpoints.Split(lcu.Kb, byName.Keys);
+            if (files.Problem != null) throw new ToolException(files.Problem);
+            var folder = Checkpoints.Folder(lcu.Kb);
+            Directory.CreateDirectory(Path.Combine(updates, folder));
+            foreach (var name in new[] { files.Target }.Concat(files.Checkpoints))
+            {
+                var relative = Path.Combine(folder, name);
+                var destination = Path.Combine(updates, relative);
+                if (File.Exists(destination)) log.Detail("Already downloaded: " + relative);
+                else
+                {
+                    log.Info(name == files.Target ? $"Downloading {lcu.Title}" : $"Downloading its checkpoint KB{UpdatePicker.KbFromFileName(name)}");
+                    catalog.Download(byName[name], destination);
+                }
+                index.Packages.Add(name == files.Target
+                    ? new PackageEntry { Role = PackageRoles.LatestLcu, Kb = lcu.Kb, File = relative, Title = lcu.Title, Ubr = ubr }
+                    : new PackageEntry { Role = PackageRoles.Checkpoint, Kb = UpdatePicker.KbFromFileName(name), File = relative, Title = $"Checkpoint KB{UpdatePicker.KbFromFileName(name)} for KB{lcu.Kb}" });
+            }
+            if (files.Checkpoints.Count > 0) log.Info($"KB{lcu.Kb} needs checkpoint(s) {string.Join(", ", files.Checkpoints.Select(n => "KB" + UpdatePicker.KbFromFileName(n)))}; they share its folder.");
+        }
+
+        private static void FromFolder(PackageIndex index, string folder, string updates, bool noDotNet, Target target, Logger log)
         {
             if (!Directory.Exists(folder)) throw new ToolException($"MSU folder not found: {folder}");
             var described = Path.Combine(folder, "updates.json");
-            var found = File.Exists(described)
-                ? Json.ReadFile<PackageIndex>(described)
-                : UpdatePicker.ClassifyFolder(Directory.GetFiles(folder, "*.msu").Select(f => new KeyValuePair<string, long>(f, new FileInfo(f).Length)));
+            PackageIndex found;
+            if (File.Exists(described)) found = Json.ReadFile<PackageIndex>(described);
+            else if (target == Target.Win11)
+            {
+                found = UpdatePicker.ClassifyFolderWin11(Directory.GetFiles(folder, "*.msu"));
+                log.Info("No updates.json in the folder: the highest-numbered windows11.0 MSU is taken as the cumulative update, the others as its checkpoints.");
+            }
+            else found = UpdatePicker.ClassifyFolder(Directory.GetFiles(folder, "*.msu").Select(f => new KeyValuePair<string, long>(f, new FileInfo(f).Length)));
+
+            var lcuKb = index.Find(PackageRoles.LatestLcu)?.Kb ?? found.Find(PackageRoles.LatestLcu)?.Kb;
             foreach (var entry in UpdatePicker.MissingRoles(index, found, noDotNet))
             {
+                if (!UpdatePicker.FitsTarget(entry, target))
+                {
+                    log.Warn($"Skipped {entry.File} from the folder: it isn't a {Targets.Name(target)} update ({entry.Role}).");
+                    continue;
+                }
                 var source = Path.Combine(folder, entry.File);
                 if (!File.Exists(source)) throw new ToolException($"{described} lists {entry.File}, which isn't in the folder.");
-                var target = Path.Combine(updates, entry.File);
-                if (!Fs.SamePath(source, target)) File.Copy(source, target, true);
+                // A loose Windows 11 LCU and its checkpoints move into their own folder, as the Catalog's do.
+                if ((entry.Role == PackageRoles.LatestLcu || entry.Role == PackageRoles.Checkpoint) && target == Target.Win11
+                    && Path.GetDirectoryName(entry.File).Length == 0 && lcuKb != null)
+                    entry.File = Path.Combine(Checkpoints.Folder(lcuKb), entry.File);
+                var destination = Path.Combine(updates, entry.File);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                if (!Fs.SamePath(source, destination)) File.Copy(source, destination, true);
                 index.Packages.Add(entry);
                 log.Detail($"From folder: {entry.Role} {entry.File}");
             }

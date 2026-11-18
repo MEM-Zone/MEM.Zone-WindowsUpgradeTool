@@ -48,6 +48,11 @@ namespace Win10Upgrade.Core
         /// <summary>Language and architecture of that image; default the PC's UI language and architecture.</summary>
         public string Language { get; set; }
         public string Arch { get; set; }
+        /// <summary>
+        /// /Target: what check, scan and upgrade move the device to (null: Windows 10). patch-iso follows its media, and a
+        /// /Target there only asserts what the media must be.
+        /// </summary>
+        public Target? Target { get; set; }
         /// <summary>ESU MAKs typed in the window, Year 1 first; never read from the command line.</summary>
         public List<string> EsuMaks { get; set; }
         public string Error { get; set; }

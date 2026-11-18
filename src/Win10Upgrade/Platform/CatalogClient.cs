@@ -31,12 +31,12 @@ namespace Win10Upgrade.Platform
             return urls;
         }
 
-        /// <summary>The UBR a cumulative update brings 22H2 to, from its support page; 0 when the page is unreachable or silent.</summary>
-        public int OsBuild(string kb)
+        /// <summary>The UBR a cumulative update brings <paramref name="build"/> to, from its support page; 0 when the page is unreachable or silent.</summary>
+        public int OsBuild(string kb, int build = Thresholds.TargetBuild)
         {
             try
             {
-                return Parsers.OsBuildFromKbPage(Get("https://support.microsoft.com/help/" + kb));
+                return Parsers.OsBuildFromKbPage(Get("https://support.microsoft.com/help/" + kb), build);
             }
             catch (WebException ex)
             {
