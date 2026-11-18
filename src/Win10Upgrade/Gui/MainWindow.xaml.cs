@@ -956,6 +956,10 @@ namespace Win10Upgrade.Gui
             TxtChecksEmpty.Visibility = _checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }));
 
+        void IUiSink.Plan(IList<string> steps) { }
+
+        void IUiSink.Output(string line) { }
+
         #endregion
     }
 }

@@ -20,6 +20,10 @@ namespace Win10Upgrade.Platform
         bool Confirm(string question, string details);
         string ReadSecret(string prompt);
         void Checks(IList<CheckResult> checks);
+        /// <summary>The steps a command will take, in order; Step names match them.</summary>
+        void Plan(IList<string> steps);
+        /// <summary>A raw line from DISM, for the window's details view.</summary>
+        void Output(string line);
     }
 
     internal static class Ui
@@ -35,6 +39,8 @@ namespace Win10Upgrade.Platform
         public static bool Confirm(string question, string details) => Sink.Confirm(question, details);
         public static string ReadSecret(string prompt) => Sink.ReadSecret(prompt);
         public static void PrintChecks(IList<CheckResult> checks) => Sink.Checks(checks);
+        public static void Plan(IList<string> steps) => Sink.Plan(steps);
+        public static void Output(string line) => Sink.Output(line);
 
         public static string Tag(Severity s)
         {
@@ -53,6 +59,10 @@ namespace Win10Upgrade.Platform
     {
         private readonly object _gate = new object();
         private bool _progressOpen;
+
+        public void Plan(IList<string> steps) { }
+
+        public void Output(string line) { }
 
         public bool Interactive => Environment.UserInteractive && !Console.IsInputRedirected;
 

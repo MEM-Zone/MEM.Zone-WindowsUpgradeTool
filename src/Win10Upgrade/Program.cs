@@ -121,6 +121,9 @@ namespace Win10Upgrade
                         return ConfirmFlow.Run(o, log);
                     case Command.GoBack:
                         return GoBackFlow.Run(o, log);
+                    case Command.Unlock:
+                        LockFile.Remove(log);
+                        return ExitCode.Ok;
                     default:
                         return ExitCode.Usage;
                 }

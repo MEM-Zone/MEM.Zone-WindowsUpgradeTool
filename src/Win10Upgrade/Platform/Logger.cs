@@ -24,6 +24,12 @@ namespace Win10Upgrade.Platform
         /// <summary>File only.</summary>
         public void Detail(string message) => Write("DEBUG", message, null);
 
+        public void Plan(System.Collections.Generic.IList<string> steps)
+        {
+            Write("PLAN", string.Join(" | ", steps), null);
+            Ui.Plan(steps);
+        }
+
         /// <summary>A step boundary is also where a requested cancel takes effect.</summary>
         public void Step(string name)
         {

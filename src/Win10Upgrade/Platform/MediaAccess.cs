@@ -42,6 +42,8 @@ namespace Win10Upgrade.Platform
         public string Root { get; set; }
 
         public string ToolDir => Path.Combine(Root, Paths.MediaToolFolder);
+        /// <summary>The ESU keys beside the ISO or media folder the operator chose (never the local copy or the mount).</summary>
+        public string EsuPath { get; set; }
         public string PackagePath(PackageEntry entry) => Path.Combine(ToolDir, "Packages", entry.File);
 
         public void Dispose()
@@ -57,6 +59,7 @@ namespace Win10Upgrade.Platform
         {
             var session = new MediaSession();
             session.Facts.SourcePath = path;
+            session.EsuPath = Path.GetFullPath(path).TrimEnd('\\') + PackageIndex.EsuSuffix;
             try
             {
                 if (Directory.Exists(path))
@@ -210,7 +213,7 @@ Get-WindowsImage -ImagePath $p | ForEach-Object {{
         private static void ReadToolFolder(MediaSession session)
         {
             var tool = session.ToolDir;
-            var esu = Path.Combine(tool, "esu.dat");
+            var esu = session.EsuPath;
             session.Facts.EsuKeyOnMedia = File.Exists(esu);
             if (session.Facts.EsuKeyOnMedia)
             {

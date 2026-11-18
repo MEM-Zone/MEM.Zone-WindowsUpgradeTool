@@ -10,9 +10,10 @@ namespace Win10Upgrade.Flows
 {
     /// <summary>
     /// Runs on a technician PC (Windows 10 2004+ or 11, elevated). Keeps the Pro and/or Enterprise images of a stock 22H2
-    /// ISO and strips the others, services them with the newest LCU (KB5066791 only when it doesn't apply), KB5072653 and
-    /// the .NET CU, adds the update packages and the scrambled ESU keys to the media, and writes the ISO plus
-    /// &lt;iso&gt;.manifest.json.
+    /// ISO and strips the others, then follows Microsoft's media refresh: WinRE gets the LCU and the Safe OS Dynamic Update,
+    /// each edition the newest LCU (KB5066791 only when it doesn't apply), clean-up and the .NET CU, and \sources the Setup
+    /// Dynamic Update. The post-install updates go into the media; the ISO is written with &lt;iso&gt;.manifest.json, and
+    /// the scrambled ESU keys (&lt;iso&gt;.esu.dat) and the tool beside it.
     /// </summary>
     internal static class PatchIsoFlow
     {
@@ -56,9 +57,11 @@ namespace Win10Upgrade.Flows
             try
             {
 
+                var plan = new List<string>();
                 if (source != null)
                 {
-                    log.Step($"Copy {Path.GetFileName(source)}");
+                    plan.Add("Copy the stock ISO");
+                    log.Step(plan[0]);
                     using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
                 }
                 else
@@ -66,9 +69,11 @@ namespace Win10Upgrade.Flows
                     // Last resort: Microsoft's public image, two years behind but patched below like any stock ISO.
                     var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
                     var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
-                    log.Step($"Download Microsoft's Windows 10 22H2 image ({imageLanguage}, {imageArch})");
+                    plan.Add($"Download Microsoft's image ({imageLanguage}, {imageArch})");
+                    plan.Add("Lay out the media");
+                    log.Step(plan[0]);
                     var esd = MicrosoftImage.Get(imageLanguage, imageArch, updates, log);
-                    log.Step("Lay out the media from it");
+                    log.Step(plan[1]);
                     MicrosoftImage.BuildMedia(esd, media, log);
                 }
 
@@ -86,10 +91,23 @@ namespace Win10Upgrade.Flows
                 log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
                          $"{images.Count - selected.Count} other index(es) stripped");
 
+                plan.Add("Download the updates");
+                log.Plan(plan);
                 log.Step("Download the updates");
                 var packages = UpdateResolver.Resolve(o, arch, updates, log);
-                var warnings = new List<string> { "WinRE not updated: no Windows 10 22H2 Safe OS Dynamic Update after October 2025." };
+                var warnings = new List<string>();
                 var applied = new List<string>();
+                bool updateWinRe = packages.Find(PackageRoles.SafeOsDu) != null;
+                bool updateSetup = packages.Find(PackageRoles.SetupDu) != null;
+                if (!updateWinRe) warnings.Add("WinRE not updated: no Safe OS Dynamic Update was found.");
+                if (!updateSetup) warnings.Add("Setup not updated: no Setup Dynamic Update was found.");
+                plan.Add("Export the kept images");
+                if (updateWinRe) plan.Add("Update the recovery environment");
+                plan.AddRange(selected.Select(i => "Service " + EditionName(i.EditionId)));
+                plan.Add("Recompress the images");
+                if (updateSetup) plan.Add("Update Setup");
+                plan.AddRange(new[] { "Add the post-install updates", "Write the ISO", "Verify the ISO" });
+                log.Plan(plan);
 
                 var serviced = Path.Combine(work, "install.wim");
                 using (new KeepAwake())
@@ -98,8 +116,9 @@ namespace Win10Upgrade.Flows
                     foreach (var image in selected)
                         Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
 
+                    var winre = updateWinRe ? UpdateWinRe(serviced, packages, updates, work, mount, applied, warnings, log) : null;
                     for (int index = 1; index <= selected.Count; index++)
-                        ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, applied, warnings, log);
+                        ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, winre, applied, warnings, log);
                 }
 
                 log.Step("Recompress the images");
@@ -119,9 +138,10 @@ namespace Win10Upgrade.Flows
                 Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
                 File.Move(final, Path.Combine(media, @"sources\install.wim"));
 
-                var toolDir = Path.Combine(media, Paths.MediaToolFolder);
-                log.Step("Add the tool, packages and keys to the media");
-                StageTools(toolDir, packages, updates, esuMaks, log);
+                if (updateSetup) UpdateSetup(media, packages, updates, work, applied, log);
+
+                log.Step("Add the post-install updates");
+                StageUpdates(Path.Combine(media, Paths.MediaToolFolder), packages, updates);
 
                 var isoName = $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
                 var isoPath = Path.Combine(outDir, isoName);
@@ -150,6 +170,7 @@ namespace Win10Upgrade.Flows
                     manifest.IsoFile = Path.GetFileName(folder);
                     manifest.Warnings.Add("ADK oscdimg.exe not found: produced a media folder instead of an ISO (not hash-checked).");
                     Json.WriteFile(folder + PackageIndex.ManifestSuffix, manifest);
+                    PlaceBeside(folder, outDir, esuMaks, log);
                     log.Warn($"Windows ADK Deployment Tools (oscdimg.exe) not found. Patched media folder: {folder}");
                 }
                 else
@@ -157,11 +178,12 @@ namespace Win10Upgrade.Flows
                     log.Step("Write the ISO");
                     partialIso = isoPath;
                     BuildIso(oscdimg, media, isoPath, arch, log);
-                    log.Step("Hash the ISO");
+                    log.Step("Verify the ISO");
                     manifest.IsoFile = isoName;
                     manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
                     Ui.EndProgress();
                     Json.WriteFile(isoPath + PackageIndex.ManifestSuffix, manifest);
+                    PlaceBeside(isoPath, outDir, esuMaks, log);
                     partialIso = null;
                     log.Success($"Patched ISO: {isoPath}");
                 }
@@ -193,39 +215,49 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        private static void ServiceImage(string wim, int index, ImageInfo original, PackageIndex packages, string updates, string mount,
+        private static string EditionName(string editionId) =>
+            editionId == "Professional" ? "Windows 10 Pro" : "Windows 10 " + editionId;
+
+        /// <summary>
+        /// Microsoft's order for each edition: the cumulative update (it carries the servicing stack), the refreshed WinRE,
+        /// component clean-up, then the .NET update. The ESU preparation package isn't added: /Auto Upgrade supports only
+        /// cumulative, servicing stack, Setup and Safe OS updates in the image, so the device installs it after the upgrade.
+        /// </summary>
+        private static void ServiceImage(string wim, int index, ImageInfo original, PackageIndex packages, string updates, string mount, string winre,
             List<string> applied, List<string> warnings, Logger log)
         {
-            log.Step($"Service {original.EditionId}, now at 19045.{original.SpBuild}");
+            log.Step("Service " + EditionName(original.EditionId));
+            log.Info($"  {original.EditionId} is at 19045.{original.SpBuild}");
             Directory.CreateDirectory(mount);
             Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:{index} /MountDir:\"{mount}\"", log);
             bool committed = false;
             try
             {
-                // Only what the image lacks, judged from its UBR and installed packages; DISM has the last word on the rest.
-                var installed = Parsers.PackageIdentities(Proc.Dism($"/Image:\"{mount}\" /Get-Packages", log).Output);
+                // Only what the image lacks, judged from its UBR; DISM has the last word on the rest. Superseded updates aren't
+                // applied: the newest LCU goes first, and KB5066791 (public, must apply) only when it didn't. A failed LCU is
+                // installed on the device instead.
                 var latest = new List<PackageEntry>();
                 foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
                 {
                     if (PatchNeeds.Lcu(entry, original.SpBuild)) latest.Add(entry);
                     else log.Info($"  already at or past 19045.{entry.Ubr}: {entry.Title}");
                 }
-
-                // Superseded updates aren't applied: the newest LCU goes first, and KB5066791 (public, must apply) only when
-                // it didn't. ESU-era packages are unverified offline: the newest LCU gets a second try after KB5072653,
-                // which must follow an LCU at KB5066791 or later, and a final failure is installed on the device instead.
-                bool lcuApplied = latest.Aggregate(false, (any, entry) => TryAdd(mount, original.EditionId, entry, updates, applied, null, log) | any);
+                bool lcuApplied = latest.Aggregate(false, (any, entry) => TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log) | any);
                 bool changed = lcuApplied;
                 if (!lcuApplied && PatchNeeds.BaseLcu(original.SpBuild))
                     changed |= Add(mount, original.EditionId, packages.Find(PackageRoles.BaseLcu), updates, applied, log);
-                foreach (var entry in packages.FindAll(PackageRoles.EsuPrep))
+                if (winre != null)
                 {
-                    if (PatchNeeds.HasKb(installed, entry.Kb)) log.Info($"  already installed: {entry.Title}");
-                    else changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                    ReplaceWinRe(mount, winre);
+                    log.Info("  updated the recovery environment");
+                    changed = true;
                 }
-                if (!lcuApplied)
-                    foreach (var entry in latest)
-                        changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                if (changed)
+                {
+                    // Before .NET, as Microsoft does; without /ResetBase on the main OS.
+                    var cleanup = Proc.Dism($"/Image:\"{mount}\" /Cleanup-Image /StartComponentCleanup", log);
+                    if (cleanup.ExitCode != 0) warnings.Add($"Component clean-up on {original.EditionId} returned {cleanup.Hex}.");
+                }
                 foreach (var entry in packages.FindAll(PackageRoles.DotNet))
                     changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
 
@@ -234,8 +266,6 @@ namespace Win10Upgrade.Flows
                     log.Info($"  {original.EditionId} needs nothing; left as it was.");
                     return;
                 }
-                var cleanup = Proc.Dism($"/Image:\"{mount}\" /Cleanup-Image /StartComponentCleanup /ResetBase", log);
-                if (cleanup.ExitCode != 0) warnings.Add($"Component cleanup on {original.EditionId} returned {cleanup.Hex}.");
                 Dism($"/Unmount-Image /MountDir:\"{mount}\" /Commit", log);
                 committed = true;
             }
@@ -245,6 +275,101 @@ namespace Win10Upgrade.Flows
                     using (Cancellation.Recovering())
                         Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
             }
+        }
+
+        private static void ReplaceWinRe(string mount, string winre)
+        {
+            var target = Path.Combine(mount, @"Windows\System32\Recovery\winre.wim");
+            var attributes = File.Exists(target) ? File.GetAttributes(target) : FileAttributes.Hidden | FileAttributes.System;
+            if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);
+            File.Copy(winre, target, true);
+            File.SetAttributes(target, attributes);
+        }
+
+        /// <summary>
+        /// Microsoft's WinRE refresh, done once and copied into every edition: the cumulative update (for its servicing stack;
+        /// 0x8007007E is a known, ignorable result), the newest Safe OS Dynamic Update, clean-up, export. Setup runs its SafeOS
+        /// phase from WinRE. Returns the new winre.wim, or null when it failed and the images keep their own.
+        /// </summary>
+        private static string UpdateWinRe(string wim, PackageIndex packages, string updates, string work, string mount, List<string> applied,
+            List<string> warnings, Logger log)
+        {
+            log.Step("Update the recovery environment");
+            var original = Path.Combine(work, "winre.wim");
+            var updated = Path.Combine(work, "winre-updated.wim");
+            var reMount = Path.Combine(work, "winre-mount");
+            Directory.CreateDirectory(mount);
+            Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:1 /MountDir:\"{mount}\" /ReadOnly", log);
+            try
+            {
+                var source = Path.Combine(mount, @"Windows\System32\Recovery\winre.wim");
+                if (!File.Exists(source))
+                {
+                    warnings.Add("WinRE not updated: the image has no winre.wim.");
+                    return null;
+                }
+                File.Copy(source, original, true);
+                File.SetAttributes(original, FileAttributes.Normal);
+            }
+            finally
+            {
+                using (Cancellation.Recovering())
+                    Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
+            }
+
+            Directory.CreateDirectory(reMount);
+            Dism($"/Mount-Image /ImageFile:\"{original}\" /Index:1 /MountDir:\"{reMount}\"", log);
+            bool committed = false;
+            try
+            {
+                var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
+                if (lcu != null)
+                {
+                    var r = Proc.Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, lcu.File)}\"", log);
+                    if (r.ExitCode != 0 && r.Code != 0x8007007E) throw new ToolException($"{lcu.Title} failed ({r.Hex}): {r.Tail(2)}");
+                }
+                var safeOs = packages.Find(PackageRoles.SafeOsDu);
+                Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, safeOs.File)}\"", log);
+                var cleanup = Proc.Dism($"/Image:\"{reMount}\" /Cleanup-Image /StartComponentCleanup /ResetBase /Defer", log);
+                if (cleanup.ExitCode != 0) warnings.Add($"WinRE clean-up returned {cleanup.Hex}.");
+                Dism($"/Unmount-Image /MountDir:\"{reMount}\" /Commit", log);
+                committed = true;
+                Dism($"/Export-Image /SourceImageFile:\"{original}\" /SourceIndex:1 /DestinationImageFile:\"{updated}\"", log);
+                applied.Add($"WinRE:KB{safeOs.Kb}");
+                log.Info("  added " + safeOs.Title);
+                return updated;
+            }
+            catch (ToolException ex)
+            {
+                warnings.Add("WinRE not updated: " + ex.Message);
+                log.Warn("  WinRE not updated: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                if (!committed)
+                    using (Cancellation.Recovering())
+                        Proc.Dism($"/Unmount-Image /MountDir:\"{reMount}\" /Discard", log);
+            }
+        }
+
+        /// <summary>
+        /// The Setup Dynamic Update brings newer Setup files and compatibility data into \sources. boot.wim isn't serviced
+        /// here, so setup.exe stays the media's own: it must match the one in boot.wim (Microsoft copies that one back too).
+        /// </summary>
+        private static void UpdateSetup(string media, PackageIndex packages, string updates, string work, List<string> applied, Logger log)
+        {
+            log.Step("Update Setup");
+            var setupDu = packages.Find(PackageRoles.SetupDu);
+            var sources = Path.Combine(media, "sources");
+            var setupExe = Path.Combine(sources, "setup.exe");
+            var kept = Path.Combine(work, "setup.exe");
+            File.Copy(setupExe, kept, true);
+            var r = Proc.Run(Path.Combine(Paths.System32, "expand.exe"), $"\"{Path.Combine(updates, setupDu.File)}\" -F:* \"{sources}\"", log);
+            if (r.ExitCode != 0) throw new ToolException($"Couldn't expand {setupDu.Title} ({r.Hex}): {r.Tail(2)}");
+            File.Copy(kept, setupExe, true);
+            applied.Add($"Setup:KB{setupDu.Kb}");
+            log.Info("  added " + setupDu.Title);
         }
 
         /// <summary>True when the package went in; false when the image doesn't need it.</summary>
@@ -261,7 +386,6 @@ namespace Win10Upgrade.Flows
             return true;
         }
 
-        /// <param name="warnings">Null for a first try that gets a second one: the failure is only logged.</param>
         private static bool TryAdd(string mount, string edition, PackageEntry entry, string updates, List<string> applied, List<string> warnings, Logger log)
         {
             try
@@ -270,20 +394,15 @@ namespace Win10Upgrade.Flows
             }
             catch (ToolException ex)
             {
-                var message = $"{entry.Title} not added to {edition}: {ex.Message}";
-                if (warnings == null)
-                {
-                    log.Detail(message + " Trying again after KB" + Thresholds.EsuPrepKb + ".");
-                    return false;
-                }
+                var message = $"{entry.Title} not added to {edition}: {ex.Message} The device installs it after the upgrade.";
                 warnings.Add(message);
                 log.Warn("  " + message);
                 return false;
             }
         }
 
-        /// <summary>Win10Upgrade\ on the media: this exe, update packages for the fast lane and finish stage, esu.dat.</summary>
-        private static void StageTools(string toolDir, PackageIndex packages, string updates, List<string> esuMaks, Logger log)
+        /// <summary>Win10Upgrade\ on the media: the updates the fast lane and the post-upgrade stage install on the device.</summary>
+        private static void StageUpdates(string toolDir, PackageIndex packages, string updates)
         {
             var packageDir = Path.Combine(toolDir, "Packages");
             Directory.CreateDirectory(packageDir);
@@ -297,12 +416,23 @@ namespace Win10Upgrade.Flows
                 }
             }
             Json.WriteFile(Path.Combine(toolDir, "packages.json"), onMedia);
-            File.Copy(Paths.RunningExe, Path.Combine(toolDir, "Win10Upgrade.exe"), true);
+        }
+
+        /// <summary>
+        /// The ISO holds Windows and its updates only. The tool and the ESU keys sit beside it in the deployment folder, so a
+        /// copied ISO carries no keys.
+        /// </summary>
+        private static void PlaceBeside(string media, string outDir, List<string> esuMaks, Logger log)
+        {
+            var keys = media.TrimEnd('\\') + PackageIndex.EsuSuffix;
             if (esuMaks != null)
             {
-                File.WriteAllText(Path.Combine(toolDir, "esu.dat"), EsuBlob.Protect(esuMaks));
-                log.Info($"ESU keys stored in the media: {string.Join(", ", esuMaks.Select((k, i) => $"Year {i + 1} {Keys.Mask(k)}"))}.");
+                File.WriteAllText(keys, EsuBlob.Protect(esuMaks));
+                log.Info($"ESU keys saved beside the ISO in {Path.GetFileName(keys)}: {string.Join(", ", esuMaks.Select((k, i) => $"Year {i + 1} {Keys.Mask(k)}"))}.");
             }
+            else Fs.DeleteFileIfExists(keys);
+            var tool = Path.Combine(outDir, "Win10Upgrade.exe");
+            if (!Fs.SamePath(Paths.RunningExe, tool)) File.Copy(Paths.RunningExe, tool, true);
         }
 
         private static string FindOscdimg()
@@ -406,6 +536,14 @@ namespace Win10Upgrade.Flows
                 var dotNetRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
+            }
+
+            var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));
+            foreach (var safeOs in new[] { false, true })
+            {
+                var du = UpdatePicker.LatestDynamicUpdate(dynamicRows, arch, safeOs);
+                if (du == null) log.Warn($"No {(safeOs ? "Safe OS" : "Setup")} Dynamic Update for {arch} in the catalog.");
+                else Add(index, catalog, safeOs ? PackageRoles.SafeOsDu : PackageRoles.SetupDu, du, updates, log);
             }
 
             var enablement = EnablementPackage.Url(arch);

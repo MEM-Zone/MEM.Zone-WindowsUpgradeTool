@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Management;
+using System.ServiceProcess;
 using System.Security.Principal;
 using Microsoft.Win32;
 using Win10Upgrade.Core;
@@ -51,6 +54,9 @@ namespace Win10Upgrade.Platform
             }
 
             d.BitLockerOn = BitLockerOn(log);
+            d.ThirdPartyAntivirus = SecurityProducts.ThirdPartyAntivirus(AntivirusNames(log));
+            d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(
+                ServiceController.GetServices().Concat(ServiceController.GetDevices()).Select(s => s.ServiceName).ToList());
             var system = new DriveInfo(Paths.SystemDriveRoot);
             d.SystemFreeBytes = system.AvailableFreeSpace;
             d.Win11 = Win11(log, system.TotalSize, d.Is64Bit);
@@ -80,6 +86,23 @@ namespace Win10Upgrade.Platform
         private static bool KeyExists(RegistryKey root, string path)
         {
             using (var k = root.OpenSubKey(path)) return k != null;
+        }
+
+        /// <summary>What Security Center lists; empty where it isn't available.</summary>
+        private static List<string> AntivirusNames(Logger log)
+        {
+            var names = new List<string>();
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\SecurityCenter2", "SELECT displayName FROM AntiVirusProduct"))
+                    foreach (ManagementObject mo in searcher.Get())
+                        using (mo) names.Add(mo["displayName"] as string);
+            }
+            catch (ManagementException ex)
+            {
+                log.Detail("Security Center unavailable: " + ex.Message);
+            }
+            return names;
         }
 
         private static bool BitLockerOn(Logger log)

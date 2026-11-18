@@ -13,7 +13,11 @@ namespace Win10Upgrade.Flows
     {
         public static int Run(Options o, Logger log)
         {
-            var preflightOptions = new PreflightOptions { HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check };
+            var preflightOptions = new PreflightOptions
+            {
+                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = LockFile.Read(), ReflectDrivers = o.ReflectDrivers,
+            };
+            if (o.ReflectDrivers != null && !Directory.Exists(o.ReflectDrivers)) throw new ToolException("Encryption driver folder not found: " + o.ReflectDrivers);
             if (o.TempDrive != null)
             {
                 var drive = new DriveInfo(o.TempDrive + @":\");
@@ -127,6 +131,7 @@ namespace Win10Upgrade.Flows
                     IgnoreWarnings = o.IgnoreWarnings,
                     WorkDir = Paths.WorkDir,
                     TempDrive = o.TempDrive,
+                    ReflectDrivers = o.ReflectDrivers,
                 };
                 var args = SetupCommand.Upgrade(p);
                 log.Step("Run Setup");
@@ -141,9 +146,12 @@ namespace Win10Upgrade.Flows
                 WinSetup.Report(outcome, log);
                 if (!outcome.Success)
                 {
-                    Results.Publish(Result(d, report, "Failed", outcome.Title, outcome.Hex), Results.Root(media.Manifest), log);
+                    var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex);
+                    failed.Timeline = Note(TimelineEntry.Failed, "Setup stopped before the restart: " + outcome.Title)?.Timeline ?? failed.Timeline;
+                    Results.Publish(failed, Results.Root(media.Manifest), log);
                     return ExitCode.Failed;
                 }
+                Note(TimelineEntry.Done, "Setup prepared the upgrade");
                 handedOff = true;
                 // Before the restart the task only waits, and restarts when the ISO's policy allows (e.g. once nobody is
                 // signed in); setupcomplete.cmd registers it again on the new Windows.
@@ -162,6 +170,7 @@ namespace Win10Upgrade.Flows
             }
 
             media.Dispose();
+            SayStickNotNeeded(o, log);
             log.Success("Upgrade staged. Setup finishes over 2–3 restarts; updates and activation follow automatically.");
             return OfferRestart(o, log, "continue the Windows 10 22H2 upgrade");
         }
@@ -175,6 +184,7 @@ namespace Win10Upgrade.Flows
                 var enablement = media.Packages.Find(PackageRoles.Enablement);
                 log.Step("Install the 22H2 enablement package");
                 PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
+                Note(TimelineEntry.Done, "Enablement package installed");
                 Tasks.RegisterFinish(log);
                 handedOff = true;
             }
@@ -183,6 +193,7 @@ namespace Win10Upgrade.Flows
                 if (!handedOff) ClearStagedWork(log);
             }
             media.Dispose();
+            SayStickNotNeeded(o, log);
             log.Success("Enablement package installed. After the restart the device is 22H2; updates and ESU follow automatically.");
             return OfferRestart(o, log, "switch to Windows 10 22H2");
         }
@@ -226,9 +237,8 @@ namespace Win10Upgrade.Flows
             bool esu = media.Facts.EsuKeyOnMedia;
             if (esu)
             {
-                var blob = Path.Combine(media.ToolDir, "esu.dat");
-                EsuBlob.Unprotect(File.ReadAllText(blob));
-                File.Copy(blob, Paths.Esu, true);
+                EsuBlob.Unprotect(File.ReadAllText(media.EsuPath));
+                File.Copy(media.EsuPath, Paths.Esu, true);
             }
 
             var staged = new PackageIndex();
@@ -244,7 +254,7 @@ namespace Win10Upgrade.Flows
             }
             Json.WriteFile(Path.Combine(Paths.Packages, "packages.json"), staged);
 
-            Json.WriteFile(Paths.State, new FinishState
+            var state = new FinishState
             {
                 Lane = lane.ToString(),
                 ComputerName = d.ComputerName,
@@ -257,9 +267,29 @@ namespace Win10Upgrade.Flows
                 ResultShare = Results.Root(media.Manifest, lasting: true),
                 UnattendedRestart = media.Manifest?.UnattendedRestart,
                 NoRestart = o.NoRestart,
-            });
+            };
+            state.Note(TimelineEntry.Done, "Readiness checks passed");
+            Json.WriteFile(Paths.State, state);
             Results.MarkInProgress(lane.ToString(), log);
             log.Detail("Prepared " + Paths.WorkDir);
+        }
+
+        /// <summary>Adds a line to "What happened" in state.json; returns the state, or null before Prepare wrote it.</summary>
+        private static FinishState Note(string kind, string text)
+        {
+            if (!File.Exists(Paths.State)) return null;
+            var state = Json.ReadFile<FinishState>(Paths.State);
+            state.Note(kind, text);
+            Json.WriteFile(Paths.State, state);
+            return state;
+        }
+
+        /// <summary>Setup copied what it needs to C:, so a stick the media came from can go: left in, it only risks confusion.</summary>
+        private static void SayStickNotNeeded(Options o, Logger log)
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(o.Iso));
+            if (root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(root).DriveType != DriveType.Removable) return;
+            log.Info($"The installation media on {root.TrimEnd('\\')} isn't needed any more: you can unplug the stick.");
         }
 
         /// <summary>Nothing was handed to Setup or the task: remove the ESU blob, packages, hooks and state.</summary>

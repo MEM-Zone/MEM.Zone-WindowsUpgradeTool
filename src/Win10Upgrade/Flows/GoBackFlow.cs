@@ -47,6 +47,7 @@ namespace Win10Upgrade.Flows
 
             // The previous Windows returns with its own records, so the copy in the results folder is the one that lasts.
             var state = File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State) : null;
+            state?.Note(TimelineEntry.RolledBack, "An operator went back to the previous Windows");
             var build = SystemProbe.CurrentBuild(out var ubr);
             Results.Publish(new UpgradeResult
             {
@@ -60,6 +61,7 @@ namespace Win10Upgrade.Flows
                 FinalBuild = $"{build}.{ubr}",
                 StartedUtc = state?.StartedUtc,
                 FinishedUtc = Json.UtcNow(),
+                Timeline = state?.Timeline ?? new System.Collections.Generic.List<TimelineEntry>(),
             }, state?.ResultShare ?? Results.StartFolder(), log);
             Tasks.UnregisterFinish(log);
             Tasks.Unregister(Paths.ConfirmTaskName, log);

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock }
 
     public static class ExitCode
     {
@@ -23,6 +23,8 @@ namespace Win10Upgrade.Core
         public string Iso { get; set; }
         public string ProKey { get; set; }
         public string TempDrive { get; set; }
+        /// <summary>Folder with a third-party disk encryption driver for Setup (/ReflectDrivers).</summary>
+        public string ReflectDrivers { get; set; }
         public bool IgnoreWarnings { get; set; }
         public bool Yes { get; set; }
         public bool NoRestart { get; set; }
@@ -57,11 +59,13 @@ Without arguments it opens the window; with a command the window opens with thos
 Usage:
   Win10Upgrade check   /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>]
   Win10Upgrade scan    /ISO <iso|folder> [/ProKey <key>]          Setup compatibility scan, no changes
-  Win10Upgrade upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/Yes] [/NoRestart]
+  Win10Upgrade upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/ReflectDrivers <folder>]
+                       [/Yes] [/NoRestart]
   Win10Upgrade finish                                               Run pending post-upgrade steps now
   Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
   Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
   Win10Upgrade go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
+  Win10Upgrade unlock                                               Allow the upgrade again after a failed, rolled-back or undone run
   Win10Upgrade patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
                          /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                          [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
@@ -69,6 +73,7 @@ Usage:
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
   /TempDrive      Drive letter for Setup's temporary files on low-space devices.
   /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
+  /ReflectDrivers Folder with a third-party disk encryption driver (.inf) for Setup; get it from the vendor.
   /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).
   /Yes            Don't ask for confirmation.
   /NoRestart      Don't offer to restart when the upgrade is staged.
@@ -76,7 +81,8 @@ Usage:
                   December 2023, about 4 GB), verified and patched like any ISO. Default language and architecture: this PC's.
   /Editions       Images to keep: Pro (also for Home devices), Enterprise (also for LTSB/LTSC) or both (default).
   /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
-                  them scrambled in the ISO. ESU is cumulative: every year needs the earlier ones.
+                  them scrambled beside the ISO (<iso>.esu.dat), never inside it. ESU is cumulative: every year needs the
+                  earlier ones.
   /ResultShare    Share where each device copies result.json, readiness.json and its logs (share\COMPUTERNAME).
                   Default: a Results folder next to the exe the tool was started from.
   /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
@@ -116,6 +122,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         o.TempDrive = drive.ToUpperInvariant();
                         break;
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
+                    case "reflectdrivers": if (!Value(args, ref i, out var drivers)) return Missing(o, a); o.ReflectDrivers = drivers; break;
                     case "yes": case "y": o.Yes = true; break;
                     case "norestart": o.NoRestart = true; break;
                     case "out": if (!Value(args, ref i, out var output)) return Missing(o, a); o.Out = output; break;
@@ -195,6 +202,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "patch-iso": command = Command.PatchIso; return true;
                 case "confirm": command = Command.Confirm; return true;
                 case "go-back": command = Command.GoBack; return true;
+                case "unlock": command = Command.Unlock; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

@@ -36,6 +36,7 @@ namespace Win10Upgrade.Flows
             if (!File.Exists(Paths.State)) return ExitCode.Ok;
             var state = Json.ReadFile<FinishState>(Paths.State);
             state.SetupCompleted = true;
+            state.Note(TimelineEntry.Done, "Setup finished: Windows 10 22H2 is running");
             Json.WriteFile(Paths.State, state);
             Tasks.RegisterFinish(log);
             if (state.Lane == nameof(Lane.Iso)) Tasks.RegisterConfirm(log);
@@ -234,6 +235,7 @@ namespace Win10Upgrade.Flows
             log.Info($"Installing {entry.Title}…");
             var result = PackageInstaller.Online(file, log, allowNotApplicable: true);
             log.Info($"  {result}");
+            state.Note(TimelineEntry.Done, "Installed " + entry.Title);
             if (step != null) state.MarkDone(step);
             Save(state);
             return result == PackageResult.RestartRequired;
@@ -314,9 +316,11 @@ namespace Win10Upgrade.Flows
             Fs.DeleteDirectoryIfExists(Paths.Packages);
             Fs.DeleteDirectoryIfExists(Paths.MediaCache);
             Tasks.UnregisterFinish(log);
-            state.Terminal = true;
-            Save(state);
             var build = SystemProbe.CurrentBuild(out var ubr);
+            state.Terminal = true;
+            if (windowsActivated) state.Note(TimelineEntry.Done, esuActivated ? "Windows and ESU activated" : "Windows activated");
+            state.Note(outcome == "Success" ? TimelineEntry.Done : TimelineEntry.Failed, outcome == "Success" ? $"Finished at {build}.{ubr}" : detail);
+            Save(state);
             Results.Publish(new UpgradeResult
             {
                 ComputerName = state.ComputerName,
@@ -331,6 +335,7 @@ namespace Win10Upgrade.Flows
                 EsuActivated = esuActivated,
                 StartedUtc = state.StartedUtc,
                 FinishedUtc = Json.UtcNow(),
+                Timeline = state.Timeline,
             }, state.ResultShare, log);
             return outcome == "Success" ? ExitCode.Ok : ExitCode.Failed;
         }

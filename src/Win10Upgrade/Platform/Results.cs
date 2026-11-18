@@ -54,6 +54,7 @@ namespace Win10Upgrade.Platform
         {
             Directory.CreateDirectory(Paths.WorkDir);
             Json.WriteFile(Paths.Result, result);
+            LockFile.Write(result, log);
             log.Info($"Result: {result.Outcome}{(string.IsNullOrEmpty(result.Detail) ? "" : " — " + result.Detail)}");
             Detection(log, key =>
             {
@@ -68,9 +69,10 @@ namespace Win10Upgrade.Platform
             });
             Copy(root, result.ComputerName, log, target =>
             {
-                // After going back, the previous Windows reports "Failed" from its own old state; the operator's record stays.
+                // After going back, the previous Windows reports "Failed" or "RolledBack" from its own old state; the operator's
+                // record stays.
                 var shared = Path.Combine(target, "result.json");
-                if (result.Outcome == "Failed" && TryRead<UpgradeResult>(shared)?.Outcome == WentBack)
+                if ((result.Outcome == "Failed" || result.Outcome == "RolledBack") && TryRead<UpgradeResult>(shared)?.Outcome == WentBack)
                     log.Detail("Keeping the WentBack record in " + target);
                 else
                     File.Copy(Paths.Result, shared, true);
@@ -80,6 +82,7 @@ namespace Win10Upgrade.Platform
 
         public static void PublishReadiness(ReadinessResult readiness, string root, Logger log)
         {
+            readiness.KeepScan(TryRead<ReadinessResult>(Paths.Readiness));
             var json = Json.Serialize(readiness);
             if (SystemProbe.IsAdmin())
             {

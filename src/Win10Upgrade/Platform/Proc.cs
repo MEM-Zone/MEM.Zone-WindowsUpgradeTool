@@ -53,6 +53,7 @@ namespace Win10Upgrade.Platform
                         return;
                     }
                     lock (gate) output.AppendLine(e.Data);
+                    if (progressLabel != null && e.Data.Trim().Length > 0) Ui.Output(e.Data);
                 };
                 p.OutputDataReceived += collect;
                 p.ErrorDataReceived += collect;

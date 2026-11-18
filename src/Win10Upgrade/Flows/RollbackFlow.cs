@@ -38,11 +38,13 @@ namespace Win10Upgrade.Flows
             Fs.DeleteFileIfExists(Paths.Esu);
             Fs.DeleteDirectoryIfExists(Paths.Packages);
             Tasks.UnregisterFinish(log);
+            var build = SystemProbe.CurrentBuild(out var ubr);
             state.Terminal = true;
             state.LastError = detail;
+            state.Note(TimelineEntry.Failed, detail);
+            state.Note(TimelineEntry.RolledBack, $"Rolled back to {build}.{ubr}");
             Json.WriteFile(Paths.State, state);
 
-            var build = SystemProbe.CurrentBuild(out var ubr);
             Results.Publish(new UpgradeResult
             {
                 ComputerName = state.ComputerName,
@@ -55,6 +57,7 @@ namespace Win10Upgrade.Flows
                 FinalBuild = $"{build}.{ubr}",
                 StartedUtc = state.StartedUtc,
                 FinishedUtc = Json.UtcNow(),
+                Timeline = state.Timeline,
             }, state.ResultShare, log);
             return ExitCode.Failed;
         }
