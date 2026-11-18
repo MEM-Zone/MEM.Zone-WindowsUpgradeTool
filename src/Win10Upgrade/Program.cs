@@ -111,6 +111,8 @@ namespace Win10Upgrade
                         return PatchIsoFlow.Run(o, log);
                     case Command.Confirm:
                         return ConfirmFlow.Run(o, log);
+                    case Command.GoBack:
+                        return GoBackFlow.Run(o, log);
                     default:
                         return ExitCode.Usage;
                 }

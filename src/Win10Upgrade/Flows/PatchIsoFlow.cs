@@ -52,7 +52,7 @@ namespace Win10Upgrade.Flows
             ResetWorkFolder(work, mount, log);
             Directory.CreateDirectory(updates);
 
-            log.Info($"Copying {Path.GetFileName(source)}…");
+            log.Step($"Copy {Path.GetFileName(source)}");
             using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
 
             var installImage = MediaAccess.FindInstallImage(media);
@@ -69,6 +69,7 @@ namespace Win10Upgrade.Flows
             log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
                      $"{images.Count - selected.Count} other index(es) stripped");
 
+            log.Step("Download the updates");
             var packages = UpdateResolver.Resolve(o, arch, updates, log);
             var warnings = new List<string> { "WinRE not updated: no Windows 10 22H2 Safe OS Dynamic Update after October 2025." };
             var applied = new List<string>();
@@ -76,6 +77,7 @@ namespace Win10Upgrade.Flows
             var serviced = Path.Combine(work, "install.wim");
             using (new KeepAwake())
             {
+                log.Step("Export the kept images");
                 foreach (var image in selected)
                     Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
 
@@ -83,6 +85,7 @@ namespace Win10Upgrade.Flows
                     ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, applied, warnings, log);
             }
 
+            log.Step("Recompress the images");
             var final = Path.Combine(work, "install-final.wim");
             for (int index = 1; index <= selected.Count; index++)
                 Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
@@ -100,6 +103,7 @@ namespace Win10Upgrade.Flows
             File.Move(final, Path.Combine(media, @"sources\install.wim"));
 
             var toolDir = Path.Combine(media, Paths.MediaToolFolder);
+            log.Step("Add the tool, packages and keys to the media");
             StageTools(toolDir, packages, updates, esuMaks, log);
 
             var isoName = $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
@@ -133,8 +137,9 @@ namespace Win10Upgrade.Flows
             }
             else
             {
+                log.Step("Write the ISO");
                 BuildIso(oscdimg, media, isoPath, arch, log);
-                log.Info("Hashing the ISO…");
+                log.Step("Hash the ISO");
                 manifest.IsoFile = isoName;
                 manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
                 Ui.EndProgress();
@@ -151,7 +156,7 @@ namespace Win10Upgrade.Flows
         private static void ServiceImage(string wim, int index, ImageInfo original, PackageIndex packages, string updates, string mount,
             List<string> applied, List<string> warnings, Logger log)
         {
-            log.Info($"Servicing {original.EditionId} (index {index}), now at 19045.{original.SpBuild}…");
+            log.Step($"Service {original.EditionId}, now at 19045.{original.SpBuild}");
             Directory.CreateDirectory(mount);
             Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:{index} /MountDir:\"{mount}\"", log);
             bool committed = false;

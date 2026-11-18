@@ -639,6 +639,8 @@ namespace Win10Upgrade.Tests
             Assert.True(patch.Error == null && patch.Esu && patch.EsuYear == 3, "patch options");
 
             Assert.Equal(Command.Confirm, CommandLine.Parse(new[] { "confirm", "/Yes" }).Command, "confirm");
+            var goBack = CommandLine.Parse(new[] { "go-back", "/Yes" });
+            Assert.True(goBack.Error == null && goBack.Command == Command.GoBack && goBack.Yes, "go-back is its own command, distinct from Setup's rollback hook");
             var enterpriseOnly = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Editions", "enterprise" });
             Assert.Equal("Enterprise", string.Join(",", enterpriseOnly.Editions), "editions");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Editions", "home" }).Error.Contains("/Editions"), "bad edition");

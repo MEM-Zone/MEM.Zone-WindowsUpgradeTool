@@ -83,7 +83,7 @@ namespace Win10Upgrade.Flows
             {
                 for (int i = 0; i < steps.Count; i++)
                 {
-                    log.Info($"{steps[i].Key} ({i + 1}/{steps.Count})…");
+                    log.Step($"{steps[i].Key} ({i + 1}/{steps.Count})");
                     StepResult result;
                     try
                     {

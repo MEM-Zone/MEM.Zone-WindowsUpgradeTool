@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack }
 
     public static class ExitCode
     {
@@ -56,6 +56,7 @@ Usage:
   Win10Upgrade finish                                               Run pending post-upgrade steps now
   Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
   Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
+  Win10Upgrade go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
   Win10Upgrade patch-iso /ISO <stock 22H2 ISO> /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                          [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
@@ -174,6 +175,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "cleanup": command = Command.Cleanup; return true;
                 case "patch-iso": command = Command.PatchIso; return true;
                 case "confirm": command = Command.Confirm; return true;
+                case "go-back": command = Command.GoBack; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

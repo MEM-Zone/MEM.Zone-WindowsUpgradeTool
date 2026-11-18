@@ -31,10 +31,20 @@ namespace Win10Upgrade.Gui
         public Visibility FixVisibility => Fix == CheckFix.None ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    internal sealed class ActivityRow
+    internal sealed class ActivityRow : INotifyPropertyChanged
     {
-        public string Text { get; set; }
+        private string _text;
+
+        public string Text
+        {
+            get => _text;
+            set { _text = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text))); }
+        }
+
         public Brush Brush { get; set; }
+        public FontWeight Weight { get; set; } = FontWeights.Normal;
+
+        public event PropertyChangedEventHandler PropertyChanged;
     }
 
     internal sealed class ResultRow
@@ -73,6 +83,11 @@ namespace Win10Upgrade.Gui
         private bool _busy;
         /// <summary>The last Check passed and no input changed since: Scan and Upgrade unlock.</summary>
         private bool _checkPassed;
+        private readonly System.Windows.Threading.DispatcherTimer _clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        private readonly System.Windows.Threading.DispatcherTimer _statusTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        private DateTime _runStarted;
+        private ActivityRow _step;
+        private DateTime _stepStarted;
 
         /// <summary>The exit code of the last command, returned when the window closes.</summary>
         public int ExitCode { get; private set; }
@@ -130,6 +145,13 @@ namespace Win10Upgrade.Gui
             if (launch != null) Prefill(launch);
             MsuFolder_Changed(null, null);
             RefreshStatus();
+            _clock.Tick += (s, e) => TxtElapsed.Text = Duration(DateTime.Now - _runStarted);
+            // The finish task works in the background: keep the Status tab current while it's on screen.
+            _statusTimer.Tick += (s, e) =>
+            {
+                if (!_busy && PanelStatus.Visibility == Visibility.Visible) RefreshStatus();
+            };
+            _statusTimer.Start();
             Loaded += (s, e) =>
             {
                 FitScreen();
@@ -451,10 +473,10 @@ namespace Win10Upgrade.Gui
             BtnFinish.IsEnabled = pending;
 
             bool rollback = ConfirmFlow.RollbackPresent;
-            BtnConfirm.IsEnabled = rollback;
+            BtnConfirm.IsEnabled = BtnGoBack.IsEnabled = rollback;
             TxtRollback.Text = rollback
-                ? @"The previous Windows is kept in C:\Windows.old, so the upgrade can still be undone. Once the device works as expected, confirm the upgrade to remove it and free the space."
-                : "No rollback files on this device: nothing to confirm.";
+                ? @"The previous Windows is kept in C:\Windows.old. Once the device works as expected, confirm the upgrade to remove it and free the space; if it doesn't, go back."
+                : "No rollback files on this device: nothing to confirm or undo.";
         }
 
         private static FieldRow Field(string label, string value) => new FieldRow { Label = label, Value = value ?? "" };
@@ -514,6 +536,21 @@ namespace Win10Upgrade.Gui
         private void BtnFinish_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Finish });
 
         private void BtnConfirm_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Confirm });
+
+        private void BtnGoBack_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.GoBack });
+
+        private void BtnCopyActivity_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Clipboard.SetText(string.Join(Environment.NewLine, _activity.Select(a => a.Text)));
+            }
+            catch (System.Runtime.InteropServices.ExternalException ex)
+            {
+                // Another program holds the clipboard.
+                AddActivity(MessageLevel.Warning, "Couldn't copy: " + ex.Message);
+            }
+        }
 
         private void BtnRefresh_Click(object sender, RoutedEventArgs e) => RefreshStatus();
 
@@ -729,6 +766,9 @@ namespace Win10Upgrade.Gui
             if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) _checks.Clear();
             TxtChecksEmpty.Visibility = _checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             SetBusy(true);
+            _runStarted = DateTime.Now;
+            TxtElapsed.Text = "";
+            _clock.Start();
             log.Detail($"Win10Upgrade {Program.Version} {o.Command} (window) on {Environment.MachineName}");
             try
             {
@@ -740,6 +780,9 @@ namespace Win10Upgrade.Gui
                 if (o.Command == Command.Check) _checkPassed = ExitCode == Core.ExitCode.Ok;
                 else if (o.Command == Command.Cleanup) _checkPassed = false;
                 UpdateGate();
+                CloseStep();
+                _clock.Stop();
+                AddActivity(MessageLevel.Info, $"Finished in {Duration(DateTime.Now - _runStarted)}.");
                 SetBusy(false);
                 LoadDevice();
                 RefreshStatus();
@@ -753,6 +796,26 @@ namespace Win10Upgrade.Gui
             PnlProgress.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
             PbProgress.IsIndeterminate = busy;
             TxtProgress.Text = busy ? "Working..." : "";
+        }
+
+        private static string Duration(TimeSpan t) =>
+            t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+
+        private void BeginStep(string name)
+        {
+            CloseStep();
+            _step = new ActivityRow { Text = name, Brush = AccentBrush, Weight = FontWeights.SemiBold };
+            _stepStarted = DateTime.Now;
+            _activity.Add(_step);
+            LstActivity.ScrollIntoView(_step);
+        }
+
+        /// <summary>The finished step shows how long it took.</summary>
+        private void CloseStep()
+        {
+            if (_step == null) return;
+            _step.Text += $"  ({Duration(DateTime.Now - _stepStarted)})";
+            _step = null;
         }
 
         private void AddActivity(MessageLevel level, string text)
@@ -798,6 +861,8 @@ namespace Win10Upgrade.Gui
         bool IUiSink.Interactive => true;
 
         void IUiSink.Message(MessageLevel level, string text) => Dispatcher.BeginInvoke((Action)(() => AddActivity(level, text)));
+
+        void IUiSink.Step(string name) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name)));
 
         void IUiSink.Progress(string label, int percent) => Dispatcher.BeginInvoke((Action)(() =>
         {

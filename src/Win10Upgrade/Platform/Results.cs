@@ -16,6 +16,7 @@ namespace Win10Upgrade.Platform
     internal static class Results
     {
         public const string DetectionKey = @"SOFTWARE\MEM.Zone\Win10Upgrade";
+        public const string WentBack = "WentBack";
 
         /// <summary>The ISO's result share, else a Results folder next to the exe the tool was started from.</summary>
         public static string Root(MediaManifest manifest) => !string.IsNullOrWhiteSpace(manifest?.ResultShare) ? manifest.ResultShare : StartFolder();
@@ -42,7 +43,12 @@ namespace Win10Upgrade.Platform
             });
             Copy(root, result.ComputerName, log, target =>
             {
-                File.Copy(Paths.Result, Path.Combine(target, "result.json"), true);
+                // After going back, the previous Windows reports "Failed" from its own old state; the operator's record stays.
+                var shared = Path.Combine(target, "result.json");
+                if (result.Outcome == "Failed" && TryRead<UpgradeResult>(shared)?.Outcome == WentBack)
+                    log.Detail("Keeping the WentBack record in " + target);
+                else
+                    File.Copy(Paths.Result, shared, true);
                 if (Directory.Exists(Paths.Logs)) Fs.CopyDirectory(Paths.Logs, Path.Combine(target, "Logs"));
             });
         }

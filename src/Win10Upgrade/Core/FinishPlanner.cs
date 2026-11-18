@@ -47,7 +47,7 @@ namespace Win10Upgrade.Core
                 if (i.LastBootUtc <= i.StagedUtc)
                     return new FinishDecision { Action = FinishAction.WaitForRestart, Reason = "The upgrade is staged; Setup finishes it after a restart." };
                 if (i.Build != Thresholds.TargetBuild)
-                    return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is still on build {i.Build}.{i.Ubr} after the restart: Setup rolled back." };
+                    return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr} after the restart: Setup rolled back or the upgrade was undone." };
                 return new FinishDecision { Action = FinishAction.WaitForSetup, Reason = "Setup is finishing the upgrade." };
             }
 

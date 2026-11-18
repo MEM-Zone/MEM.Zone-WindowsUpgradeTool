@@ -12,6 +12,8 @@ namespace Win10Upgrade.Platform
     {
         bool Interactive { get; }
         void Message(MessageLevel level, string text);
+        /// <summary>The start of a named step; the window times each one.</summary>
+        void Step(string name);
         void Progress(string label, int percent);
         void EndProgress();
         /// <param name="details">"Label: value" lines summarising what happens next, or null.</param>
@@ -26,6 +28,7 @@ namespace Win10Upgrade.Platform
 
         public static bool Interactive => Sink.Interactive;
         public static void Message(MessageLevel level, string text) => Sink.Message(level, text);
+        public static void Step(string name) => Sink.Step(name);
         public static void Progress(string label, int percent) => Sink.Progress(label, percent);
         public static void EndProgress() => Sink.EndProgress();
         public static bool Confirm(string question) => Sink.Confirm(question, null);
@@ -61,6 +64,18 @@ namespace Win10Upgrade.Platform
                 var previous = Console.ForegroundColor;
                 Console.ForegroundColor = Color(level);
                 Console.WriteLine(text);
+                Console.ForegroundColor = previous;
+            }
+        }
+
+        public void Step(string name)
+        {
+            lock (_gate)
+            {
+                EndProgressLocked();
+                var previous = Console.ForegroundColor;
+                Console.ForegroundColor = ConsoleColor.Cyan;
+                Console.WriteLine("» " + name);
                 Console.ForegroundColor = previous;
             }
         }

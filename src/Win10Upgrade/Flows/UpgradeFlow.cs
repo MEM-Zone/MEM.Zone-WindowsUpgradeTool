@@ -20,10 +20,10 @@ namespace Win10Upgrade.Flows
                 preflightOptions.TempDriveFreeBytes = drive.IsReady ? drive.AvailableFreeSpace : 0;
             }
 
-            log.Info($"Opening media {o.Iso}");
+            log.Step($"Open the media {o.Iso}");
             using (var media = MediaAccess.Open(o.Iso, log))
             {
-                log.Info("Checking the device…");
+                log.Step("Check the device");
                 var device = SystemProbe.Collect(log);
                 var report = Preflight.Evaluate(device, media.Facts, preflightOptions);
 
@@ -79,6 +79,7 @@ namespace Win10Upgrade.Flows
             var key = report.SetupKey(pfo);
             var p = new SetupParameters { ImageIndex = report.Image.Index, ProductKey = key, WorkDir = Paths.WorkDir };
             var args = SetupCommand.ScanOnly(p);
+            log.Step("Compatibility scan");
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
             WinSetup.Report(outcome, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
@@ -128,6 +129,7 @@ namespace Win10Upgrade.Flows
                     TempDrive = o.TempDrive,
                 };
                 var args = SetupCommand.Upgrade(p);
+                log.Step("Run Setup");
                 var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), false, log);
                 // A success code alone isn't proof: restarting into nothing leaves the device without the finish stage.
                 if (outcome.Success && !WinSetup.Staged(o.TempDrive))
@@ -171,7 +173,7 @@ namespace Win10Upgrade.Flows
             {
                 Prepare(o, Lane.Fast, d, media, report, plan, log);
                 var enablement = media.Packages.Find(PackageRoles.Enablement);
-                log.Info("Installing the 22H2 enablement package…");
+                log.Step("Install the 22H2 enablement package");
                 PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
                 Tasks.RegisterFinish(log);
                 handedOff = true;
@@ -208,6 +210,7 @@ namespace Win10Upgrade.Flows
         /// </summary>
         private static void Prepare(Options o, Lane lane, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
         {
+            log.Step("Prepare the device");
             Fs.EnsureSecureDir(Paths.WorkDir);
             foreach (var dir in new[] { Paths.Logs, Paths.PostOobe, Paths.Rollback, Paths.Packages })
                 Directory.CreateDirectory(dir);

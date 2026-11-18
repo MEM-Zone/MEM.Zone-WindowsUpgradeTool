@@ -24,6 +24,12 @@ namespace Win10Upgrade.Platform
         /// <summary>File only.</summary>
         public void Detail(string message) => Write("DEBUG", message, null);
 
+        public void Step(string name)
+        {
+            Write("STEP", name, null);
+            Ui.Step(name);
+        }
+
         private void Write(string level, string message, MessageLevel? shown)
         {
             lock (_gate)
