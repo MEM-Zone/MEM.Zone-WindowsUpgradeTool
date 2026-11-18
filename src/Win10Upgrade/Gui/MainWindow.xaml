@@ -29,7 +29,7 @@
 
   <!-- Scrolls only when FitScreen had to cap the height on a small screen -->
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <Grid Margin="20,14,20,16">
+  <Grid Margin="20,14,20,16" Width="896">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>

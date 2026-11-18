@@ -155,6 +155,8 @@ namespace Win10Upgrade.Gui
             Loaded += (s, e) =>
             {
                 FitScreen();
+                // Fixed from here on: later text (paths, errors, results) wraps or scrolls instead of resizing the window.
+                SizeToContent = SizeToContent.Manual;
                 AutoRun();
             };
         }
@@ -352,9 +354,9 @@ namespace Win10Upgrade.Gui
         /// <summary>Marks the field and says why in Activity; returns false so callers can stop.</summary>
         private bool Flag(Control field, string message)
         {
+            // No focus: the template's focus border would paint over the red one.
             field.BorderBrush = ErrorBrush;
             AddActivity(MessageLevel.Error, message);
-            field.Focus();
             return false;
         }
 

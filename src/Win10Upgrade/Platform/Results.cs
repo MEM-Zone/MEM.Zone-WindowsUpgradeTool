@@ -19,11 +19,36 @@ namespace Win10Upgrade.Platform
         public const string WentBack = "WentBack";
 
         /// <summary>The ISO's result share, else a Results folder next to the exe the tool was started from.</summary>
-        public static string Root(MediaManifest manifest) => !string.IsNullOrWhiteSpace(manifest?.ResultShare) ? manifest.ResultShare : StartFolder();
+        /// <param name="lasting">For what the post-upgrade stage writes later, as SYSTEM and after restarts.</param>
+        public static string Root(MediaManifest manifest, bool lasting = false) =>
+            !string.IsNullOrWhiteSpace(manifest?.ResultShare) ? manifest.ResultShare : StartFolder(lasting);
 
-        /// <summary>Null when running from the work copy (the finish task): it records the start folder in state.json instead.</summary>
-        public static string StartFolder() =>
-            Fs.SamePath(Paths.RunningExe, Paths.ExeCopy) ? null : Path.Combine(Path.GetDirectoryName(Paths.RunningExe), "Results");
+        /// <summary>
+        /// A Results folder next to the exe, or null where it can't be written: the work copy (the finish task records the
+        /// start folder in state.json instead), read-only media such as a mounted ISO, and, when <paramref name="lasting"/>,
+        /// removable or mapped drives whose letter may not mean the same thing after a restart.
+        /// </summary>
+        public static string StartFolder(bool lasting = false)
+        {
+            if (Fs.SamePath(Paths.RunningExe, Paths.ExeCopy)) return null;
+            var dir = Path.GetDirectoryName(Paths.RunningExe);
+            if (!dir.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                var type = new DriveInfo(Path.GetPathRoot(dir)).DriveType;
+                bool ok = type == DriveType.Fixed || (!lasting && (type == DriveType.Removable || type == DriveType.Network));
+                if (!ok) return null;
+            }
+            var results = Path.Combine(dir, "Results");
+            try
+            {
+                Directory.CreateDirectory(results);
+                return results;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
 
         public static void Publish(UpgradeResult result, string root, Logger log)
         {
@@ -68,6 +93,16 @@ namespace Win10Upgrade.Platform
             }
             Copy(root, readiness.ComputerName, log, target => File.WriteAllText(Path.Combine(target, "readiness.json"), json));
         }
+
+        /// <summary>A start that failed before handing over: the key mustn't stay at InProgress. Setup failures already published.</summary>
+        public static void MarkNotStarted(Logger log) => Detection(log, key =>
+        {
+            if ((key.GetValue("Outcome") as string) != "InProgress") return;
+            key.SetValue("Stage", "Finished");
+            key.SetValue("Outcome", "Failed");
+            key.SetValue("Detail", "The upgrade didn't start; see the log.");
+            key.SetValue("UpdatedUtc", Json.UtcNow());
+        });
 
         /// <summary>Marks a run in progress, so a "Success" left by an earlier run can't satisfy a detection rule.</summary>
         public static void MarkInProgress(string lane, Logger log) => Detection(log, key =>

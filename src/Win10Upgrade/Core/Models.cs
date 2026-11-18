@@ -151,6 +151,8 @@ namespace Win10Upgrade.Core
         public string TempDrive { get; set; }
         public long TempDriveFreeBytes { get; set; }
         public DateTime Today { get; set; } = DateTime.Today;
+        /// <summary>'check' only: a missing Pro key is needed later, at the upgrade, so it warns instead of blocking.</summary>
+        public bool CheckOnly { get; set; }
 
         public bool TempDriveSelected => !string.IsNullOrEmpty(TempDrive);
     }

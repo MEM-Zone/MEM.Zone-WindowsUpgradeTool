@@ -89,7 +89,8 @@ namespace Win10Upgrade.Core
                 {
                     var key = Keys.Normalize(o.HomeProKey);
                     if (key.Length == 0)
-                        Add("prokey", Severity.Stop, "Pro product key required", "Home is upgraded to Pro; supply a retail or MAK Pro key.");
+                        Add("prokey", o.CheckOnly ? Severity.Warn : Severity.Stop, "Pro product key required",
+                            "Home is upgraded to Pro; supply a retail or MAK Pro key for the upgrade.");
                     else if (!Keys.IsWellFormed(key))
                         Add("prokey", Severity.Stop, "Pro key format invalid", "Expected XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.");
                     else

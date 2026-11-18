@@ -13,7 +13,7 @@ namespace Win10Upgrade.Flows
     {
         public static int Run(Options o, Logger log)
         {
-            var preflightOptions = new PreflightOptions { HomeProKey = o.ProKey, TempDrive = o.TempDrive };
+            var preflightOptions = new PreflightOptions { HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check };
             if (o.TempDrive != null)
             {
                 var drive = new DriveInfo(o.TempDrive + @":\");
@@ -254,7 +254,7 @@ namespace Win10Upgrade.Flows
                 SourceEdition = d.EditionId,
                 TargetEdition = report.Route.TargetEdition,
                 EsuRequested = esu,
-                ResultShare = Results.Root(media.Manifest),
+                ResultShare = Results.Root(media.Manifest, lasting: true),
                 UnattendedRestart = media.Manifest?.UnattendedRestart,
                 NoRestart = o.NoRestart,
             });
@@ -271,6 +271,7 @@ namespace Win10Upgrade.Flows
             Fs.DeleteDirectoryIfExists(Paths.PostOobe);
             Fs.DeleteDirectoryIfExists(Paths.Rollback);
             Fs.DeleteFileIfExists(Paths.State);
+            Results.MarkNotStarted(log);
             log.Detail("Cleared staged work after the failed start.");
         }
 

@@ -194,6 +194,9 @@ namespace Win10Upgrade.Tests
         {
             Assert.True(Has(Evaluate(Device("Core"), Media()), "prokey", Severity.Stop), "missing key stops");
             Assert.True(Has(Evaluate(Device("Core"), Media(), new PreflightOptions { HomeProKey = "ABC" }), "prokey", Severity.Stop), "malformed key stops");
+            Assert.True(Has(Evaluate(Device("Core"), Media(), new PreflightOptions { CheckOnly = true }), "prokey", Severity.Warn),
+                "a readiness check without the key warns: the key is needed at the upgrade");
+            Assert.True(Has(Evaluate(Device("Core"), Media()), "prokey", Severity.Stop), "the upgrade itself stops without it");
             var options = new PreflightOptions { HomeProKey = " " + HomeKey.ToLowerInvariant() };
             var ok = Evaluate(Device("Core"), Media(), options);
             Assert.True(ok.CanProceed, "valid key proceeds");

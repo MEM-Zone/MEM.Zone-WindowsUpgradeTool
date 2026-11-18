@@ -37,6 +37,14 @@ namespace Win10Upgrade.Flows
                 }
             }
 
+            // Start it without restarting first: if DISM refuses (e.g. the uninstall window has passed), nothing has changed.
+            var r = Proc.Dism("/Online /Initiate-OSUninstall /NoRestart", log);
+            if (r.ExitCode != 0)
+            {
+                log.Error($"DISM couldn't start going back ({r.Hex}): {r.Tail()}");
+                return ExitCode.Failed;
+            }
+
             // The previous Windows returns with its own records, so the copy in the results folder is the one that lasts.
             var state = File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State) : null;
             var build = SystemProbe.CurrentBuild(out var ubr);
@@ -55,13 +63,7 @@ namespace Win10Upgrade.Flows
             }, state?.ResultShare ?? Results.StartFolder(), log);
             Tasks.UnregisterFinish(log);
             Tasks.Unregister(Paths.ConfirmTaskName, log);
-
-            var r = Proc.Dism("/Online /Initiate-OSUninstall /Quiet", log);
-            if (r.ExitCode != 0)
-            {
-                log.Error($"DISM couldn't start going back ({r.Hex}): {r.Tail()}");
-                return ExitCode.Failed;
-            }
+            Tasks.Restart(log, 15, "go back to the previous Windows");
             log.Success("Going back to the previous Windows; the device restarts.");
             return ExitCode.RestartRequired;
         }
