@@ -82,8 +82,8 @@ namespace Win10Upgrade.Platform
         }
 
         /// <summary>The outcome this device last reported to the results location; null when there's none to read.</summary>
-        public static string SharedOutcome(string root, string computer) =>
-            string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(computer) ? null : TryRead<UpgradeResult>(Path.Combine(root, computer, "result.json"))?.Outcome;
+        public static UpgradeResult SharedResult(string root, string computer) =>
+            string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(computer) ? null : TryRead<UpgradeResult>(Path.Combine(root, computer, "result.json"));
 
         public static void PublishReadiness(ReadinessResult readiness, string root, Logger log)
         {

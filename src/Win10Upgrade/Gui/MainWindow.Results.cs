@@ -193,8 +193,9 @@ namespace Win10Upgrade.Gui
             TxtLocAccess.Text = "Reading…";
             try
             {
-                _devices = Directory.Exists(root) ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
-                TxtLocAccess.Text = Directory.Exists(root) ? $"{_devices.Count} result(s) · read just now" : "No results yet: devices create the folder when they first report.";
+                bool exists = await Task.Run(() => Directory.Exists(root));
+                _devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
+                TxtLocAccess.Text = exists ? $"{_devices.Count} result(s) · read just now" : "No results yet: devices create the folder when they first report.";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
                                        || ex is NotSupportedException || ex is System.Security.SecurityException)
@@ -319,13 +320,15 @@ namespace Win10Upgrade.Gui
             }
         }
 
-        private void OpenDevice(string computer)
+        private async void OpenDevice(string computer)
         {
             var folder = DeviceFolder(computer);
             if (folder == null) return;
             _detailComputer = computer;
-            var result = ReadShared<UpgradeResult>(Path.Combine(folder, "result.json"));
-            var readiness = ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json"));
+            var result = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, "result.json")));
+            var readiness = await Task.Run(() => ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json")));
+            // Another device was opened meanwhile.
+            if (_detailComputer != computer) return;
             var status = FleetResults.Of(computer, result, readiness);
 
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));

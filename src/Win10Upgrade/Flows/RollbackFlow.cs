@@ -46,7 +46,10 @@ namespace Win10Upgrade.Flows
             Json.WriteFile(Paths.State, state);
 
             // Setup runs this after an operator's go-back too; the previous Windows doesn't know, the results location does.
-            bool wentBack = Results.SharedOutcome(state.ResultShare, state.ComputerName) == Results.WentBack;
+            // Only a go-back after this upgrade started: an older record is from an earlier attempt.
+            var shared = Results.SharedResult(state.ResultShare, state.ComputerName);
+            bool wentBack = shared?.Outcome == Results.WentBack
+                            && FinishPlanner.ParseUtc(shared.FinishedUtc) >= FinishPlanner.ParseUtc(state.StartedUtc);
             Results.Publish(new UpgradeResult
             {
                 ComputerName = state.ComputerName,

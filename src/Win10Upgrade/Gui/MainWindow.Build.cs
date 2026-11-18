@@ -208,9 +208,9 @@ namespace Win10Upgrade.Gui
 
         private void BtnBuild_Click(object sender, RoutedEventArgs e) => RunBuild();
 
-        private void RunBuild(bool fromMicrosoft = false)
+        /// <summary><paramref name="cli"/>: the command line's patch-iso switches, for the build it starts; later builds don't get them.</summary>
+        private void RunBuild(bool fromMicrosoft = false, Options cli = null)
         {
-            var cli = _launch?.Command == Command.PatchIso ? _launch : null;
             // Windows 11 has no ESU: the switch is hidden, and its keys are never written beside a Windows 11 ISO.
             bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
             bool folder = ChkMsuFolder.IsChecked == true;

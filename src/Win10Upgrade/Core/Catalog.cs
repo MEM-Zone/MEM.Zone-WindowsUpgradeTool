@@ -289,7 +289,7 @@ namespace Win10Upgrade.Core
 
         private static Regex LcuTitle(string arch, string version) => new Regex(
             @"^\d{4}-\d{2} Cumulative Update for " + Product(version) + " for " + Regex.Escape(arch) +
-            @"-based Systems \(KB\d+\)(?: \((?<build>\d{5})\.(?<ubr>\d+)\))?$", RegexOptions.CultureInvariant);
+            @"-based Systems \(KB\d+\)(?: \((?<build>\d{5})\.(?<ubr>\d+)\))?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         /// <summary>Monthly or out-of-band LCU, newest build first; excludes Preview, Dynamic and .NET titles.</summary>
         public static CatalogEntry LatestLcu(IEnumerable<CatalogEntry> entries, string arch, string version = Version)

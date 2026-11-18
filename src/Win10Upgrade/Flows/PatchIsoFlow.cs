@@ -544,6 +544,12 @@ namespace Win10Upgrade.Flows
             log.Info("Writing the ISO…");
             var label = target == Target.Win11 ? "W11_26H2_" : "W10_22H2_";
             var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -yo\"{order}\" -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
+            if (r.ExitCode != 0)
+            {
+                log.Warn($"oscdimg failed with the boot order file ({r.Hex}); writing the ISO without it.");
+                Fs.DeleteFileIfExists(isoPath);
+                r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
+            }
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
         }
 

@@ -774,6 +774,23 @@ namespace Win10Upgrade.Tests
             prep.ActivationAttempted = true;
             var after = FinishPlanner.Next(prep);
             Assert.True(after.Action == FinishAction.Complete && after.Pending.Contains("KB5072653"), "pending, retried hourly, then Partial");
+
+            var noEsu = Inputs(ubr: 2006);
+            noEsu.EsuRequested = false;
+            noEsu.BaseLcuFailed = true;
+            noEsu.WindowsActivated = true;
+            noEsu.ActivationAttempted = true;
+            var baseFailed = FinishPlanner.Next(noEsu);
+            Assert.True(baseFailed.Action == FinishAction.Complete && baseFailed.Pending != null, "without ESU a failed KB5066791 is still retried, not Success");
+
+            var latest = Inputs(ubr: 6456);
+            latest.EsuActivated = true;
+            latest.WindowsActivated = true;
+            latest.HasLatestLcuPackage = true;
+            latest.LatestLcuUbr = 7850;
+            latest.LatestLcuFailed = true;
+            var latestFailed = FinishPlanner.Next(latest);
+            Assert.True(latestFailed.Action == FinishAction.Complete && latestFailed.Pending != null, "a failed newest LCU waits for the next run, no retry in the same one");
         }
 
         public static void PlannerWithoutPackages()

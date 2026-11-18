@@ -22,10 +22,7 @@ namespace Win10Upgrade.Flows
             public const string EsuPrep = "EsuPrep";
             public const string LatestLcu = "LatestLcu";
             /// <summary>The newest LCU failed once; it's retried a single time after ESU is activated.</summary>
-            public const string LatestLcuFailed = "LatestLcuFailed";
             public const string LatestLcuRetried = "LatestLcuRetried";
-            public const string BaseLcuFailed = "BaseLcuFailed";
-            public const string EsuPrepFailed = "EsuPrepFailed";
             public const string Esu = "Esu";
         }
 
@@ -103,6 +100,8 @@ namespace Win10Upgrade.Flows
             var packages = File.Exists(packagesFile) ? Json.ReadFile<PackageIndex>(packagesFile) : new PackageIndex();
             var latest = packages.FindAll(PackageRoles.LatestLcu);
             bool activationAttempted = false;
+            // This run's failures: the planner moves past them now, and the next hourly run tries them again.
+            bool baseFailed = false, prepFailed = false, latestFailed = false;
 
             for (int round = 0; round < 12; round++)
             {
@@ -119,14 +118,15 @@ namespace Win10Upgrade.Flows
                     SetupIdle = SystemProbe.SetupIdle(),
                     EditionMatches = SystemProbe.EditionIs(state.TargetEdition),
                     BaseLcuDone = state.IsDone(Step.BaseLcu),
-                    BaseLcuFailed = state.IsDone(Step.BaseLcuFailed),
+                    BaseLcuFailed = baseFailed,
                     HasBaseLcuPackage = packages.Find(PackageRoles.BaseLcu) != null,
                     EsuRequested = state.EsuRequested,
                     EsuPrepInstalled = state.EsuRequested && Licensing.HotfixInstalled(Thresholds.EsuPrepKb),
                     EsuPrepDone = state.IsDone(Step.EsuPrep),
-                    EsuPrepFailed = state.IsDone(Step.EsuPrepFailed),
+                    EsuPrepFailed = prepFailed,
                     HasEsuPrepPackage = packages.Find(PackageRoles.EsuPrep) != null,
-                    LatestLcuDone = state.IsDone(Step.LatestLcu) || state.IsDone(Step.LatestLcuFailed),
+                    LatestLcuDone = state.IsDone(Step.LatestLcu),
+                    LatestLcuFailed = latestFailed,
                     LatestLcuRetried = state.IsDone(Step.LatestLcuRetried),
                     HasLatestLcuPackage = latest.Count > 0,
                     LatestLcuUbr = latest.Select(e => e.Ubr).DefaultIfEmpty(0).Max(),
@@ -166,18 +166,18 @@ namespace Win10Upgrade.Flows
                         return Terminal(state, "Failed", decision.Reason, log);
 
                     case FinishAction.InstallBaseLcu:
-                        if (TryInstall(state, Step.BaseLcu, Step.BaseLcuFailed, packages.Find(PackageRoles.BaseLcu), log, out var baseRestart) && baseRestart)
-                            return RequestRestart(state, log, interactive, noRestart);
+                        baseFailed = !TryInstall(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log, out var baseRestart);
+                        if (baseRestart) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallEsuPrep:
                         // Microsoft: KB5072653 is followed by a restart before ESU activation.
-                        if (TryInstall(state, Step.EsuPrep, Step.EsuPrepFailed, packages.Find(PackageRoles.EsuPrep), log, out _))
-                            return RequestRestart(state, log, interactive, noRestart);
+                        prepFailed = !TryInstall(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log, out _);
+                        if (!prepFailed) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallLatestLcu:
-                        if (state.IsDone(Step.LatestLcu) || state.IsDone(Step.LatestLcuFailed)) state.MarkDone(Step.LatestLcuRetried);
+                        if (state.IsDone(Step.LatestLcu)) state.MarkDone(Step.LatestLcuRetried);
                         bool restart = false;
                         try
                         {
@@ -186,8 +186,8 @@ namespace Win10Upgrade.Flows
                         }
                         catch (ToolException ex)
                         {
-                            log.Warn(ex.Message + " Carrying on; the build after the next restart shows whether a retry is needed.");
-                            state.MarkDone(Step.LatestLcuFailed);
+                            log.Warn(ex.Message + " Carrying on; the next hourly run tries again.");
+                            latestFailed = true;
                         }
                         Save(state);
                         if (restart) return RequestRestart(state, log, interactive, noRestart);
@@ -228,7 +228,7 @@ namespace Win10Upgrade.Flows
         /// False when it failed: the failure is recorded and the planner moves on, so an update that won't install doesn't
         /// hold up Windows activation; the result says what's missing.
         /// </summary>
-        private static bool TryInstall(FinishState state, string step, string failedStep, PackageEntry entry, Logger log, out bool restart)
+        private static bool TryInstall(FinishState state, string step, PackageEntry entry, Logger log, out bool restart)
         {
             restart = false;
             try
@@ -239,7 +239,6 @@ namespace Win10Upgrade.Flows
             catch (ToolException ex)
             {
                 log.Warn($"{entry.Title} didn't install: {ex.Message}");
-                state.MarkDone(failedStep);
                 state.Note(TimelineEntry.Failed, $"{entry.Title} didn't install");
                 Save(state);
                 return false;
@@ -334,12 +333,12 @@ namespace Win10Upgrade.Flows
             }
             // The year in effect is what protects the device: media with older years only isn't enough.
             int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
-            if (keys.Max(k => k.Year) < yearNow)
+            var inEffect = keys.FirstOrDefault(k => k.Year == yearNow);
+            if (inEffect == null)
             {
-                log.Warn($"The media holds ESU keys up to Year {keys.Max(k => k.Year)}; Year {yearNow} is in effect. Build the ISO again with the Year {yearNow} key.");
+                log.Warn($"The media has no ESU key for Year {yearNow}, which is in effect. Build the ISO again with the Year {yearNow} key.");
                 return false;
             }
-            var inEffect = keys.Last(k => k.Year <= yearNow);
             if (!Licensing.IsLicensed(inEffect.ActivationId)) return false;
             if (!allLicensed) log.Warn($"ESU Year {inEffect.Year} is active, but an earlier year didn't activate; see the log.");
 

@@ -157,7 +157,16 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
         public static bool EmptyOrOurs(string folder)
         {
             if (!Directory.Exists(folder)) return true;
-            var entries = Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).ToList();
+            List<string> entries;
+            try
+            {
+                entries = Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).ToList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // A folder that can't be listed isn't one this tool made.
+                return false;
+            }
             return entries.Count == 0 || entries.Contains("Results", StringComparer.OrdinalIgnoreCase) || entries.Contains("WindowsUpgradeTool.exe", StringComparer.OrdinalIgnoreCase);
         }
 

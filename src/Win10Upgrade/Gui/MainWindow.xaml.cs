@@ -292,7 +292,7 @@ namespace Win10Upgrade.Gui
                     Start(new Options { Command = Command.Cleanup });
                     break;
                 case Command.PatchIso:
-                    RunBuild(_launch.FromMicrosoft);
+                    RunBuild(_launch.FromMicrosoft, _launch);
                     break;
             }
         }

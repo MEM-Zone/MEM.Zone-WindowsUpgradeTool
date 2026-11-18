@@ -184,8 +184,17 @@ namespace Win10Upgrade.Platform
     /// <summary>Stops the device sleeping while Setup or DISM runs.</summary>
     internal sealed class KeepAwake : IDisposable
     {
-        public KeepAwake() => Native.SetThreadExecutionState(Native.EsContinuous | Native.EsSystemRequired);
+        // Nested uses share one request: only the outermost releases it.
+        [ThreadStatic] private static int _depth;
 
-        public void Dispose() => Native.SetThreadExecutionState(Native.EsContinuous);
+        public KeepAwake()
+        {
+            if (_depth++ == 0) Native.SetThreadExecutionState(Native.EsContinuous | Native.EsSystemRequired);
+        }
+
+        public void Dispose()
+        {
+            if (--_depth == 0) Native.SetThreadExecutionState(Native.EsContinuous);
+        }
     }
 }

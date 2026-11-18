@@ -20,6 +20,7 @@ namespace Win10Upgrade.Core
         /// <summary>The running edition is the one the upgrade aimed for; a rolled-back Home-to-Pro upgrade keeps the build but not Pro.</summary>
         public bool EditionMatches { get; set; } = true;
         public bool BaseLcuDone { get; set; }
+        /// <summary>This run only: the next hourly run tries again.</summary>
         public bool BaseLcuFailed { get; set; }
         public bool HasBaseLcuPackage { get; set; }
         public bool EsuRequested { get; set; }
@@ -30,6 +31,8 @@ namespace Win10Upgrade.Core
         /// <summary>Installed, or failed to install: either way it has had its turn.</summary>
         public bool LatestLcuDone { get; set; }
         public bool LatestLcuRetried { get; set; }
+        /// <summary>This run only, like <see cref="BaseLcuFailed"/>.</summary>
+        public bool LatestLcuFailed { get; set; }
         public bool HasLatestLcuPackage { get; set; }
         /// <summary>The UBR the newest LCU brings; 0 when unknown.</summary>
         public int LatestLcuUbr { get; set; }
@@ -105,7 +108,7 @@ namespace Win10Upgrade.Core
                 if (i.HasBaseLcuPackage && !i.BaseLcuDone && !i.BaseLcuFailed)
                     return new FinishDecision { Action = FinishAction.InstallBaseLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}." };
                 // Without ESU there's no licence to wait for: the newest one is the only other way up.
-                if (!esu && i.HasLatestLcuPackage && !i.LatestLcuDone)
+                if (!esu && i.HasLatestLcuPackage && !i.LatestLcuDone && !i.LatestLcuFailed)
                     return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}; no ESU." };
                 esuBlocked = i.BaseLcuFailed ? $"KB{Thresholds.BaseLcuKb} didn't install; install it via WSUS or Windows Update"
                     : i.BaseLcuDone || i.LatestLcuDone ? $"a cumulative update was installed but the build is still {i.Build}.{i.Ubr}; install updates via WSUS or Windows Update"
@@ -125,14 +128,17 @@ namespace Win10Upgrade.Core
 
             bool lcuAllowed = !esu || i.EsuActivated;
             bool lcuShort = i.HasLatestLcuPackage && i.LatestLcuDone && i.LatestLcuUbr > 0 && i.Ubr < i.LatestLcuUbr;
-            if (lcuAllowed && i.HasLatestLcuPackage && !i.LatestLcuDone)
+            if (lcuAllowed && i.HasLatestLcuPackage && !i.LatestLcuDone && !i.LatestLcuFailed)
                 return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = "Newest cumulative update." };
             // DISM can accept it and the restart still roll it back: the build is what shows it took. One more try.
-            if (lcuAllowed && lcuShort && !i.LatestLcuRetried)
+            if (lcuAllowed && lcuShort && !i.LatestLcuRetried && !i.LatestLcuFailed)
                 return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"The newest cumulative update didn't take ({i.Build}.{i.Ubr}, expected {i.LatestLcuUbr}); trying once more." };
 
+            // A failed install is retried at the next hourly run: it may have been a moment's problem.
             var pending = !i.WindowsActivated ? "Windows activation pending"
                 : esu && !i.EsuActivated ? esuBlocked ?? "ESU activation pending"
+                : i.BaseLcuFailed ? $"KB{Thresholds.BaseLcuKb} didn't install"
+                : i.LatestLcuFailed ? "the newest cumulative update didn't install"
                 : null;
             return new FinishDecision
             {
