@@ -11,14 +11,20 @@ namespace Win10Upgrade.Core
         public string TempDrive { get; set; }
         /// <summary>Folder with a third-party disk encryption driver (.inf) Setup must load in every phase.</summary>
         public string ReflectDrivers { get; set; }
+        /// <summary>
+        /// Windows 11 Setup returns 0xC190010E under /Quiet unless the license terms are accepted on the command line;
+        /// choosing the Windows 11 target accepts them for the device (volume licensing or Microsoft's license terms).
+        /// </summary>
+        public bool AcceptEula { get; set; }
     }
 
-    /// <summary>The two Setup command lines approved in the schema. Switches are parsed by the 22H2 setup.exe.</summary>
+    /// <summary>The two Setup command lines approved in the schema. Switches are parsed by the 22H2 and 26H2 setup.exe.</summary>
     public static class SetupCommand
     {
         public static string Upgrade(SetupParameters p)
         {
             var sb = new StringBuilder("/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable");
+            if (p.AcceptEula) sb.Append(" /EULA accept");
             sb.Append(" /ImageIndex ").Append(p.ImageIndex);
             sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
             if (p.IgnoreWarnings) sb.Append(" /Compat IgnoreWarning");
@@ -35,6 +41,7 @@ namespace Win10Upgrade.Core
         public static string ScanOnly(SetupParameters p)
         {
             var sb = new StringBuilder("/Auto Upgrade /Quiet /Compat ScanOnly /NoReboot /DynamicUpdate Disable");
+            if (p.AcceptEula) sb.Append(" /EULA accept");
             sb.Append(" /ImageIndex ").Append(p.ImageIndex);
             sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
             sb.Append(" /Telemetry Disable");

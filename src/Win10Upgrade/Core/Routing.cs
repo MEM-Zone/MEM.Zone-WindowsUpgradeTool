@@ -41,7 +41,9 @@ namespace Win10Upgrade.Core
             }
         }
 
-        public static RouteDecision Route(DeviceFacts device, MediaFacts media)
+        public static RouteDecision Route(DeviceFacts device, MediaFacts media) => Route(device, media, Target.Win10);
+
+        public static RouteDecision Route(DeviceFacts device, MediaFacts media, Target target)
         {
             var family = Classify(device.EditionId);
             var route = new RouteDecision { Family = family };
@@ -51,6 +53,7 @@ namespace Win10Upgrade.Core
                 route.Summary = "Edition not in scope";
                 return route;
             }
+            if (target == Target.Win11) return RouteWin11(route);
 
             route.TargetEdition = family == Family.Enterprise || family == Family.Ltsc ? "Enterprise" : "Professional";
             bool proOrEnterprise = family == Family.Pro || family == Family.Enterprise;
@@ -94,7 +97,44 @@ namespace Win10Upgrade.Core
             return route;
         }
 
-        public static ImageSelection SelectImage(IList<ImageInfo> images, string targetEdition, string deviceArchitecture, string uiLanguage)
+        /// <summary>
+        /// Every Windows 10 source takes the full-media lane: the 26H2 enablement package can't move Windows 10 to Windows 11,
+        /// and a device already on 26H2 isn't a Windows 10 source. Home becomes Pro with a typed key; LTSB/LTSC has no
+        /// in-place path to Windows 11.
+        /// </summary>
+        private static RouteDecision RouteWin11(RouteDecision route)
+        {
+            if (route.Family == Family.Ltsc)
+            {
+                route.Lane = Lane.None;
+                route.Summary = "LTSB/LTSC can't be upgraded to Windows 11";
+                return route;
+            }
+            route.Lane = Lane.Iso;
+            route.TargetEdition = route.Family == Family.Enterprise ? "Enterprise" : "Professional";
+            switch (route.Family)
+            {
+                case Family.Home:
+                    route.NeedsTypedKey = true;
+                    route.Summary = "ISO upgrade to Windows 11 26H2, Home → Pro with the technician's Pro key";
+                    break;
+                case Family.Pro:
+                    route.VolumeKey = Keys.ProGvlk;
+                    route.Summary = "ISO upgrade to Windows 11 26H2, Pro with the Pro KMS client key";
+                    break;
+                default:
+                    route.VolumeKey = Keys.EnterpriseGvlk;
+                    route.Summary = "ISO upgrade to Windows 11 26H2, Enterprise with the Enterprise KMS client key";
+                    break;
+            }
+            return route;
+        }
+
+        public static ImageSelection SelectImage(IList<ImageInfo> images, string targetEdition, string deviceArchitecture, string uiLanguage) =>
+            SelectImage(images, targetEdition, deviceArchitecture, uiLanguage, Target.Win10);
+
+        public static ImageSelection SelectImage(IList<ImageInfo> images, string targetEdition, string deviceArchitecture, string uiLanguage,
+            Target target)
         {
             var sameEdition = images.Where(i => Eq(i.EditionId, targetEdition)).ToList();
             if (sameEdition.Count == 0)
@@ -104,9 +144,12 @@ namespace Win10Upgrade.Core
             if (sameArch.Count == 0)
                 return Fail($"Media is {Describe(sameEdition.Select(i => i.Architecture))}, the device is {deviceArchitecture}; in-place upgrade can't change architecture.");
 
-            var sameBuild = sameArch.Where(i => i.Build == Thresholds.TargetBuild).ToList();
+            int build = Targets.Build(target);
+            var sameBuild = sameArch.Where(i => i.Build == build).ToList();
             if (sameBuild.Count == 0)
-                return Fail($"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {Thresholds.TargetBuild} (22H2).");
+                return Fail(target == Target.Win10
+                    ? $"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {Thresholds.TargetBuild} (22H2)."
+                    : $"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {build} ({Targets.Name(target)}).");
 
             var sameLanguage = sameBuild.Where(i => i.Languages.Any(l => Eq(l, uiLanguage))).ToList();
             if (sameLanguage.Count == 0)
