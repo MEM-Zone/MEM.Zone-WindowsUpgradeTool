@@ -15,6 +15,10 @@ namespace Win10Upgrade.Gui
     internal partial class MainWindow
     {
         private string _media;
+        /// <summary>The operator's target for this device: Windows 10 22H2 + ESU (the default) or Windows 11 26H2. Each keeps its own media.</summary>
+        private bool _win11;
+        private string _mediaWin10;
+        private string _mediaWin11;
         /// <summary>The last check passed and nothing it depends on changed since: Upgrade unlocks.</summary>
         private bool _checkPassed;
         private bool _checksStale;
@@ -25,7 +29,9 @@ namespace Win10Upgrade.Gui
         {
             LoadDevice();
             LoadTempDrives();
-            SetMedia(Existing(_settings.Media) ?? IsoIn(ExeDir, built: true) ?? IsoIn(ExeDir, built: false));
+            _mediaWin10 = Existing(_settings.Media) ?? IsoFor(ExeDir, win11: false);
+            _mediaWin11 = Existing(_settings.MediaWin11) ?? IsoFor(ExeDir, win11: true);
+            (_settings.Target == "Win11" ? SegWin11 : SegWin10).IsChecked = true;
             ChkIgnoreWarnings.IsChecked = _settings.IgnoreWarnings;
             PwdProKey.PasswordChanged += (s, e) => Inputs_Changed();
             ChkIgnoreWarnings.Checked += (s, e) => Inputs_Changed();
@@ -38,7 +44,9 @@ namespace Win10Upgrade.Gui
 
         private void SaveDeviceSettings()
         {
-            _settings.Media = Optional(_media);
+            _settings.Media = Optional(_mediaWin10);
+            _settings.MediaWin11 = Optional(_mediaWin11);
+            _settings.Target = _win11 ? "Win11" : "Win10";
             _settings.IgnoreWarnings = ChkIgnoreWarnings.IsChecked == true;
         }
 
@@ -67,7 +75,7 @@ namespace Win10Upgrade.Gui
                 var arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
                 TxtDeviceName.Text = Environment.MachineName;
                 TxtDeviceOs.Text = $"Windows 10 {EditionName(edition)} {build}.{ubr} · {arch} · {language.DisplayName}";
-                TxtFree.Text = Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace);
+                TxtFree.Text = Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";
                 bool home = Routing.Classify(edition) == Family.Home;
                 PwdProKey.IsEnabled = home;
                 TxtProKeyHint.Text = home ? "This Home device becomes Pro: a retail or MAK Pro key." : "Only needed when a Home device becomes Pro.";
@@ -104,15 +112,51 @@ namespace Win10Upgrade.Gui
             CmbTempDrive.SelectedIndex = 0;
         }
 
+        private string TargetName => _win11 ? "11 26H2" : "10 22H2";
+
         private string SelectedTempDrive() => (CmbTempDrive.SelectedItem as ComboBoxItem)?.Tag as string;
+
+        /// <summary>The newest ISO in a folder for a target, built ones first. Build ISO names them Win10_… and Win11_….</summary>
+        private static string IsoFor(string folder, bool win11)
+        {
+            foreach (var built in new[] { true, false })
+            {
+                try
+                {
+                    if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+                    var iso = Directory.GetFiles(folder, "*.iso")
+                        .Where(f => File.Exists(f + PackageIndex.ManifestSuffix) == built && IsWin11Name(f) == win11)
+                        .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                    if (iso != null) return iso;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        private static bool IsWin11Name(string path) => Path.GetFileName(path).IndexOf("Win11", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private void Target_Checked(object sender, RoutedEventArgs e)
+        {
+            _win11 = SegWin11.IsChecked == true;
+            BtnUpgrade.Content = _win11 ? "Upgrade to Windows 11…" : "Upgrade…";
+            SetMedia(_win11 ? _mediaWin11 : _mediaWin10);
+            // The last check was for the other target.
+            MarkChecksStale();
+        }
 
         private void SetMedia(string path)
         {
             _media = Optional(path);
+            if (_win11) _mediaWin11 = _media;
+            else _mediaWin10 = _media;
             if (_media == null)
             {
                 TxtMediaName.Text = "No installation media chosen";
-                TxtMediaSub.Text = "A Windows 10 22H2 ISO made with Build ISO, or a stock one.";
+                TxtMediaSub.Text = $"A Windows {TargetName} ISO made with Build ISO, or a stock one.";
             }
             else
             {
@@ -123,8 +167,8 @@ namespace Win10Upgrade.Gui
                 TxtMediaSub.Text = string.Join(" · ", new[]
                 {
                     Path.GetDirectoryName(trimmed),
-                    built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : "stock ISO: no updates or ESU keys",
-                    keys ? "ESU keys beside it" : null,
+                    built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : _win11 ? "stock ISO: no updates" : "stock ISO: no updates or ESU keys",
+                    _win11 ? "no ESU needed: Windows 11 26H2 gets updates until October 2028" : keys ? "ESU keys beside it" : null,
                 }.Where(p => !string.IsNullOrEmpty(p)));
             }
             Inputs_Changed();
@@ -278,7 +322,7 @@ namespace Win10Upgrade.Gui
 
         private void BtnIso_Click(object sender, RoutedEventArgs e)
         {
-            var iso = PickIso(_media, "Windows 10 22H2 ISO");
+            var iso = PickIso(_media, $"Windows {TargetName} ISO");
             if (iso != null) SetMedia(iso);
         }
 
@@ -326,7 +370,7 @@ namespace Win10Upgrade.Gui
         {
             if (_media == null)
             {
-                Problem("Choose the installation media", "A Windows 10 22H2 ISO made with Build ISO, or a stock one.");
+                Problem("Choose the installation media", $"A Windows {TargetName} ISO made with Build ISO, or a stock one.");
                 return;
             }
             if (!File.Exists(_media) && !Directory.Exists(_media))
@@ -360,7 +404,7 @@ namespace Win10Upgrade.Gui
             var facts = details.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.IndexOf(':') > 0)
                 .Select(l => new KeyValuePair<string, string>(l.Substring(0, l.IndexOf(':')), l.Substring(l.IndexOf(':') + 1).Trim()))
                 .Where(f => f.Key != "Device").ToList();
-            return SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows 10 22H2?",
+            return SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
                 "Nothing changes until you choose Upgrade. Setup works in the background, then the device restarts 2–3 times; updates and activation follow by themselves.",
                 "Upgrade", body: SheetWindow.Facts(facts));
         }

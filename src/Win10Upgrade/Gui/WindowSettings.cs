@@ -30,6 +30,12 @@ namespace Win10Upgrade.Gui
         /// <summary>Where All Devices reads and builds point devices: a share, a USB stick's Results folder, or next to the tool.</summary>
         [DataMember(Order = 14)] public string ResultsFolder { get; set; }
         [DataMember(Order = 15)] public string ResultsKind { get; set; }
+        /// <summary>This Device's target, "Win10" (the default) or "Win11", and the media chosen for each.</summary>
+        [DataMember(Order = 16)] public string Target { get; set; }
+        [DataMember(Order = 17)] public string MediaWin11 { get; set; }
+        /// <summary>Build ISO's Windows version and the stock ISO chosen for each.</summary>
+        [DataMember(Order = 18)] public string BuildTarget { get; set; }
+        [DataMember(Order = 19)] public string SourceIsoWin11 { get; set; }
 
         public static WindowSettings Load()
         {

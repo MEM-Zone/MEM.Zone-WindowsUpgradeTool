@@ -14,6 +14,10 @@ namespace Win10Upgrade.Gui
     internal partial class MainWindow
     {
         private string _sourceIso;
+        /// <summary>Build ISO's Windows version: Windows 11 has no ESU and no public image to fall back on. Each keeps its own stock ISO.</summary>
+        private bool _buildWin11;
+        private string _sourceIsoWin10;
+        private string _sourceIsoWin11;
         private string _out;
         private string _msuFolder;
         private string _readyIso;
@@ -21,7 +25,9 @@ namespace Win10Upgrade.Gui
 
         private void InitBuild()
         {
-            _sourceIso = Existing(_settings.SourceIso) ?? IsoIn(ExeDir, built: false);
+            _sourceIsoWin10 = Existing(_settings.SourceIso) ?? StockIsoFor(ExeDir, win11: false);
+            _sourceIsoWin11 = Existing(_settings.SourceIsoWin11) ?? StockIsoFor(ExeDir, win11: true);
+            (_settings.BuildTarget == "Win11" ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
             _out = Existing(_settings.Out) ?? ExeDir;
             var strip = _settings.StripEditions ?? new List<string>();
             ChkKeepPro.IsChecked = !strip.Contains("Professional");
@@ -40,7 +46,9 @@ namespace Win10Upgrade.Gui
 
         private void SaveBuildSettings()
         {
-            _settings.SourceIso = Optional(_sourceIso);
+            _settings.SourceIso = Optional(_sourceIsoWin10);
+            _settings.SourceIsoWin11 = Optional(_sourceIsoWin11);
+            _settings.BuildTarget = _buildWin11 ? "Win11" : "Win10";
             _settings.Out = Optional(_out);
             _settings.StripEditions = new[] { "Professional", "Enterprise" }.Where(e => !SelectedEditions().Contains(e)).ToList();
             _settings.UseMsuFolder = ChkMsuFolder.IsChecked == true;
@@ -53,7 +61,7 @@ namespace Win10Upgrade.Gui
 
         private void PrefillBuild(Options o)
         {
-            _sourceIso = o.Iso ?? _sourceIso;
+            if (o.Iso != null) SetSourceIso(o.Iso);
             _out = o.Out ?? _out;
             if (o.Editions != null)
             {
@@ -128,9 +136,9 @@ namespace Win10Upgrade.Gui
 
         private void BtnSourceIso_Click(object sender, RoutedEventArgs e)
         {
-            var iso = PickIso(_sourceIso ?? _out, "Stock Windows 10 22H2 ISO (business editions)");
+            var iso = PickIso(_sourceIso ?? _out, _buildWin11 ? "Stock Windows 11 26H2 ISO" : "Stock Windows 10 22H2 ISO (business editions)");
             if (iso == null) return;
-            _sourceIso = iso;
+            SetSourceIso(iso);
             RefreshBuildSetup();
         }
 
@@ -150,6 +158,39 @@ namespace Win10Upgrade.Gui
             RefreshBuildSetup();
         }
 
+        private static string StockIsoFor(string folder, bool win11)
+        {
+            try
+            {
+                return !string.IsNullOrEmpty(folder) && Directory.Exists(folder)
+                    ? Directory.GetFiles(folder, "*.iso").Where(f => !File.Exists(f + PackageIndex.ManifestSuffix) && IsWin11Name(f) == win11)
+                        .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+                    : null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private void SetSourceIso(string iso)
+        {
+            _sourceIso = iso;
+            if (_buildWin11) _sourceIsoWin11 = iso;
+            else _sourceIsoWin10 = iso;
+            RefreshBuildSetup();
+        }
+
+        private void BuildTarget_Checked(object sender, RoutedEventArgs e)
+        {
+            _buildWin11 = SegBuildWin11.IsChecked == true;
+            _sourceIso = _buildWin11 ? _sourceIsoWin11 : _sourceIsoWin10;
+            SecEsu.Visibility = Show(!_buildWin11);
+            SecSupport.Visibility = Show(_buildWin11);
+            RowFromMicrosoft.Visibility = Show(!_buildWin11);
+            RefreshBuildSetup();
+        }
+
         private void BtnFromMicrosoft_Click(object sender, RoutedEventArgs e)
         {
             var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
@@ -166,7 +207,8 @@ namespace Win10Upgrade.Gui
 
         private void RunBuild(bool fromMicrosoft = false)
         {
-            bool esu = ChkEsu.IsChecked == true;
+            // Windows 11 has no ESU: the switch is hidden, and its keys are never written beside a Windows 11 ISO.
+            bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
             bool folder = ChkMsuFolder.IsChecked == true;
             var o = new Options
             {
@@ -185,7 +227,8 @@ namespace Win10Upgrade.Gui
             };
             if (!fromMicrosoft && (o.Iso == null || !File.Exists(o.Iso)))
             {
-                Problem("Choose the stock ISO", "The Windows 10 22H2 business ISO to build from, or download Microsoft's public image as a last resort.");
+                Problem("Choose the stock ISO", _buildWin11 ? "The Windows 11 26H2 ISO to build from."
+                    : "The Windows 10 22H2 business ISO to build from, or download Microsoft's public image as a last resort.");
                 return;
             }
             if (string.IsNullOrEmpty(o.Out))
@@ -221,7 +264,7 @@ namespace Win10Upgrade.Gui
                 new KeyValuePair<string, string>("Save to", o.Out),
                 new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
                 new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
-                new KeyValuePair<string, string>("ESU keys", o.EsuMaks == null ? "Not included" : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}"))),
+                new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included" : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}"))),
                 new KeyValuePair<string, string>("Device restarts", ((CmbRestarts.SelectedItem as ComboBoxItem)?.Content as string) ?? ""),
                 new KeyValuePair<string, string>("Results", o.ResultShare ?? "Next to the tool"),
             };
@@ -239,7 +282,7 @@ namespace Win10Upgrade.Gui
             var size = new FileInfo(_readyIso).Length;
             TxtReadySub.Text = string.Join(" · ", new[]
             {
-                manifest != null ? $"Windows 10 22H2 19045.{manifest.ImageUbr}" : null,
+                manifest != null ? (IsWin11Name(_readyIso) ? $"Windows 11 26H2 26300.{manifest.ImageUbr}" : $"Windows 10 22H2 19045.{manifest.ImageUbr}") : null,
                 Text.Gb(size),
                 $"built {Ago(Utc(manifest?.CreatedUtc) ?? File.GetLastWriteTimeUtc(_readyIso))}",
                 manifest?.Sha256 != null ? "hash recorded" : null,

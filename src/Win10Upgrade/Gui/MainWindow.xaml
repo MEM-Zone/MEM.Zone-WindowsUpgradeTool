@@ -172,13 +172,21 @@
               <DockPanel>
                 <Image Source="{StaticResource GlyphDevice}" Width="36" Height="36" Margin="0,0,16,0" VerticalAlignment="Center"/>
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                  <TextBlock x:Name="TxtFree" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                  <TextBlock Text="free on C:" Style="{StaticResource Sub}" HorizontalAlignment="Right"/>
-                  <Button Style="{StaticResource BtnLink}" Content="Free Up Space…" FontSize="12" HorizontalAlignment="Right" Click="BtnCleanup_Click"/>
+                  <TextBlock Text="Upgrade to" Style="{StaticResource Sub}" HorizontalAlignment="Right" Margin="0,0,0,4"/>
+                  <Border Background="#E3E3E8" CornerRadius="7" Padding="2" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" AutomationProperties.Name="Upgrade to">
+                      <RadioButton x:Name="SegWin10" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 10 22H2 + ESU" Checked="Target_Checked"/>
+                      <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11 26H2" Checked="Target_Checked"/>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock x:Name="TxtDeviceName" Style="{StaticResource Title2}"/>
                   <TextBlock x:Name="TxtDeviceOs" Style="{StaticResource Sub}"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                    <TextBlock x:Name="TxtFree" Style="{StaticResource Sub}" TextWrapping="NoWrap" Margin="0,0,10,0"/>
+                    <Button Style="{StaticResource BtnLink}" Content="Free Up Space…" FontSize="12" Click="BtnCleanup_Click"/>
+                  </StackPanel>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -604,6 +612,20 @@
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}">
                     <DockPanel>
+                      <Border DockPanel.Dock="Right" Background="#E3E3E8" CornerRadius="7" Padding="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" AutomationProperties.Name="Windows version">
+                          <RadioButton x:Name="SegBuildWin10" Style="{StaticResource Segment}" GroupName="BuildTarget" Content="Windows 10 22H2" Checked="BuildTarget_Checked"/>
+                          <RadioButton x:Name="SegBuildWin11" Style="{StaticResource Segment}" GroupName="BuildTarget" Content="Windows 11 26H2" Checked="BuildTarget_Checked"/>
+                        </StackPanel>
+                      </Border>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Windows version"/>
+                        <TextBlock Text="Each device's operator picks which ISO to upgrade with." Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
                       <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Margin="12,0,0,0" Click="BtnSourceIso_Click"/>
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Stock ISO"/>
@@ -623,7 +645,7 @@
                       </StackPanel>
                     </DockPanel>
                   </Border>
-                  <Border Style="{StaticResource Row}">
+                  <Border x:Name="RowFromMicrosoft" Style="{StaticResource Row}">
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Download…" Margin="12,0,0,0" Click="BtnFromMicrosoft_Click"/>
                       <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center"
@@ -680,6 +702,19 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2">
+              <StackPanel x:Name="SecSupport" Visibility="Collapsed">
+                <TextBlock Text="Support" Style="{StaticResource SectionHeader}"/>
+                <Border Style="{StaticResource Group}">
+                  <Border Style="{StaticResource FirstRow}">
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="No Extended Security Updates needed"/>
+                      <TextBlock Style="{StaticResource Sub}"
+                                 Text="Windows 11 26H2 gets updates until October 2028 (Pro) and October 2029 (Enterprise). The image gets the newest cumulative update with its checkpoint update, and the newest Setup and Safe OS updates."/>
+                    </StackPanel>
+                  </Border>
+                </Border>
+              </StackPanel>
+              <StackPanel x:Name="SecEsu">
               <TextBlock Text="Extended Security Updates" Style="{StaticResource SectionHeader}"/>
               <Border Style="{StaticResource Group}">
                 <StackPanel>
@@ -719,6 +754,8 @@
                   </StackPanel>
                 </StackPanel>
               </Border>
+
+              </StackPanel>
 
               <TextBlock Text="On Each Device" Style="{StaticResource SectionHeader}"/>
               <Border Style="{StaticResource Group}">
