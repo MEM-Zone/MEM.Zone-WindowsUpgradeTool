@@ -543,6 +543,35 @@ namespace Win10Upgrade.Tests
                 "summary");
         }
 
+        public static void MicrosoftImageCatalog()
+        {
+            // Shape of products.xml from the Media Creation Tool catalog (2026-11-18), trimmed to two files.
+            const string xml = @"<MCT><Catalogs><Catalog version=""1.4.1""><PublishedMedia id="""" release=""""><Files>
+              <File id=""""><FileName>19045.3803.231204-0204.22h2_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FileName>
+                <LanguageCode>en-us</LanguageCode><Edition>Professional</Edition><Architecture>x64</Architecture><Size>4164077935</Size>
+                <Sha1>aaaa</Sha1><FilePath>http://dl.delivery.mp.microsoft.com/a/consumer.esd</FilePath></File>
+              <File id=""""><FileName>19045.3803.231204-0204.22h2_release_svc_refresh_CLIENTBUSINESS_VOL_x64FRE_en-us.esd</FileName>
+                <LanguageCode>en-us</LanguageCode><Edition>Enterprise</Edition><Architecture>x64</Architecture><Size>4042148073</Size>
+                <Sha1>F25B51B55657C2117F9DF01D4C7F76D17061A401</Sha1>
+                <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/455b6b1a/business.esd</FilePath></File>
+            </Files></PublishedMedia></Catalog></Catalogs></MCT>";
+            var image = MediaCatalog.BusinessImage(xml, "EN-US", "x64");
+            Assert.True(image.FileName.Contains("CLIENTBUSINESS_VOL"), "business image, not consumer");
+            Assert.Equal("19045.3803", image.Build, "build");
+            Assert.Equal("f25b51b55657c2117f9df01d4c7f76d17061a401", image.Sha1, "SHA-1 lowercased");
+            Assert.Equal(4042148073L, image.Size, "size");
+            Assert.True(MediaCatalog.BusinessImage(xml, "de-de", "x64") == null, "no such language");
+
+            var names = MediaCatalog.ImageNames("NAME|1|Windows Setup Media\r\nNAME|2|Microsoft Windows PE (x64)\r\nNAME|4|Windows 10 Pro\r\n");
+            Assert.Equal("Windows 10 Pro", names[4], "edition");
+            Assert.Equal(3, names.Count, "three images");
+
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o" }).Error == null, "no ISO needed");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/ISO", "a", "/Out", "o" }).Error.Contains("either"), "not both");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Language", "de-de" }).Error.Contains("/FromMicrosoft"), "language needs it");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Arch", "arm64" }).Error.Contains("/Arch"), "x64 or x86");
+        }
+
         public static void PatchLevelParsers()
         {
             const string dism = "Deployment Image Servicing and Management tool\r\n\r\n" +
