@@ -1,0 +1,383 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using Win10Upgrade.Core;
+using Win10Upgrade.Platform;
+
+namespace Win10Upgrade.Gui
+{
+    /// <summary>Build ISO: the settings, the build as it runs, and the finished deployment folder with the ways to hand it out.</summary>
+    internal partial class MainWindow
+    {
+        private string _sourceIso;
+        private string _out;
+        private string _msuFolder;
+        private string _readyIso;
+        private bool _buildRunning;
+
+        private void InitBuild()
+        {
+            _sourceIso = Existing(_settings.SourceIso) ?? IsoIn(ExeDir, built: false);
+            _out = Existing(_settings.Out) ?? ExeDir;
+            var strip = _settings.StripEditions ?? new List<string>();
+            ChkKeepPro.IsChecked = !strip.Contains("Professional");
+            ChkKeepEnterprise.IsChecked = !strip.Contains("Enterprise");
+            ChkMsuFolder.IsChecked = _settings.UseMsuFolder;
+            ChkMsuOnly.IsChecked = _settings.MsuFolderOnly;
+            _msuFolder = _settings.MsuFolder;
+            ChkDotNet.IsChecked = !_settings.NoDotNet;
+            ChkEsu.IsChecked = _settings.Esu;
+            SelectRestarts(_settings.Restarts);
+            TxtEsuYear.Text = $"ESU is cumulative: Year 1 and every later year bought. Year {Keys.EsuYearFor(DateTime.Today)} is in effect now.";
+            MsuFolder_Changed(null, null);
+            Esu_Changed(null, null);
+            RefreshBuildSetup();
+        }
+
+        private void SaveBuildSettings()
+        {
+            _settings.SourceIso = Optional(_sourceIso);
+            _settings.Out = Optional(_out);
+            _settings.StripEditions = new[] { "Professional", "Enterprise" }.Where(e => !SelectedEditions().Contains(e)).ToList();
+            _settings.UseMsuFolder = ChkMsuFolder.IsChecked == true;
+            _settings.MsuFolderOnly = ChkMsuOnly.IsChecked == true;
+            _settings.MsuFolder = Optional(_msuFolder);
+            _settings.NoDotNet = ChkDotNet.IsChecked != true;
+            _settings.Esu = ChkEsu.IsChecked == true;
+            _settings.Restarts = SelectedRestarts();
+        }
+
+        private void PrefillBuild(Options o)
+        {
+            _sourceIso = o.Iso ?? _sourceIso;
+            _out = o.Out ?? _out;
+            if (o.Editions != null)
+            {
+                ChkKeepPro.IsChecked = o.Editions.Contains("Professional");
+                ChkKeepEnterprise.IsChecked = o.Editions.Contains("Enterprise");
+            }
+            if (o.MsuFolder != null)
+            {
+                ChkMsuFolder.IsChecked = true;
+                _msuFolder = o.MsuFolder;
+            }
+            ChkMsuOnly.IsChecked = o.NoCatalog;
+            ChkDotNet.IsChecked = !o.NoDotNet;
+            ChkEsu.IsChecked = o.Esu;
+            if (o.Restarts != null) SelectRestarts(o.Restarts);
+            RefreshBuildSetup();
+        }
+
+        private void RefreshBuildSetup()
+        {
+            if (TxtSourceIso == null) return;
+            TxtSourceIso.Text = _sourceIso ?? "None chosen";
+            TxtMsuFolder.Text = _msuFolder ?? "No folder chosen";
+            TxtOut.Text = _out ?? "None chosen";
+            TxtOutSub.Text = OutSpace();
+            TxtBuildResults.Text = !ResultsConfigured ? "Next to the tool · set in All Devices"
+                : _settings.ResultsKind == KindShare ? ResultsRoot + " · set in All Devices" : "Next to the tool on each device · set in All Devices";
+            BtnLastBuild.Visibility = Show(_page == Page.BuildSetup && LastBuild() != null);
+        }
+
+        private string OutSpace()
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(_out) || Fs.IsNetworkPath(_out)) return "The ISO, its settings, the keys and the tool go here.";
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_out)));
+                return $"The ISO, its settings, the keys and the tool go here. {drive.Name.TrimEnd('\\')} has {Text.Gb(drive.AvailableFreeSpace)} free; a build needs 40 GB.";
+            }
+            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)
+            {
+                return "The ISO, its settings, the keys and the tool go here.";
+            }
+        }
+
+        private string SelectedRestarts() => (CmbRestarts.SelectedItem as ComboBoxItem)?.Tag as string ?? RestartPolicy.WhenSignedOut;
+
+        private void SelectRestarts(string policy) =>
+            CmbRestarts.SelectedItem = CmbRestarts.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == policy) ?? CmbRestarts.Items[0];
+
+        private List<string> SelectedEditions()
+        {
+            var editions = new List<string>();
+            if (ChkKeepPro.IsChecked == true) editions.Add("Professional");
+            if (ChkKeepEnterprise.IsChecked == true) editions.Add("Enterprise");
+            return editions;
+        }
+
+        private Page BuildPage() => _buildRunning ? Page.BuildRunning
+            : _readyIso != null && File.Exists(_readyIso) ? Page.BuildReady : Page.BuildSetup;
+
+        private string LastBuild() => IsoIn(_out, built: true);
+
+        private void MsuFolder_Changed(object sender, RoutedEventArgs e)
+        {
+            if (PnlMsuFolder != null) PnlMsuFolder.Visibility = Show(ChkMsuFolder.IsChecked == true);
+        }
+
+        private void Esu_Changed(object sender, RoutedEventArgs e)
+        {
+            if (PnlEsuKeys != null) PnlEsuKeys.Visibility = Show(ChkEsu.IsChecked == true);
+        }
+
+        private void BtnSourceIso_Click(object sender, RoutedEventArgs e)
+        {
+            var iso = PickIso(_sourceIso ?? _out, "Stock Windows 10 22H2 ISO (business editions)");
+            if (iso == null) return;
+            _sourceIso = iso;
+            RefreshBuildSetup();
+        }
+
+        private void BtnMsuFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var folder = PickFolder(_msuFolder, "Folder with update packages (.msu)");
+            if (folder == null) return;
+            _msuFolder = folder;
+            RefreshBuildSetup();
+        }
+
+        private void BtnOut_Click(object sender, RoutedEventArgs e)
+        {
+            var folder = PickFolder(_out, "Folder for the ISO, its settings, the keys and the tool");
+            if (folder == null) return;
+            _out = folder;
+            RefreshBuildSetup();
+        }
+
+        private void BtnFromMicrosoft_Click(object sender, RoutedEventArgs e)
+        {
+            var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
+            var arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
+            if (!SheetWindow.Ask(this, "Download Microsoft's public Windows 10 22H2 image?",
+                    $"A last resort when no stock ISO is at hand: build 19045.3803 (December 2023), {language} {arch}, about 4 GB. It is verified, then patched like any ISO. " +
+                    "For another language, run: Win10Upgrade patch-iso /FromMicrosoft /Language xx-xx /Out <folder>",
+                    "Download and Build", glyph: Glyph("GlyphInfo")))
+                return;
+            RunBuild(fromMicrosoft: true);
+        }
+
+        private void BtnBuild_Click(object sender, RoutedEventArgs e) => RunBuild();
+
+        private void RunBuild(bool fromMicrosoft = false)
+        {
+            bool esu = ChkEsu.IsChecked == true;
+            bool folder = ChkMsuFolder.IsChecked == true;
+            var o = new Options
+            {
+                Command = Command.PatchIso,
+                Iso = fromMicrosoft ? null : _sourceIso,
+                FromMicrosoft = fromMicrosoft,
+                Out = _out,
+                // Both ticked is the default: keep whichever of the two the ISO has.
+                Editions = SelectedEditions().Count == 2 ? null : SelectedEditions(),
+                MsuFolder = folder ? _msuFolder : null,
+                NoCatalog = folder && ChkMsuOnly.IsChecked == true,
+                NoDotNet = ChkDotNet.IsChecked != true,
+                Esu = esu,
+                ResultShare = _settings.ResultsKind == KindShare ? ResultsRoot : null,
+                Restarts = SelectedRestarts(),
+            };
+            if (!fromMicrosoft && (o.Iso == null || !File.Exists(o.Iso)))
+            {
+                Problem("Choose the stock ISO", "The Windows 10 22H2 business ISO to build from, or download Microsoft's public image as a last resort.");
+                return;
+            }
+            if (string.IsNullOrEmpty(o.Out))
+            {
+                Problem("Choose where to save", "A folder for the ISO, its settings, the keys and the tool.");
+                return;
+            }
+            if (folder && (o.MsuFolder == null || !Directory.Exists(o.MsuFolder)))
+            {
+                Problem("Choose the update folder", "Choose the folder with the .msu packages, or turn off \"Add packages from a folder\".");
+                return;
+            }
+            if (esu)
+            {
+                // Trailing empty years are fine; a gap isn't: ESU is cumulative.
+                o.EsuMaks = new[] { PwdEsu1.Password, PwdEsu2.Password, PwdEsu3.Password }.Select(k => k.Trim()).ToList();
+                while (o.EsuMaks.Count > 0 && o.EsuMaks[o.EsuMaks.Count - 1].Length == 0) o.EsuMaks.RemoveAt(o.EsuMaks.Count - 1);
+                var problem = EsuBlob.Problem(o.EsuMaks);
+                if (problem != null)
+                {
+                    Problem("Check the ESU keys", problem);
+                    return;
+                }
+            }
+            Start(o);
+        }
+
+        private void ShowBuildFacts(Options o)
+        {
+            LstBuildFacts.ItemsSource = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("Source", o.FromMicrosoft ? "Microsoft's public 22H2 image" : Path.GetFileName(o.Iso)),
+                new KeyValuePair<string, string>("Save to", o.Out),
+                new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
+                new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
+                new KeyValuePair<string, string>("ESU keys", o.EsuMaks == null ? "Not included" : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}"))),
+                new KeyValuePair<string, string>("Device restarts", ((CmbRestarts.SelectedItem as ComboBoxItem)?.Content as string) ?? ""),
+                new KeyValuePair<string, string>("Results", o.ResultShare ?? "Next to the tool"),
+            };
+        }
+
+        private void RefreshBuildReady()
+        {
+            _readyIso = _readyIso != null && File.Exists(_readyIso) ? _readyIso : LastBuild();
+            if (_readyIso == null)
+            {
+                if (_page == Page.BuildReady) ShowPage(Page.BuildSetup);
+                return;
+            }
+            var manifest = ReadShared<MediaManifest>(_readyIso + PackageIndex.ManifestSuffix);
+            var size = new FileInfo(_readyIso).Length;
+            TxtReadySub.Text = string.Join(" · ", new[]
+            {
+                manifest != null ? $"Windows 10 22H2 19045.{manifest.ImageUbr}" : null,
+                Text.Gb(size),
+                $"built {Ago(Utc(manifest?.CreatedUtc) ?? File.GetLastWriteTimeUtc(_readyIso))}",
+                manifest?.Sha256 != null ? "hash recorded" : null,
+            }.Where(p => p != null));
+            var folder = Path.GetDirectoryName(_readyIso);
+            TxtKitHeader.Text = "Deployment Folder · " + folder;
+            var kit = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("Win10Upgrade.exe", File.Exists(Path.Combine(folder, "Win10Upgrade.exe")) ? "The tool. Devices run it from here." : "Missing: copy the tool here."),
+                new KeyValuePair<string, string>(Path.GetFileName(_readyIso), "Windows and the post-install updates"),
+                new KeyValuePair<string, string>("…iso" + PackageIndex.ManifestSuffix, "Settings: restarts, results location, the ISO's hash"),
+            };
+            if (File.Exists(_readyIso + PackageIndex.EsuSuffix))
+                kit.Add(new KeyValuePair<string, string>("…iso" + PackageIndex.EsuSuffix, manifest?.EsuYear > 0 ? $"ESU keys, Year 1 to {manifest.EsuYear}, scrambled" : "ESU keys, scrambled"));
+            kit.Add(new KeyValuePair<string, string>(@"Results\", "Where devices report back"));
+            LstKit.ItemsSource = kit;
+        }
+
+        private void BtnNewBuild_Click(object sender, RoutedEventArgs e) => ShowPage(Page.BuildSetup);
+
+        private void BtnLastBuild_Click(object sender, RoutedEventArgs e)
+        {
+            _readyIso = LastBuild();
+            ShowPage(Page.BuildReady);
+        }
+
+        private void BtnShowBuild_Click(object sender, RoutedEventArgs e)
+        {
+            if (_readyIso != null) ShowInExplorer(_readyIso);
+        }
+
+        private void BtnCreateStick_Click(object sender, RoutedEventArgs e)
+        {
+            if (_readyIso == null) return;
+            long total = new[] { Paths.RunningExe, _readyIso, _readyIso + PackageIndex.ManifestSuffix, _readyIso + PackageIndex.EsuSuffix }
+                .Where(File.Exists).Sum(f => new FileInfo(f).Length);
+            long iso = new FileInfo(_readyIso).Length;
+            var drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).ToList();
+            if (drives.Count == 0)
+            {
+                Problem("Plug in a USB stick", $"It needs {Text.Gb(total)} free, formatted exFAT or NTFS (FAT32 can't hold the ISO).");
+                return;
+            }
+            var list = new StackPanel();
+            var choices = new List<RadioButton>();
+            foreach (var d in drives)
+            {
+                var problem = DeploymentRules.UpgradeStickProblem(d.DriveFormat, d.AvailableFreeSpace, iso, total);
+                var radio = new RadioButton
+                {
+                    GroupName = "Stick",
+                    Tag = d.Name.Substring(0, 1),
+                    Content = new StackPanel
+                    {
+                        Children =
+                        {
+                            new TextBlock { Text = $"{d.Name.TrimEnd('\\')} {d.VolumeLabel}" },
+                            new TextBlock { Text = $"{Text.Gb(d.AvailableFreeSpace)} free · {d.DriveFormat}" + (problem != null ? " · " + problem : ""), Style = (Style)FindResource("Sub") },
+                        },
+                    },
+                    IsChecked = choices.Count == 0,
+                    Margin = new Thickness(0, 2, 0, 2),
+                };
+                choices.Add(radio);
+                list.Children.Add(SheetWindow.Row(radio, choices.Count == 1));
+            }
+            var body = new StackPanel { Children = { SheetWindow.Group(list), SheetWindow.Note("Check and scan results are saved on the stick. Final upgrade results stay on each device, or go to the share the build names.") } };
+            string letter = null;
+            if (!SheetWindow.Ask(this, "Copy the deployment folder to a USB stick?",
+                    "On each device, run Win10Upgrade.exe from the stick. It mounts the ISO and upgrades in place; nothing boots from the stick, and it can be unplugged once Setup has staged.",
+                    "Copy to Stick", body: body, validate: () =>
+                    {
+                        var chosen = choices.FirstOrDefault(c => c.IsChecked == true);
+                        if (chosen == null) return "Choose a stick.";
+                        var d = drives[choices.IndexOf(chosen)];
+                        letter = (string)chosen.Tag;
+                        return DeploymentRules.UpgradeStickProblem(d.DriveFormat, d.AvailableFreeSpace, iso, total);
+                    }))
+                return;
+            Start(new Options { Command = Command.Stick, Iso = _readyIso, Drive = letter });
+        }
+
+        private void BtnCreateBoot_Click(object sender, RoutedEventArgs e)
+        {
+            if (_readyIso == null) return;
+            var drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).ToList();
+            if (drives.Count == 0)
+            {
+                Problem("Plug in a USB stick", $"At least {Text.Gb(DeploymentRules.BootStickMinBytes)}. Everything on it is erased.");
+                return;
+            }
+            var list = new StackPanel();
+            var choices = new List<RadioButton>();
+            foreach (var d in drives)
+            {
+                var radio = new RadioButton
+                {
+                    GroupName = "Boot",
+                    Tag = d.Name.Substring(0, 1),
+                    Content = new TextBlock { Text = $"{d.Name.TrimEnd('\\')} {d.VolumeLabel} · {Text.Gb(d.TotalSize)} · everything on it is erased" },
+                    IsChecked = choices.Count == 0,
+                    Margin = new Thickness(0, 2, 0, 2),
+                };
+                choices.Add(radio);
+                list.Children.Add(SheetWindow.Row(radio, choices.Count == 1));
+            }
+            var typed = new TextBox { Style = (Style)FindResource("Field"), Width = 60 };
+            var confirm = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+            DockPanel.SetDock(typed, Dock.Right);
+            confirm.Children.Add(typed);
+            confirm.Children.Add(new TextBlock { Text = "Type the stick's drive letter to confirm it may be erased", VerticalAlignment = VerticalAlignment.Center });
+            var body = new StackPanel
+            {
+                Children =
+                {
+                    SheetWindow.Group(list),
+                    new Border { Height = 12 },
+                    SheetWindow.Facts(new[]
+                    {
+                        new KeyValuePair<string, string>("Holds", "Windows only: no tool, keys or settings"),
+                        new KeyValuePair<string, string>("Boots", "UEFI and legacy BIOS (FAT32, the image split in parts)"),
+                    }),
+                    confirm,
+                },
+            };
+            string letter = null;
+            if (!SheetWindow.Ask(this, "Erase the stick and make a bootable Windows stick?",
+                    "For emergencies only: a clean install or recovery when a device can't upgrade in place. Apps, files and settings on that device don't survive a clean install.",
+                    "Erase and Create", SheetRole.Destructive, Glyph("GlyphWarning"), body, () =>
+                    {
+                        var chosen = choices.FirstOrDefault(c => c.IsChecked == true);
+                        if (chosen == null) return "Choose a stick.";
+                        letter = (string)chosen.Tag;
+                        return string.Equals(typed.Text.Trim().TrimEnd(':'), letter, StringComparison.OrdinalIgnoreCase)
+                            ? null : $"Type {letter} to confirm that {letter}: may be erased.";
+                    }))
+                return;
+            Start(new Options { Command = Command.BootStick, Iso = _readyIso, Drive = letter, Yes = true });
+        }
+    }
+}

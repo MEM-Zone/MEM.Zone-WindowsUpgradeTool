@@ -13,7 +13,7 @@ namespace Win10Upgrade.Gui
         private static readonly string File =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Win10Upgrade", "settings.json");
 
-        [DataMember(Order = 1)] public string Tab { get; set; }
+        [DataMember(Order = 1)] public string Page { get; set; }
         [DataMember(Order = 2)] public string Media { get; set; }
         [DataMember(Order = 3)] public bool IgnoreWarnings { get; set; }
         [DataMember(Order = 4)] public string SourceIso { get; set; }
@@ -27,7 +27,9 @@ namespace Win10Upgrade.Gui
         [DataMember(Order = 11)] public bool Esu { get; set; }
         [DataMember(Order = 12)] public string ResultShare { get; set; }
         [DataMember(Order = 13)] public string Restarts { get; set; }
+        /// <summary>Where All Devices reads and builds point devices: a share, a USB stick's Results folder, or next to the tool.</summary>
         [DataMember(Order = 14)] public string ResultsFolder { get; set; }
+        [DataMember(Order = 15)] public string ResultsKind { get; set; }
 
         public static WindowSettings Load()
         {

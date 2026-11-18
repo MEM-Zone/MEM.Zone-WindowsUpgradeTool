@@ -1,485 +1,905 @@
 <!--
-    Fixed window sized to its content. The three panels share one grid cell and the hidden ones keep their space, so the
-    window fits the largest panel and switching never resizes it. Lists have fixed heights for the same reason.
+    One fixed window: a sidebar (This Device, Status; Tools: All Devices, Build ISO), a header with the page's actions,
+    a progress card shared by every command, the page, and a footer with the page's default button. Pages share one
+    grid cell; the content scrolls inside the fixed window.
 -->
 <Window x:Class="Win10Upgrade.Gui.MainWindow"
         x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MEM.Zone - Windows 10 22H2 Upgrade"
+        Title="Windows Upgrade Tool"
         Icon="pack://application:,,,/Win10Upgrade;component/Assets/MEM.Zone.ico"
-        SizeToContent="WidthAndHeight" ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
-        Background="#0D211D" Foreground="#DEF9F3" FontFamily="Segoe UI" FontSize="13">
+        Width="1180" Height="780" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="White" Foreground="{StaticResource Label}" FontFamily="Segoe UI" FontSize="13">
   <Window.Resources>
-    <GridLength x:Key="LabelWidth">96</GridLength>
-    <GridLength x:Key="ColumnWidth">440</GridLength>
-    <GridLength x:Key="RowHeight">34</GridLength>
-    <DataTemplate x:Key="FieldTemplate">
-      <Grid Margin="0,2">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="130"/>
-          <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Text="{Binding Label}" Style="{StaticResource FieldLabel}" VerticalAlignment="Top"/>
-        <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
-      </Grid>
+    <DataTemplate x:Key="FactRow">
+      <Border Style="{StaticResource Row}" MinHeight="34" Padding="14,6">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="180"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Key}" Style="{StaticResource Key}" VerticalAlignment="Top"/>
+          <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="TimelineRow">
+      <Border Style="{StaticResource Row}" MinHeight="34" Padding="14,6">
+        <DockPanel>
+          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          <TextBlock Text="{Binding Text}" FontWeight="{Binding Weight}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
     </DataTemplate>
   </Window.Resources>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="220"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
 
-  <!-- Scrolls only when FitScreen had to cap the height on a small screen -->
-  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <Grid Margin="20,14,20,16" Width="896">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/>
-    </Grid.RowDefinitions>
-
-    <!-- Header: brand, tabs, version -->
-    <Grid Margin="0,0,0,12">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="Auto"/>
-      </Grid.ColumnDefinitions>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Image x:Name="Logo" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="Windows 10 22H2 Upgrade" FontSize="18" FontWeight="SemiBold"/>
-          <TextBlock Text="MEM.Zone" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Turquoise}" Margin="1,1,0,0"/>
-        </StackPanel>
-      </StackPanel>
-      <StackPanel Grid.Column="1" x:Name="PnlTabs" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="36,0,0,0">
-        <RadioButton x:Name="RbTabDevice" Content="This device" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
-        <RadioButton x:Name="RbTabBuild" Content="Build ISO" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
-        <RadioButton x:Name="RbTabStatus" Content="Status" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
-        <RadioButton x:Name="RbTabResults" Content="Results" GroupName="Tabs" Style="{StaticResource TabButton}" Checked="Tab_Checked"/>
-      </StackPanel>
-      <TextBlock Grid.Column="3" x:Name="TxtVersion" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-    </Grid>
-
-    <Grid Grid.Row="1" x:Name="PnlBody">
-      <!-- This device: check, scan, upgrade, free up space -->
-      <Grid x:Name="PanelDevice">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="*"/>
-          <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="{StaticResource ColumnWidth}"/>
-          <ColumnDefinition Width="16"/>
-          <ColumnDefinition Width="{StaticResource ColumnWidth}"/>
-        </Grid.ColumnDefinitions>
-
+    <!-- Sidebar -->
+    <Border Background="{StaticResource Sidebar}" BorderBrush="{StaticResource SidebarBorder}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="10,16,10,14">
+        <TextBlock x:Name="TxtVersion" DockPanel.Dock="Bottom" Style="{StaticResource Sub}" Margin="8,0"/>
         <StackPanel>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <TextBlock Text="DEVICE" Style="{StaticResource CardTitle}"/>
-              <TextBlock x:Name="TxtDevice" TextWrapping="Wrap"/>
-            </StackPanel>
-          </Border>
-
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <TextBlock Text="INSTALLATION MEDIA: ISO OR FOLDER" Style="{StaticResource CardTitle}"/>
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="TxtIso"/>
-                <Button Grid.Column="1" Content="ISO..." Style="{StaticResource InlineButton}" Click="BtnIso_Click"/>
-                <Button Grid.Column="2" Content="Folder..." Style="{StaticResource InlineButton}" Click="BtnMediaFolder_Click"/>
-              </Grid>
-              <TextBlock Style="{StaticResource Hint}" Text="An ISO from 'Build ISO' is checked against its .manifest.json."/>
-            </StackPanel>
-          </Border>
-
-          <Border Style="{StaticResource Card}" Margin="0">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="{StaticResource LabelWidth}"/>
-                <ColumnDefinition Width="*"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.ColumnSpan="2" Text="OPTIONS" Style="{StaticResource CardTitle}"/>
-              <TextBlock Grid.Row="1" Text="Pro key" Style="{StaticResource FieldLabel}"/>
-              <PasswordBox Grid.Row="1" Grid.Column="1" x:Name="PwdProKey" VerticalAlignment="Center"/>
-              <TextBlock Grid.Row="2" Grid.Column="1" x:Name="TxtProKeyHint" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-              <TextBlock Grid.Row="3" Text="Temp drive" Style="{StaticResource FieldLabel}" VerticalAlignment="Top" Margin="0,4,12,0"/>
-              <WrapPanel Grid.Row="3" Grid.Column="1" x:Name="PnlTempDrive"/>
-              <CheckBox Grid.Row="4" Grid.Column="1" x:Name="ChkIgnoreWarnings" Content="Ignore dismissible compatibility warnings"/>
-            </Grid>
-          </Border>
-        </StackPanel>
-
-        <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0">
-          <Grid>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-            <TextBlock Text="CHECKS" Style="{StaticResource CardTitle}"/>
-            <TextBlock Grid.Row="1" x:Name="TxtChecksEmpty" Style="{StaticResource Hint}"
-                       Text="Choose the media, then Check to see whether this device can be upgraded."/>
-            <ListBox Grid.Row="1" x:Name="LstChecks" Height="290" VerticalAlignment="Top" HorizontalContentAlignment="Stretch">
-              <ListBox.ItemTemplate>
-                <DataTemplate>
-                  <Grid Margin="0,3">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="54"/>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Button Grid.Column="2" Content="{Binding FixLabel}" Tag="{Binding Fix}" Visibility="{Binding FixVisibility}"
-                            Style="{StaticResource SmallButton}" VerticalAlignment="Top" Margin="8,0,0,0" Click="BtnFix_Click"/>
-                    <TextBlock Text="{Binding Tag}" Foreground="{Binding Brush}" FontFamily="Consolas" FontWeight="SemiBold"/>
-                    <StackPanel Grid.Column="1">
-                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
-                      <TextBlock Text="{Binding Detail}" Visibility="{Binding DetailVisibility}" Style="{StaticResource Hint}" Margin="0,1,0,0"/>
-                    </StackPanel>
-                  </Grid>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </Grid>
-        </Border>
-
-        <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,10,0,0">
-          <StackPanel Orientation="Horizontal">
-            <Button Content="Check" Style="{StaticResource SecondaryButton}" Click="BtnCheck_Click"
-                    ToolTip="Checks edition, media, image, key, disk, power and pending restart, changing nothing; the report goes to the results folder"/>
-            <Button x:Name="BtnScan" Content="Compatibility scan" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnScan_Click"
-                    IsEnabled="False" ToolTipService.ShowOnDisabled="True"
-                    ToolTip="Setup /Compat ScanOnly, no changes (10-30 minutes). Unlocks once Check passes with these settings."/>
-            <Button Content="Free up space" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnCleanup_Click"
-                    ToolTip="Component store repair (when Windows Update is reachable) and cleanup, Disk Cleanup (safe handlers only), Windows Update download cache, ConfigMgr cache. Windows.old stays until the upgrade is confirmed."/>
+          <StackPanel Orientation="Horizontal" Margin="8,0,0,14">
+            <Image x:Name="Logo" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"/>
+            <TextBlock Text="Windows Upgrade Tool" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
           </StackPanel>
-          <Button x:Name="BtnUpgrade" HorizontalAlignment="Right" Content="Upgrade" Style="{StaticResource PrimaryButton}" Click="BtnUpgrade_Click"
-                  IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Unlocks once Check passes with these settings."/>
-        </Grid>
-      </Grid>
-
-      <!-- Build ISO: patch-iso, on a technician PC -->
-      <Grid x:Name="PanelBuild" Visibility="Hidden">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="*"/>
-          <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="{StaticResource ColumnWidth}"/>
-          <ColumnDefinition Width="16"/>
-          <ColumnDefinition Width="{StaticResource ColumnWidth}"/>
-        </Grid.ColumnDefinitions>
-
-        <StackPanel>
-          <Border Style="{StaticResource Card}">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="{StaticResource LabelWidth}"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.ColumnSpan="3" Text="SOURCE AND OUTPUT" Style="{StaticResource CardTitle}"/>
-              <TextBlock Grid.Row="1" Text="Stock ISO" Style="{StaticResource FieldLabel}"/>
-              <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtSourceIso" VerticalAlignment="Center"
-                       ToolTip="The business (volume licensing) Windows 10 22H2 ISO. Empty: Microsoft's public image is offered as a last resort."/>
-              <Button Grid.Row="1" Grid.Column="2" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnSourceIso_Click"/>
-              <TextBlock Grid.Row="2" Text="Output folder" Style="{StaticResource FieldLabel}"/>
-              <TextBox Grid.Row="2" Grid.Column="1" x:Name="TxtOut" VerticalAlignment="Center" ToolTip="Needs 40 GB free while building"/>
-              <Button Grid.Row="2" Grid.Column="2" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnOut_Click"/>
-              <TextBlock Grid.Row="3" Text="Keep" Style="{StaticResource FieldLabel}"/>
-              <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal">
-                <CheckBox x:Name="ChkKeepPro" Content="Pro" Margin="0,4,18,4" IsChecked="True"/>
-                <CheckBox x:Name="ChkKeepEnterprise" Content="Enterprise" IsChecked="True"/>
-              </StackPanel>
-              <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Hint}"
-                         Text="Every other index is stripped. Pro also upgrades Home devices, Enterprise also LTSB/LTSC."/>
-            </Grid>
-          </Border>
-
-          <Border Style="{StaticResource Card}" Margin="0">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="{StaticResource LabelWidth}"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.ColumnSpan="3" Text="UPDATES" Style="{StaticResource CardTitle}"/>
-              <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Margin="0,0,0,2"
-                         Text="Downloaded from Microsoft: the newest cumulative update, KB5072653, .NET and the enablement package."/>
-              <CheckBox Grid.Row="2" Grid.ColumnSpan="3" x:Name="ChkMsuFolder" Checked="MsuFolder_Changed" Unchecked="MsuFolder_Changed"
-                        Content="Add packages from a folder"
-                        ToolTip="For packages this PC can't download, e.g. without internet access or for ARM64"/>
-              <TextBlock Grid.Row="3" x:Name="LblMsuFolder" Text="Folder" Style="{StaticResource FieldLabel}"/>
-              <TextBox Grid.Row="3" Grid.Column="1" x:Name="TxtMsuFolder" VerticalAlignment="Center"/>
-              <Button Grid.Row="3" Grid.Column="2" x:Name="BtnMsuFolder" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnMsuFolder_Click"/>
-              <CheckBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" x:Name="ChkMsuOnly" Content="Folder only, no downloads"/>
-              <CheckBox Grid.Row="5" Grid.ColumnSpan="3" x:Name="ChkNoDotNet" Content="Skip the .NET Framework update"/>
-            </Grid>
-          </Border>
-        </StackPanel>
-
-        <StackPanel Grid.Column="2">
-          <Border Style="{StaticResource Card}">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="{StaticResource LabelWidth}"/>
-                <ColumnDefinition Width="*"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.ColumnSpan="2" Text="EXTENDED SECURITY UPDATES" Style="{StaticResource CardTitle}"/>
-              <CheckBox Grid.Row="1" Grid.ColumnSpan="2" x:Name="ChkEsu" Content="Include the ESU keys"/>
-              <TextBlock Grid.Row="2" Text="Year 1 MAK" Style="{StaticResource FieldLabel}"/>
-              <PasswordBox Grid.Row="2" Grid.Column="1" x:Name="PwdEsu1" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=ChkEsu}"/>
-              <TextBlock Grid.Row="3" Text="Year 2 MAK" Style="{StaticResource FieldLabel}"/>
-              <PasswordBox Grid.Row="3" Grid.Column="1" x:Name="PwdEsu2" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=ChkEsu}"/>
-              <TextBlock Grid.Row="4" Text="Year 3 MAK" Style="{StaticResource FieldLabel}"/>
-              <PasswordBox Grid.Row="4" Grid.Column="1" x:Name="PwdEsu3" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=ChkEsu}"/>
-              <TextBlock Grid.Row="5" Grid.ColumnSpan="2" x:Name="TxtEsuHint" Style="{StaticResource Hint}"/>
-            </Grid>
-          </Border>
-
-          <Border Style="{StaticResource Card}" Margin="0">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="{StaticResource LabelWidth}"/>
-                <ColumnDefinition Width="*"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="{StaticResource RowHeight}"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.ColumnSpan="2" Text="ON THE UPGRADED DEVICES" Style="{StaticResource CardTitle}"/>
-              <TextBlock Grid.Row="1" Text="Result share" Style="{StaticResource FieldLabel}"/>
-              <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtResultShare" VerticalAlignment="Center" ToolTip="\\server\share"/>
-              <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Hint}" Margin="0,0,0,6"
-                         Text="Optional. Empty: each device writes to a Results folder next to the exe it was started from. A share needs write access for Domain Computers."/>
-              <TextBlock Grid.Row="3" Text="Restarts" Style="{StaticResource FieldLabel}"/>
-              <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
-                <RadioButton x:Name="RbRestartSignedOut" Content="Signed out only" GroupName="Restarts" IsChecked="True"/>
-                <RadioButton x:Name="RbRestartAnyTime" Content="Any time" GroupName="Restarts"/>
-                <RadioButton x:Name="RbRestartNever" Content="Never" GroupName="Restarts"/>
-              </StackPanel>
-              <TextBlock Grid.Row="4" Grid.Column="1" Style="{StaticResource Hint}"
-                         Text="For the updates after the upgrade. 'Any time' gives signed-in users a 2-minute warning."/>
-            </Grid>
-          </Border>
-        </StackPanel>
-
-        <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,10,0,0">
-          <Button Content="Open output folder" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="BtnOpenOut_Click"/>
-          <Button HorizontalAlignment="Right" Content="Build ISO" Style="{StaticResource PrimaryButton}" Click="BtnBuild_Click"/>
-        </Grid>
-      </Grid>
-
-      <!-- Status: the post-upgrade stage on this device -->
-      <Grid x:Name="PanelStatus" Visibility="Hidden">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="*"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="{StaticResource ColumnWidth}"/>
-          <ColumnDefinition Width="16"/>
-          <ColumnDefinition Width="{StaticResource ColumnWidth}"/>
-        </Grid.ColumnDefinitions>
-        <Border Style="{StaticResource Card}" Margin="0">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="POST-UPGRADE STAGE" Style="{StaticResource CardTitle}"/>
-            <ScrollViewer Height="196" VerticalScrollBarVisibility="Auto">
-              <ItemsControl x:Name="LstStage" ItemTemplate="{StaticResource FieldTemplate}"/>
-            </ScrollViewer>
-          </DockPanel>
-        </Border>
-        <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="RESULT" Style="{StaticResource CardTitle}"/>
-            <ScrollViewer Height="196" VerticalScrollBarVisibility="Auto">
-              <ItemsControl x:Name="LstResult" ItemTemplate="{StaticResource FieldTemplate}"/>
-            </ScrollViewer>
-          </DockPanel>
-        </Border>
-        <Border Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Card}" Margin="0,10,0,0">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-              <TextBlock Text="ROLLBACK" Style="{StaticResource CardTitle}"/>
-              <TextBlock x:Name="TxtRollback" TextWrapping="Wrap"/>
+          <RadioButton x:Name="NavDevice" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="This Device">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconDevice}"/>
+              <TextBlock Text="This Device" VerticalAlignment="Center"/>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-              <Button x:Name="BtnGoBack" Content="Go back" Style="{StaticResource SecondaryButton}" Click="BtnGoBack_Click"
-                      ToolTip="Undo the upgrade: the previous Windows returns and the device restarts"/>
-              <Button x:Name="BtnConfirm" Content="Confirm upgrade" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0"
-                      Click="BtnConfirm_Click" ToolTip="Removes Windows.old and Setup's rollback files"/>
+          </RadioButton>
+          <RadioButton x:Name="NavStatus" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Status">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconActivity}"/>
+              <TextBlock Text="Status" VerticalAlignment="Center"/>
             </StackPanel>
-          </Grid>
-        </Border>
-        <Grid Grid.Row="2" Grid.ColumnSpan="3" Margin="0,10,0,0">
-          <StackPanel Orientation="Horizontal">
-            <Button Content="Refresh" Style="{StaticResource SecondaryButton}" Click="BtnRefresh_Click"/>
-            <Button Content="Open work folder" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnOpenWork_Click"/>
-          </StackPanel>
-          <Button x:Name="BtnFinish" HorizontalAlignment="Right" Content="Run finish now" Style="{StaticResource PrimaryButton}" Click="BtnFinish_Click"
-                  ToolTip="Runs the pending post-upgrade steps now instead of waiting for the hourly task"/>
-        </Grid>
-      </Grid>
-
-      <!-- Results: what devices reported to a results folder or share -->
-      <Grid x:Name="PanelResults" Visibility="Hidden">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <Border Style="{StaticResource Card}">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="{StaticResource LabelWidth}"/>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="{StaticResource RowHeight}"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <TextBlock Grid.ColumnSpan="4" Text="RESULTS FOLDER" Style="{StaticResource CardTitle}"/>
-            <TextBlock Grid.Row="1" Text="Folder" Style="{StaticResource FieldLabel}"/>
-            <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtResultsFolder" VerticalAlignment="Center"
-                     ToolTip="A Results folder next to the exe, or the result share of an ISO"/>
-            <Button Grid.Row="1" Grid.Column="2" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnResultsFolder_Click"/>
-            <Button Grid.Row="1" Grid.Column="3" Content="Refresh" Style="{StaticResource InlineButton}" Click="BtnResultsRefresh_Click"/>
-            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TxtResultsSummary" Style="{StaticResource Hint}"/>
-          </Grid>
-        </Border>
-        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0">
-          <DockPanel>
-            <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="150"/>
-                <ColumnDefinition Width="96"/>
-                <ColumnDefinition Width="96"/>
-                <ColumnDefinition Width="126"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="56"/>
-              </Grid.ColumnDefinitions>
-              <TextBlock Text="DEVICE" Style="{StaticResource CardTitle}" Margin="0"/>
-              <TextBlock Grid.Column="1" Text="STATUS" Style="{StaticResource CardTitle}" Margin="0"/>
-              <TextBlock Grid.Column="2" Text="BUILD" Style="{StaticResource CardTitle}" Margin="0"/>
-              <TextBlock Grid.Column="3" Text="UPDATED" Style="{StaticResource CardTitle}" Margin="0"/>
-              <TextBlock Grid.Column="4" Text="DETAIL" Style="{StaticResource CardTitle}" Margin="0"/>
-            </Grid>
-            <ListBox x:Name="LstResults" Height="236" HorizontalContentAlignment="Stretch">
-              <ListBox.ItemTemplate>
-                <DataTemplate>
-                  <Grid Margin="0,3">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="150"/>
-                      <ColumnDefinition Width="96"/>
-                      <ColumnDefinition Width="96"/>
-                      <ColumnDefinition Width="126"/>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="56"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Computer}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{Binding Brush}" FontWeight="SemiBold"/>
-                    <TextBlock Grid.Column="2" Text="{Binding Build}"/>
-                    <TextBlock Grid.Column="3" Text="{Binding Updated}" Foreground="{StaticResource Muted}"/>
-                    <TextBlock Grid.Column="4" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Margin="0,0,8,0"/>
-                    <Button Grid.Column="5" Content="Logs" Tag="{Binding Computer}" Style="{StaticResource SmallButton}" Click="BtnDeviceFolder_Click"/>
-                  </Grid>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </DockPanel>
-        </Border>
-      </Grid>
-    </Grid>
-
-    <!-- Status and activity, shared by every tab: what's running, how far, how long, and a way to stop it -->
-    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,12">
-      <Grid>
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <Grid MinHeight="30">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-          </Grid.ColumnDefinitions>
-          <TextBlock x:Name="TxtStep" Text="Ready" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-          <TextBlock Grid.Column="1" x:Name="TxtPercent" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Turquoise}"
-                     Margin="16,0,0,0" VerticalAlignment="Center"/>
-          <TextBlock Grid.Column="2" x:Name="TxtElapsed" FontSize="13" Foreground="{StaticResource Muted}" Margin="16,0,0,0" VerticalAlignment="Center"/>
-          <Button Grid.Column="3" x:Name="BtnCancel" Content="Cancel" Style="{StaticResource InlineButton}" Margin="16,0,0,0"
-                  Visibility="Hidden" Click="BtnCancel_Click"
-                  ToolTip="Stops and cleans up. DISM servicing this Windows finishes its current operation first; Setup can't be stopped."/>
-        </Grid>
-        <ProgressBar Grid.Row="1" x:Name="PbProgress" Height="10" Margin="0,10,0,0" Background="#143029" Foreground="#14F0C5"
-                     BorderThickness="0" Maximum="100" Visibility="Hidden"/>
-        <TextBlock Grid.Row="2" x:Name="TxtProgress" FontSize="12.5" Foreground="{StaticResource Muted}" Margin="0,6,0,0"
-                   TextTrimming="CharacterEllipsis" MinHeight="17"/>
-        <Grid Grid.Row="3" Margin="0,10,0,4">
-          <TextBlock Text="ACTIVITY" Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Copy" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="BtnCopyActivity_Click"/>
-            <Button Content="Open log" Style="{StaticResource SmallButton}" Click="BtnOpenLog_Click"/>
-          </StackPanel>
-        </Grid>
-        <ListBox Grid.Row="4" x:Name="LstActivity" Height="120">
-          <ListBox.ItemTemplate>
-            <DataTemplate>
-              <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" FontWeight="{Binding Weight}" TextWrapping="Wrap" Margin="0,1"/>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </Grid>
+          </RadioButton>
+          <TextBlock Text="Tools" Style="{StaticResource SidebarHeader}"/>
+          <RadioButton x:Name="NavResults" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="All Devices">
+            <DockPanel Width="182">
+              <TextBlock x:Name="TxtAttention" DockPanel.Dock="Right" FontSize="11" FontWeight="Normal" Foreground="{StaticResource Secondary}" VerticalAlignment="Center"/>
+              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconList}"/>
+              <TextBlock Text="All Devices" VerticalAlignment="Center"/>
+            </DockPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavBuild" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Build ISO">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconDisc}"/>
+              <TextBlock Text="Build ISO" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+      </DockPanel>
     </Border>
+
+    <Grid Grid.Column="1" Background="{StaticResource Content}">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="52"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+
+      <!-- Header: title and the page's actions -->
+      <Border Background="White" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,0,0,1">
+        <DockPanel Margin="20,0">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="BtnCheck" Style="{StaticResource Btn}" Content="Check" Click="BtnCheck_Click"/>
+            <Button x:Name="BtnExportLogs" Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnExportLogs_Click"/>
+            <Button x:Name="BtnShowLog" Style="{StaticResource Btn}" Content="Show Log" Margin="10,0,0,0" Click="BtnShowLog_Click"/>
+            <Border x:Name="BoxSearch" Background="#EFEFF2" CornerRadius="6" Height="28" Width="200" Margin="0,0,10,0">
+              <DockPanel Margin="8,0">
+                <Path Data="{StaticResource IconSearch}" Stroke="{StaticResource Secondary}" StrokeThickness="2" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0"/>
+                <TextBox x:Name="TxtSearch" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" TextChanged="TxtSearch_TextChanged"
+                         AutomationProperties.Name="Search devices"/>
+              </DockPanel>
+            </Border>
+            <Button x:Name="BtnResultsRefresh" Style="{StaticResource Btn}" Content="Refresh" Click="BtnResultsRefresh_Click"/>
+            <Button x:Name="BtnDeviceExport" Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnDeviceExport_Click"/>
+            <Button x:Name="BtnNewBuild" Style="{StaticResource Btn}" Content="New Build…" Click="BtnNewBuild_Click"/>
+            <Button x:Name="BtnLastBuild" Style="{StaticResource Btn}" Content="Use Last Build" Click="BtnLastBuild_Click"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="BtnBack" Style="{StaticResource Btn}" MinWidth="28" Width="28" Padding="0" Margin="0,0,10,0" Click="BtnBack_Click"
+                    AutomationProperties.Name="Back to All Devices">
+              <Path Data="{StaticResource IconBack}" Stroke="{StaticResource Label}" StrokeThickness="2.6" Width="10" Height="10" Stretch="Uniform"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+            </Button>
+            <TextBlock x:Name="TxtTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Border x:Name="TagReadOnly" Style="{StaticResource PillTag}" Margin="10,0,0,0">
+              <TextBlock Text="Read-only" FontSize="12" Foreground="#3A3A3C"/>
+            </Border>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <!-- Progress, shared by every command; stays after the run to say how it ended -->
+      <Border x:Name="RunCard" Grid.Row="1" Style="{StaticResource Group}" Margin="32,20,32,0" Padding="20,16" Visibility="Collapsed">
+        <StackPanel>
+          <DockPanel>
+            <Image x:Name="RunGlyph" Width="28" Height="28" Margin="0,0,14,0" VerticalAlignment="Top" DockPanel.Dock="Left"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+              <TextBlock x:Name="TxtPercent" FontSize="17" FontWeight="SemiBold" Margin="12,2,14,0"/>
+              <Button x:Name="BtnCancel" Style="{StaticResource Btn}" Content="Cancel" Click="BtnCancel_Click"/>
+              <Button x:Name="BtnDismiss" Style="{StaticResource Btn}" Content="Done" Click="BtnDismiss_Click"/>
+            </StackPanel>
+            <StackPanel>
+              <TextBlock x:Name="TxtStep" Style="{StaticResource Title2}"/>
+              <TextBlock x:Name="TxtStepDetail" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DockPanel>
+          <ProgressBar x:Name="PbProgress" Style="{StaticResource Bar}" Margin="0,12,0,0"/>
+          <DockPanel Margin="0,8,0,0">
+            <ToggleButton x:Name="TglDetails" DockPanel.Dock="Right" Style="{StaticResource LinkToggle}" Content="Show Details"
+                          Checked="TglDetails_Changed" Unchecked="TglDetails_Changed"/>
+            <TextBlock x:Name="TxtElapsed" Style="{StaticResource Sub}"/>
+          </DockPanel>
+          <Border x:Name="PnlDetails" BorderBrush="{StaticResource Separator}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,12,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Open Log" Click="BtnOpenLog_Click"/>
+                <TextBlock x:Name="TxtInnerPercent" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="12,0" VerticalAlignment="Center"/>
+                <StackPanel>
+                  <TextBlock x:Name="TxtInner" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="TxtInnerSub" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+              <ProgressBar x:Name="PbInner" Style="{StaticResource Bar}" Height="4" Margin="0,8,0,8"/>
+              <DockPanel>
+                <CheckBox x:Name="ChkFollow" DockPanel.Dock="Right" Content="Follow output" IsChecked="True" FontSize="12" Foreground="{StaticResource Secondary}"/>
+                <TextBlock Text="Steps, messages and DISM output · newest at the bottom" Style="{StaticResource Sub}"/>
+              </DockPanel>
+              <TextBox x:Name="TxtOutput" Style="{StaticResource LogBox}" Height="170" Margin="0,6,0,0" AutomationProperties.Name="Output"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <Grid Grid.Row="2">
+
+        <!-- This Device -->
+        <ScrollViewer x:Name="PageDevice" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="32,20,32,24">
+            <Border Style="{StaticResource Group}" Padding="18,16">
+              <DockPanel>
+                <Image Source="{StaticResource GlyphDevice}" Width="36" Height="36" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtFree" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                  <TextBlock Text="free on C:" Style="{StaticResource Sub}" HorizontalAlignment="Right"/>
+                  <Button Style="{StaticResource BtnLink}" Content="Free Up Space…" FontSize="12" HorizontalAlignment="Right" Click="BtnCleanup_Click"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtDeviceName" Style="{StaticResource Title2}"/>
+                  <TextBlock x:Name="TxtDeviceOs" Style="{StaticResource Sub}"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <TextBlock Text="Readiness" Style="{StaticResource SectionHeader}"/>
+            <Border Style="{StaticResource Group}">
+              <StackPanel>
+                <Border Style="{StaticResource FirstRow}" MinHeight="60">
+                  <DockPanel>
+                    <Image x:Name="ImgSummary" Width="24" Height="24" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock x:Name="TxtSummary" Style="{StaticResource Headline}"/>
+                      <TextBlock x:Name="TxtSummarySub" Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <ItemsControl x:Name="LstIssues">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Style="{StaticResource Row}" MinHeight="44">
+                        <DockPanel>
+                          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                          <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{Binding FixLabel}" Tag="{Binding Fix}"
+                                  Visibility="{Binding FixVisibility}" Margin="12,0,0,0" Click="BtnFix_Click"/>
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" Visibility="{Binding DetailVisibility}"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border x:Name="RowScan" Style="{StaticResource Row}" MinHeight="44">
+                  <DockPanel>
+                    <Image x:Name="ImgScan" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnScan" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Run Scan" Margin="12,0,0,0" Click="BtnScan_Click"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Windows compatibility scan"/>
+                      <TextBlock x:Name="TxtScanSub" Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border x:Name="RowPassed" Style="{StaticResource Row}" MinHeight="44">
+                  <DockPanel>
+                    <Image Source="{StaticResource GlyphPassed}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <ToggleButton x:Name="TglPassed" DockPanel.Dock="Right" Style="{StaticResource LinkToggle}" FontSize="13" Content="Show"
+                                  Checked="TglPassed_Changed" Unchecked="TglPassed_Changed"/>
+                    <TextBlock x:Name="TxtPassed" VerticalAlignment="Center"/>
+                  </DockPanel>
+                </Border>
+                <ItemsControl x:Name="LstPassed" Visibility="Collapsed">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Style="{StaticResource Row}" MinHeight="32" Padding="42,6,14,6">
+                        <StackPanel>
+                          <TextBlock Text="{Binding Title}" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" Visibility="{Binding DetailVisibility}"/>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="Installation Media" Style="{StaticResource SectionHeader}"/>
+            <Border Style="{StaticResource Group}">
+              <Border Style="{StaticResource FirstRow}" MinHeight="56">
+                <DockPanel>
+                  <Image Source="{StaticResource GlyphDisc}" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource BtnLink}" Content="Folder…" Margin="0,0,14,0" Click="BtnMediaFolder_Click"/>
+                    <Button Style="{StaticResource Btn}" Content="Choose…" Click="BtnIso_Click"/>
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtMediaName" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="TxtMediaSub" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </Border>
+
+            <TextBlock Text="Options" Style="{StaticResource SectionHeader}"/>
+            <Border Style="{StaticResource Group}">
+              <StackPanel>
+                <Border Style="{StaticResource FirstRow}">
+                  <DockPanel>
+                    <PasswordBox x:Name="PwdProKey" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="250" AutomationProperties.Name="Pro key"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Pro key"/>
+                      <TextBlock x:Name="TxtProKeyHint" Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <ComboBox x:Name="CmbTempDrive" DockPanel.Dock="Right" Width="210" Height="26" VerticalContentAlignment="Center"
+                              AutomationProperties.Name="Temporary files"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Temporary files"/>
+                      <TextBlock Text="Another drive for Setup when C: is short of space." Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border x:Name="RowDrivers" Style="{StaticResource Row}" Visibility="Collapsed">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBox x:Name="TxtReflectDrivers" Style="{StaticResource Field}" Width="250" Margin="0,0,10,0" AutomationProperties.Name="Encryption driver folder"/>
+                      <Button Style="{StaticResource Btn}" Content="Choose…" Click="BtnReflectDrivers_Click"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Disk encryption driver"/>
+                      <TextBlock Text="The vendor's driver folder; Setup loads it in every phase." Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <CheckBox x:Name="ChkIgnoreWarnings" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Ignore dismissible compatibility warnings"/>
+                    <TextBlock Text="Ignore dismissible compatibility warnings" VerticalAlignment="Center"/>
+                  </DockPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Status of this device -->
+        <ScrollViewer x:Name="PageStatus" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="32,20,32,24">
+            <Border Style="{StaticResource Group}" Padding="20">
+              <DockPanel>
+                <Image x:Name="ImgStatus" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <Button x:Name="BtnFinish" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Continue Now" Margin="12,0,0,0" Click="BtnFinish_Click"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtStatusTitle" Style="{StaticResource Title1}"/>
+                  <TextBlock x:Name="TxtStatusSub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <StackPanel x:Name="SecLock">
+              <TextBlock Text="Upgrade Lock" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}" Padding="18,14">
+                <DockPanel>
+                  <Image Source="{StaticResource GlyphLock}" Width="22" Height="22" Margin="0,0,14,0" VerticalAlignment="Top"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Remove Lock and Try Again…" Margin="12,0,0,0" Click="BtnRemoveLock_Click"/>
+                  <StackPanel>
+                    <TextBlock Text="The upgrade is locked so it doesn't start again by itself and fail the same way. Fix the cause, then remove the lock to try again." TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtLockSub" Style="{StaticResource Sub}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecRollback">
+              <TextBlock Text="Previous Version of Windows" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}" Padding="18,16">
+                <StackPanel>
+                  <TextBlock TextWrapping="Wrap" Text="The previous version is kept in C:\Windows.old, so you can still go back. When the device works as expected, remove the rollback to free the space. After that, going back is no longer possible."/>
+                  <DockPanel Margin="0,14,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button Style="{StaticResource BtnDestructive}" Content="Go Back…" Click="BtnGoBack_Click"/>
+                      <Button Style="{StaticResource BtnDestructive}" Content="Remove Rollback Now…" Margin="10,0,0,0" Click="BtnConfirm_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtRollbackSub" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecTimeline">
+              <TextBlock Text="What Happened" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <ItemsControl x:Name="LstTimeline" Margin="0,-1,0,0" ItemTemplate="{StaticResource TimelineRow}"/>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecDetails">
+              <TextBlock Text="Details" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <ItemsControl x:Name="LstDetails" Margin="0,-1,0,0" ItemTemplate="{StaticResource FactRow}"/>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecLogs">
+              <DockPanel Margin="4,22,0,6">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                  <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <ComboBox x:Name="CmbLogs" Width="190" Height="26" VerticalContentAlignment="Center" SelectionChanged="CmbLogs_SelectionChanged"
+                            DisplayMemberPath="Key" AutomationProperties.Name="Log to show"/>
+                  <Button Style="{StaticResource Btn}" Content="Open" Margin="10,0,0,0" Click="BtnOpenLogFile_Click"/>
+                </StackPanel>
+                <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              </DockPanel>
+              <Border Style="{StaticResource Group}" Padding="10">
+                <TextBox x:Name="TxtLog" Style="{StaticResource LogBox}" Height="200" BorderThickness="0" AutomationProperties.Name="Log"/>
+              </Border>
+              <TextBlock Text="Export Logs saves Setup, SetupDiag and tool logs in one .zip." Style="{StaticResource Sub}" Margin="4,8,0,0"/>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- All Devices: where results are kept -->
+        <ScrollViewer x:Name="PageResultsSetup" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="32,20,32,24">
+            <Border Style="{StaticResource Group}" Padding="20">
+              <DockPanel>
+                <Image Source="{StaticResource GlyphShare}" Width="36" Height="36" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtSetupTitle" Text="No results location yet" Style="{StaticResource Title1}"/>
+                  <TextBlock Text="Choose a share or USB drive that every device can write to." Foreground="{StaticResource Secondary}"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <TextBlock Text="Where should results be kept?" Style="{StaticResource SectionHeader}"/>
+            <TextBlock Style="{StaticResource Sub}" FontSize="13" Margin="4,0,0,8"
+                       Text="Every device writes its result and logs here, and All Devices reads them back. It must be reachable from every device you upgrade."/>
+            <Border Style="{StaticResource Group}">
+              <StackPanel>
+                <Border Style="{StaticResource FirstRow}">
+                  <RadioButton x:Name="RbResultsShare" GroupName="ResultsKind" Content="Network share" VerticalAlignment="Center" Checked="ResultsKind_Checked"/>
+                </Border>
+                <Border x:Name="RowSharePath" Style="{StaticResource Row}" Padding="38,8,14,10">
+                  <StackPanel>
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource Btn}" Content="Choose…" Margin="10,0,0,0" Click="BtnSharePath_Click"/>
+                        <Button Style="{StaticResource Btn}" Content="Test Access" Margin="10,0,0,0" Click="BtnTestShare_Click"/>
+                      </StackPanel>
+                      <TextBox x:Name="TxtSharePath" Style="{StaticResource Field}" AutomationProperties.Name="Share path"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,6,0,0">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Create a Share on This Computer…" FontSize="12" Click="BtnCreateShare_Click"/>
+                      <TextBlock x:Name="TxtShareTest" Style="{StaticResource Sub}" Text="\\server\share\Results"/>
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <RadioButton x:Name="RbResultsUsb" GroupName="ResultsKind" Content="USB drive" VerticalAlignment="Center" Checked="ResultsKind_Checked"/>
+                </Border>
+                <Border x:Name="RowUsb" Style="{StaticResource Row}" Padding="38,8,14,10">
+                  <StackPanel>
+                    <ComboBox x:Name="CmbResultsUsb" Height="26" HorizontalAlignment="Left" Width="320" AutomationProperties.Name="USB drive"/>
+                    <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0"
+                               Text="Check and scan results are saved on the stick. Final upgrade results stay on each device, or go to the share the build names. Plug the stick in here to read them."/>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <RadioButton x:Name="RbResultsTool" GroupName="ResultsKind" VerticalAlignment="Center" Checked="ResultsKind_Checked">
+                    <TextBlock x:Name="TxtResultsToolLabel" Text="Results folder next to the tool"/>
+                  </RadioButton>
+                </Border>
+              </StackPanel>
+            </Border>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+              <Button x:Name="BtnResultsSetupCancel" Style="{StaticResource Btn}" Content="Cancel" Click="BtnResultsSetupCancel_Click"/>
+              <Button Style="{StaticResource BtnDefault}" Content="Use This Location" Margin="10,0,0,0" Click="BtnUseLocation_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- All Devices -->
+        <DockPanel x:Name="PageResults" Margin="32,20,32,24">
+          <Border DockPanel.Dock="Top" Style="{StaticResource Group}" Padding="16,12">
+            <DockPanel>
+              <Image Source="{StaticResource GlyphShare}" Width="22" Height="22" Margin="0,0,14,0" VerticalAlignment="Center"/>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource Btn}" Content="Test Access" Click="BtnTestLocation_Click"/>
+                <Button Style="{StaticResource BtnLink}" Content="Change…" Margin="14,0,0,0" Click="BtnChangeLocation_Click"/>
+              </StackPanel>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="TxtLocKind" Style="{StaticResource Sub}"/>
+                <TextBlock x:Name="TxtLocPath" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="TxtLocAccess" Style="{StaticResource Sub}"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <DockPanel DockPanel.Dock="Top" Margin="0,14,0,12">
+            <Border Background="#E3E3E8" CornerRadius="7" Padding="2" DockPanel.Dock="Left">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="SegAll" Style="{StaticResource Segment}" GroupName="Filter" IsChecked="True" Checked="Filter_Checked"/>
+                <RadioButton x:Name="SegAttention" Style="{StaticResource Segment}" GroupName="Filter" Checked="Filter_Checked"/>
+                <RadioButton x:Name="SegReady" Style="{StaticResource Segment}" GroupName="Filter" Checked="Filter_Checked"/>
+                <RadioButton x:Name="SegUpgraded" Style="{StaticResource Segment}" GroupName="Filter" Checked="Filter_Checked"/>
+              </StackPanel>
+            </Border>
+            <TextBlock x:Name="TxtResultsHint" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          </DockPanel>
+          <Border x:Name="PnlSelected" DockPanel.Dock="Bottom" Style="{StaticResource Group}" Padding="18,14" Margin="0,14,0,0">
+            <DockPanel>
+              <Image x:Name="ImgSelected" Width="28" Height="28" Margin="0,0,14,0" VerticalAlignment="Top"/>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource BtnLink}" Content="Show Timeline and Logs" Margin="0,0,14,0" Click="BtnOpenDevice_Click"/>
+                <Button Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnSelectedExport_Click"/>
+              </StackPanel>
+              <StackPanel>
+                <TextBlock x:Name="TxtSelTitle" Style="{StaticResource Headline}"/>
+                <TextBlock x:Name="TxtSelDetail" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                <TextBlock x:Name="TxtSelSub" Style="{StaticResource Sub}"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Group}">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,0,0,1" Height="28" Padding="14,0">
+                <Grid VerticalAlignment="Center" TextElement.FontSize="12" TextElement.FontWeight="SemiBold" TextElement.Foreground="{StaticResource Secondary}">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="220"/>
+                    <ColumnDefinition Width="120"/>
+                    <ColumnDefinition Width="170"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="Device"/>
+                  <TextBlock Grid.Column="1" Text="Status"/>
+                  <TextBlock Grid.Column="2" Text="Build"/>
+                  <TextBlock Grid.Column="3" Text="Method"/>
+                  <TextBlock Grid.Column="4" Text="Updated"/>
+                </Grid>
+              </Border>
+              <TextBlock x:Name="TxtNoDevices" DockPanel.Dock="Top" Style="{StaticResource Sub}" Margin="14,12"/>
+              <ListBox x:Name="LstDevices" BorderThickness="0" Background="Transparent" AlternationCount="2" ItemContainerStyle="{StaticResource TableRow}"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="LstDevices_SelectionChanged"
+                       MouseDoubleClick="LstDevices_MouseDoubleClick" KeyDown="LstDevices_KeyDown" AutomationProperties.Name="Devices">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="160"/>
+                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="170"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Image Source="{Binding Glyph}" Width="14" Height="14" Margin="0,0,6,0"/>
+                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" Text="{Binding Build}"/>
+                      <TextBlock Grid.Column="3" Text="{Binding Method}" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="4" Text="{Binding Updated}" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+        </DockPanel>
+
+        <!-- A device from All Devices, read-only -->
+        <ScrollViewer x:Name="PageDeviceDetail" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="32,20,32,24">
+            <Border Style="{StaticResource Group}" Padding="20">
+              <DockPanel>
+                <Image x:Name="ImgDetail" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtDetailTitle" Style="{StaticResource Title1}"/>
+                  <TextBlock x:Name="TxtDetailSub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <StackPanel x:Name="SecDetailFacts">
+              <TextBlock x:Name="TxtDetailFactsHeader" Text="Failure" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <ItemsControl x:Name="LstDetailFacts" Margin="0,-1,0,0" ItemTemplate="{StaticResource FactRow}"/>
+              </Border>
+            </StackPanel>
+            <StackPanel x:Name="SecDetailLock">
+              <TextBlock Text="Upgrade Lock" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}" Padding="18,12">
+                <DockPanel>
+                  <Image Source="{StaticResource GlyphLock}" Width="22" Height="22" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                  <StackPanel>
+                    <TextBlock x:Name="TxtDetailLock"/>
+                    <TextBlock x:Name="TxtDetailLockSub" Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*"/>
+                <ColumnDefinition Width="20"/>
+                <ColumnDefinition Width="7*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Timeline" Style="{StaticResource SectionHeader}"/>
+                <Border Style="{StaticResource Group}">
+                  <ItemsControl x:Name="LstDetailTimeline" Margin="0,-1,0,0" ItemTemplate="{StaticResource TimelineRow}"/>
+                </Border>
+                <TextBlock x:Name="TxtDetailFrom" Style="{StaticResource Sub}" Margin="4,8,0,0"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <DockPanel Margin="4,22,0,6">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CmbDetailLogs" Width="190" Height="26" VerticalContentAlignment="Center" DisplayMemberPath="Key"
+                              SelectionChanged="CmbDetailLogs_SelectionChanged" AutomationProperties.Name="Log to show"/>
+                    <Button Style="{StaticResource Btn}" Content="Open" Margin="10,0,0,0" Click="BtnOpenDetailLog_Click"/>
+                  </StackPanel>
+                  <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Border Style="{StaticResource Group}" Padding="10">
+                  <TextBox x:Name="TxtDetailLog" Style="{StaticResource LogBox}" Height="220" BorderThickness="0" AutomationProperties.Name="Log"/>
+                </Border>
+                <TextBlock Text="Logs copied to the results location when the run ended." Style="{StaticResource Sub}" Margin="4,8,0,0"/>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Build ISO: settings -->
+        <ScrollViewer x:Name="PageBuildSetup" VerticalScrollBarVisibility="Auto">
+          <Grid Margin="32,4,32,24">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="20"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Windows Image" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <StackPanel>
+                  <Border Style="{StaticResource FirstRow}">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Margin="12,0,0,0" Click="BtnSourceIso_Click"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Stock ISO"/>
+                        <TextBlock x:Name="TxtSourceIso" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkKeepPro" Content="Pro" Margin="0,0,14,0" VerticalContentAlignment="Center"/>
+                        <CheckBox x:Name="ChkKeepEnterprise" Content="Enterprise" VerticalContentAlignment="Center"/>
+                      </StackPanel>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Editions to keep"/>
+                        <TextBlock Text="Every other edition is removed from the image." Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Download…" Margin="12,0,0,0" Click="BtnFromMicrosoft_Click"/>
+                      <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center"
+                                 Text="No stock ISO? As a last resort, download Microsoft's public image (19045.3803)."/>
+                    </DockPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="Updates" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <StackPanel>
+                  <Border Style="{StaticResource FirstRow}">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="Default" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Newest updates from Microsoft Update"/>
+                        <TextBlock Text="The newest cumulative, Setup and Safe OS updates; superseded ones are skipped." Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkMsuFolder" DockPanel.Dock="Right" Style="{StaticResource Switch}" Checked="MsuFolder_Changed" Unchecked="MsuFolder_Changed"
+                                AutomationProperties.Name="Add packages from a folder"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Add packages from a folder"/>
+                        <TextBlock Text="For networks without Internet access." Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <StackPanel x:Name="PnlMsuFolder">
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Margin="12,0,0,0" Click="BtnMsuFolder_Click"/>
+                        <TextBlock x:Name="TxtMsuFolder" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <CheckBox x:Name="ChkMsuOnly" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Use only that folder"/>
+                        <TextBlock Text="Use only that folder" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                  </StackPanel>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkDotNet" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Include the .NET Framework update"/>
+                      <TextBlock Text="Include the .NET Framework update" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Extended Security Updates" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <StackPanel>
+                  <Border Style="{StaticResource FirstRow}">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkEsu" DockPanel.Dock="Right" Style="{StaticResource Switch}" Checked="Esu_Changed" Unchecked="Esu_Changed"
+                                AutomationProperties.Name="Activate ESU after the upgrade"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Activate ESU after the upgrade"/>
+                        <TextBlock x:Name="TxtEsuYear" Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <StackPanel x:Name="PnlEsuKeys">
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <PasswordBox x:Name="PwdEsu1" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="260" AutomationProperties.Name="Year 1 MAK"/>
+                        <TextBlock Text="Year 1 MAK" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <PasswordBox x:Name="PwdEsu2" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="260" AutomationProperties.Name="Year 2 MAK"/>
+                        <TextBlock Text="Year 2 MAK" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <PasswordBox x:Name="PwdEsu3" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="260" AutomationProperties.Name="Year 3 MAK"/>
+                        <TextBlock Text="Year 3 MAK" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}">
+                      <TextBlock Style="{StaticResource Sub}"
+                                 Text="Saved scrambled beside the ISO (…iso.esu.dat), never inside it. Anyone who can read that file and has this tool can recover the keys."/>
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="On Each Device" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <StackPanel>
+                  <Border Style="{StaticResource FirstRow}">
+                    <DockPanel>
+                      <ComboBox x:Name="CmbRestarts" DockPanel.Dock="Right" Width="220" Height="26" VerticalContentAlignment="Center" AutomationProperties.Name="Restart after the upgrade">
+                        <ComboBoxItem Content="When nobody is signed in" Tag="WhenSignedOut"/>
+                        <ComboBoxItem Content="Any time, after a warning" Tag="AnyTime"/>
+                        <ComboBoxItem Content="Never: the deployment restarts" Tag="Never"/>
+                      </ComboBox>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Restart after the upgrade"/>
+                        <TextBlock Text="When the deployment runs the tool unattended." Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Change…" Margin="12,0,0,0" Click="BtnChangeLocation_Click"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Results"/>
+                        <TextBlock x:Name="TxtBuildResults" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="Save To" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <Border Style="{StaticResource FirstRow}">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Margin="12,0,0,0" Click="BtnOut_Click"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock x:Name="TxtOut" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock x:Name="TxtOutSub" Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
+
+        <!-- Build ISO: running -->
+        <ScrollViewer x:Name="PageBuildRunning" VerticalScrollBarVisibility="Auto">
+          <Grid Margin="32,0,32,24">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="20"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <ToggleButton x:Name="TglSteps" Style="{StaticResource Disclosure}" Content="Steps" IsChecked="True"/>
+              <Border Style="{StaticResource Group}" Visibility="{Binding IsChecked, ElementName=TglSteps, Converter={StaticResource Visible}}">
+                <ItemsControl x:Name="LstSteps" Margin="0,-1,0,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Style="{StaticResource Row}" MinHeight="34" Padding="14,6">
+                        <DockPanel>
+                          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding Took}" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                          <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <ToggleButton x:Name="TglThisBuild" Style="{StaticResource Disclosure}" Content="This Build" IsChecked="True"/>
+              <StackPanel Visibility="{Binding IsChecked, ElementName=TglThisBuild, Converter={StaticResource Visible}}">
+                <Border Style="{StaticResource Group}">
+                  <ItemsControl x:Name="LstBuildFacts" Margin="0,-1,0,0" ItemTemplate="{StaticResource FactRow}"/>
+                </Border>
+                <TextBlock Text="Settings are locked while the build runs. The ISO holds Windows only: the tool and the ESU keys go beside it."
+                           Style="{StaticResource Sub}" Margin="4,8,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
+
+        <!-- Build ISO: ready to deploy -->
+        <ScrollViewer x:Name="PageBuildReady" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="32,20,32,24">
+            <Border Style="{StaticResource Group}" Padding="20">
+              <DockPanel>
+                <Image Source="{StaticResource GlyphPassed}" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Show in Explorer" Margin="12,0,0,0" Click="BtnShowBuild_Click"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="Ready to deploy" Style="{StaticResource Title1}"/>
+                  <TextBlock x:Name="TxtReadySub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="20"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock x:Name="TxtKitHeader" Style="{StaticResource SectionHeader}"/>
+                <Border Style="{StaticResource Group}">
+                  <ItemsControl x:Name="LstKit" Margin="0,-1,0,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Style="{StaticResource Row}">
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Key}" Style="{StaticResource Mono}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Value}" Style="{StaticResource Sub}"/>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Deploy" Style="{StaticResource SectionHeader}"/>
+                <Border Style="{StaticResource Group}">
+                  <StackPanel>
+                    <Border Style="{StaticResource FirstRow}" MinHeight="64">
+                      <DockPanel>
+                        <Image Source="{StaticResource GlyphShare}" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Share…" Margin="12,0,0,0" Click="BtnCreateShare_Click"/>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="Share from this computer"/>
+                          <TextBlock Text="Creates a share devices can reach, with the right permissions, and copies this folder to it." Style="{StaticResource Sub}"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}" MinHeight="64">
+                      <DockPanel>
+                        <Image Source="{StaticResource GlyphStick}" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Stick…" Margin="12,0,0,0" Click="BtnCreateStick_Click"/>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="Upgrade stick"/>
+                          <TextBlock Text="The tool, its settings, the keys and the ISO. Run Win10Upgrade.exe from the stick on each device." Style="{StaticResource Sub}"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}" MinHeight="64">
+                      <DockPanel>
+                        <Image Source="{StaticResource GlyphBoot}" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Bootable Stick…" Margin="12,0,0,0" Click="BtnCreateBoot_Click"/>
+                        <StackPanel VerticalAlignment="Center">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Bootable stick" VerticalAlignment="Center"/>
+                            <Border Background="{StaticResource WarningTint}" CornerRadius="10" Padding="8,1" Margin="8,0,0,0">
+                              <TextBlock Text="Emergency only" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningText}"/>
+                            </Border>
+                          </StackPanel>
+                          <TextBlock Text="Windows only, for a clean install when a device can't upgrade in place. Erases the stick." Style="{StaticResource Sub}"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- Footer: the page's default button -->
+      <Border x:Name="Footer" Grid.Row="3" Background="White" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,1,0,0" Height="56">
+        <DockPanel Margin="20,0">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="BtnUpgrade" Style="{StaticResource BtnDefault}" Content="Upgrade…" Click="BtnUpgrade_Click"/>
+            <Button x:Name="BtnBuild" Style="{StaticResource BtnDefault}" Content="Build ISO" Click="BtnBuild_Click"/>
+          </StackPanel>
+          <TextBlock x:Name="TxtFooter" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="NoWrap"/>
+        </DockPanel>
+      </Border>
+    </Grid>
   </Grid>
-  </ScrollViewer>
+
 </Window>

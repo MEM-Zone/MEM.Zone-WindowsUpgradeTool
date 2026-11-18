@@ -68,8 +68,18 @@ namespace Win10Upgrade.Platform
         /// <summary>The logs the window offers to show, newest of each kind, from a device's log folder (local or on the share).</summary>
         public static List<KeyValuePair<string, string>> Viewable(IEnumerable<string> folders)
         {
-            var files = folders.Where(Directory.Exists)
-                .SelectMany(f => Directory.GetFiles(f, "*", SearchOption.AllDirectories)).Select(f => new FileInfo(f)).ToList();
+            var files = new List<FileInfo>();
+            foreach (var folder in folders.Where(Directory.Exists))
+            {
+                try
+                {
+                    files.AddRange(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => new FileInfo(f)));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // Setup's folders hold files only SYSTEM may list; show what can be read.
+                }
+            }
             var shown = new List<KeyValuePair<string, string>>();
             foreach (var kind in new[] { new[] { "SetupDiag summary", "SetupDiagResults.xml" }, new[] { "setupact.log", "setupact.log" },
                          new[] { "setuperr.log", "setuperr.log" }, new[] { "Tool log", "Win10Upgrade.log" } })

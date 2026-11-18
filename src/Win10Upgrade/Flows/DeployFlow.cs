@@ -22,7 +22,8 @@ namespace Win10Upgrade.Flows
         public static int Share(Options o, Logger log)
         {
             RequireAdmin();
-            var kit = Kit(o.Iso);
+            // Without an ISO it's a results share only.
+            var kit = o.Iso != null ? Kit(o.Iso) : null;
             var name = o.ShareName ?? DefaultShareName;
             var problem = DeploymentRules.ShareNameProblem(name);
             if (problem != null) throw new ToolException(problem);
@@ -35,13 +36,16 @@ namespace Win10Upgrade.Flows
             Directory.CreateDirectory(results);
             Secure(folder, results);
 
-            log.Step("Copy the deployment folder");
-            Copy(kit, folder, log);
-            // Devices run from the share and report to it, after restarts too.
-            var manifestPath = Path.Combine(folder, Path.GetFileName(o.Iso) + PackageIndex.ManifestSuffix);
-            var manifest = Json.ReadFile<MediaManifest>(manifestPath);
-            manifest.ResultShare = unc + @"\Results";
-            Json.WriteFile(manifestPath, manifest);
+            if (kit != null)
+            {
+                log.Step("Copy the deployment folder");
+                Copy(kit, folder, log);
+                // Devices run from the share and report to it, after restarts too.
+                var manifestPath = Path.Combine(folder, Path.GetFileName(o.Iso) + PackageIndex.ManifestSuffix);
+                var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+                manifest.ResultShare = unc + @"\Results";
+                Json.WriteFile(manifestPath, manifest);
+            }
 
             log.Step("Share it");
             var admins = Name(WellKnownSidType.BuiltinAdministratorsSid);
@@ -54,7 +58,7 @@ if ($existing) {{
 }} else {{
   New-SmbShare -Name $name -Path $path -FullAccess {Proc.Ps(admins)} -ChangeAccess {Proc.Ps(users)} -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
 }}", log);
-            log.Success($"Shared as {unc}. Devices run {unc}\\Win10Upgrade.exe and report to {unc}\\Results.");
+            log.Success(kit != null ? $"Shared as {unc}. Devices run {unc}\\Win10Upgrade.exe and report to {unc}\\Results." : $"Shared as {unc}; devices report to {unc}\\Results.");
             return ExitCode.Ok;
         }
 

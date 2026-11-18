@@ -70,9 +70,10 @@ Usage:
   Win10Upgrade go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
   Win10Upgrade unlock                                               Allow the upgrade again after a failed, rolled-back or undone run
   Win10Upgrade export-logs /Out <file.zip>                          Setup, SetupDiag and tool logs of this device in one .zip
-  Win10Upgrade share /ISO <built iso> [/Out <folder>] [/ShareName <name>]
-                                                                    Share the deployment folder from this computer (default
-                                                                    C:\Win10Upgrade as Win10Upgrade$); devices report to it
+  Win10Upgrade share [/ISO <built iso>] [/Out <folder>] [/ShareName <name>]
+                                                                    Share a results folder, or with /ISO the deployment folder,
+                                                                    from this computer (default C:\Win10Upgrade as
+                                                                    Win10Upgrade$); devices report to its Results folder
   Win10Upgrade stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
   Win10Upgrade boot-stick /ISO <iso> /Drive <X> [/Yes]              Emergency only: erase the stick and make it boot Windows Setup
   Win10Upgrade patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
@@ -192,7 +193,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
         public static string Validate(Options o)
         {
             bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
-                            || o.Command == Command.Share || o.Command == Command.Stick || o.Command == Command.BootStick
+                            || o.Command == Command.Stick || o.Command == Command.BootStick
                             || (o.Command == Command.PatchIso && !o.FromMicrosoft);
             if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
                 return o.Command == Command.PatchIso ? "/ISO is required (or /FromMicrosoft as a last resort)." : "/ISO is required.";
