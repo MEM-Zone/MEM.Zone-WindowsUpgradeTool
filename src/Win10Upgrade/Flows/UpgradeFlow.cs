@@ -114,6 +114,13 @@ namespace Win10Upgrade.Flows
                 };
                 var args = SetupCommand.Upgrade(p);
                 var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), false, log);
+                // A success code alone isn't proof: restarting into nothing leaves the device without the finish stage.
+                if (outcome.Success && !WinSetup.Staged(o.TempDrive))
+                {
+                    outcome.Success = false;
+                    outcome.Title = "Setup reported success but staged nothing";
+                    outcome.Detail = @"No $WINDOWS.~BT folder was created; see the Setup logs.";
+                }
                 WinSetup.Report(outcome, log);
                 if (!outcome.Success)
                 {

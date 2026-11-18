@@ -67,16 +67,28 @@ namespace Win10Upgrade.Core
                 return o;
             }
 
-            // Unverified: setup.exe's success code under /NoReboot. Treat any non-error HRESULT as staged.
-            if ((code & 0x80000000) == 0)
+            // setup.exe's own result codes (CONX_SETUP_EXITCODE_*). Microsoft doesn't document them; the names come from
+            // third-party lists, and the caller also checks that Setup staged its files before anyone restarts.
+            switch (code)
             {
-                o.Success = true;
-                o.Title = "Upgrade staged, restart to continue";
-                return o;
+                case 0x0:
+                case 0x3: // CONTINUE_REBOOT
+                    o.Success = true;
+                    o.Title = "Upgrade staged, restart to continue";
+                    return o;
+                case 0x5: // RESUME_AT_COMPAT_REPORT
+                    o.ShowCompatBlocks = true;
+                    o.Title = "Compatibility issues stopped Setup";
+                    o.Detail = "Resolve them, or rerun with /IgnoreWarnings if they are dismissible.";
+                    return o;
+                case 0x7: // AUTO_INSTALL_FAIL
+                    o.Title = "Keeping apps and files isn't possible";
+                    o.Detail = "Edition, language or architecture of the image doesn't fit this device, or the key doesn't match the image.";
+                    return o;
             }
 
             o.Title = "Setup failed";
-            o.Detail = "See the Setup logs.";
+            o.Detail = "Unexpected exit code; see the Setup logs.";
             return o;
         }
     }

@@ -33,6 +33,13 @@ namespace Win10Upgrade.Platform
             }
         }
 
+        /// <summary>Setup keeps the staged upgrade in $WINDOWS.~BT on C:, or on the /TempDrive drive.</summary>
+        public static bool Staged(string tempDrive)
+        {
+            if (Directory.Exists(Paths.WindowsBt)) return true;
+            return !string.IsNullOrEmpty(tempDrive) && Directory.Exists(tempDrive + @":\$WINDOWS.~BT");
+        }
+
         /// <summary>Unverified: Setup's own progress value (0–100) under MoSetup\Volatile.</summary>
         private static int? ReadProgress()
         {
