@@ -506,6 +506,22 @@ namespace Win10Upgrade.Tests
             Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, kb => kb == "5136493")), "unknown level but installed");
         }
 
+        public static void CheckFixesMatchPreflightIds()
+        {
+            var device = Device("Core");
+            device.SystemFreeBytes = Thresholds.GiB;
+            device.RebootPendingCbs = true;
+            device.HasBattery = true;
+            var checks = Evaluate(device, new MediaFacts { LoadError = "no media" }).Checks;
+            CheckFix FixFor(string id) => CheckFixes.For(checks.Single(c => c.Id == id));
+            Assert.Equal(CheckFix.FreeUpSpace, FixFor("disk"), "disk");
+            Assert.Equal(CheckFix.Restart, FixFor("reboot"), "reboot");
+            Assert.Equal(CheckFix.CheckAgain, FixFor("power"), "power");
+            Assert.Equal(CheckFix.ChooseMedia, FixFor("media"), "media");
+            Assert.Equal(CheckFix.EnterKey, FixFor("prokey"), "pro key");
+            Assert.True(checks.Where(c => c.Severity == Severity.Pass).All(c => CheckFixes.For(c) == CheckFix.None), "passing checks get no button");
+        }
+
         public static void FleetResultsPickTheNewerRecord()
         {
             var failed = new UpgradeResult { Outcome = "Failed", Detail = "Driver error", FinalBuild = "19044.2006", FinishedUtc = "2026-11-10T10:00:00Z" };

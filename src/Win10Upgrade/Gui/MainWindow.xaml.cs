@@ -26,6 +26,9 @@ namespace Win10Upgrade.Gui
         public string Detail { get; set; }
         public Brush Brush { get; set; }
         public Visibility DetailVisibility => string.IsNullOrEmpty(Detail) ? Visibility.Collapsed : Visibility.Visible;
+        public CheckFix Fix { get; set; }
+        public string FixLabel => CheckFixes.Label(Fix);
+        public Visibility FixVisibility => Fix == CheckFix.None ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal sealed class ActivityRow
@@ -68,6 +71,8 @@ namespace Win10Upgrade.Gui
         private readonly ObservableCollection<ActivityRow> _activity = new ObservableCollection<ActivityRow>();
         private string _logFile;
         private bool _busy;
+        /// <summary>The last Check passed and no input changed since: Scan and Upgrade unlock.</summary>
+        private bool _checkPassed;
 
         /// <summary>The exit code of the last command, returned when the window closes.</summary>
         public int ExitCode { get; private set; }
@@ -114,6 +119,14 @@ namespace Win10Upgrade.Gui
             LoadDevice();
             LoadTempDrives();
             ApplySettings();
+            TxtIso.TextChanged += Inputs_Changed;
+            PwdProKey.PasswordChanged += Inputs_Changed;
+            ChkIgnoreWarnings.Checked += Inputs_Changed;
+            ChkIgnoreWarnings.Unchecked += Inputs_Changed;
+            foreach (var box in new Control[] { TxtSourceIso, TxtOut, TxtMsuFolder })
+                ((TextBox)box).TextChanged += ClearError;
+            foreach (var box in new[] { PwdEsu1, PwdEsu2, PwdEsu3 })
+                box.PasswordChanged += ClearError;
             if (launch != null) Prefill(launch);
             MsuFolder_Changed(null, null);
             RefreshStatus();
@@ -299,6 +312,28 @@ namespace Win10Upgrade.Gui
                 var letter = drive.Name.Substring(0, 1).ToUpperInvariant();
                 PnlTempDrive.Children.Add(new RadioButton { Content = $"{letter}: ({Text.Gb(drive.AvailableFreeSpace)} free)", Tag = letter, GroupName = "TempDrive" });
             }
+            foreach (var radio in PnlTempDrive.Children.OfType<RadioButton>()) radio.Checked += Inputs_Changed;
+        }
+
+        /// <summary>Any change to what the device run uses invalidates the last Check.</summary>
+        private void Inputs_Changed(object sender, RoutedEventArgs e)
+        {
+            _checkPassed = false;
+            UpdateGate();
+            ClearError(sender, e);
+        }
+
+        private void UpdateGate() => BtnScan.IsEnabled = BtnUpgrade.IsEnabled = _checkPassed;
+
+        private static void ClearError(object sender, RoutedEventArgs e) => (sender as Control)?.ClearValue(Control.BorderBrushProperty);
+
+        /// <summary>Marks the field and says why in Activity; returns false so callers can stop.</summary>
+        private bool Flag(Control field, string message)
+        {
+            field.BorderBrush = ErrorBrush;
+            AddActivity(MessageLevel.Error, message);
+            field.Focus();
+            return false;
         }
 
         private string SelectedTempDrive() =>
@@ -482,6 +517,33 @@ namespace Win10Upgrade.Gui
 
         private void BtnRefresh_Click(object sender, RoutedEventArgs e) => RefreshStatus();
 
+        private void BtnFix_Click(object sender, RoutedEventArgs e)
+        {
+            switch ((sender as Button)?.Tag as CheckFix? ?? CheckFix.None)
+            {
+                case CheckFix.FreeUpSpace: Start(new Options { Command = Command.Cleanup }); break;
+                case CheckFix.Restart: RestartNow(); break;
+                case CheckFix.CheckAgain: RunDevice(Command.Check, null); break;
+                case CheckFix.ChooseMedia: PickIso(TxtIso, "Windows 10 22H2 ISO"); break;
+                case CheckFix.EnterKey: PwdProKey.Focus(); break;
+                case CheckFix.ChooseTempDrive: PnlTempDrive.Children.OfType<RadioButton>().Skip(1).FirstOrDefault()?.Focus(); break;
+            }
+        }
+
+        private void RestartNow()
+        {
+            if (MessageBox.Show(this, "Restart the device now? Save your work first.", Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            try
+            {
+                Tasks.Restart(new Logger(Program.LogFile(new Options { Command = Command.Check })), 15, "finish pending changes before the upgrade");
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                AddActivity(MessageLevel.Error, ex.Message);
+            }
+        }
+
         private void BtnResultsRefresh_Click(object sender, RoutedEventArgs e) => LoadResults();
 
         private void BtnResultsFolder_Click(object sender, RoutedEventArgs e)
@@ -557,10 +619,21 @@ namespace Win10Upgrade.Gui
         /// <param name="launch">The command-line options when the window was started with this command; their /Yes and /NoRestart apply.</param>
         private void RunDevice(Command command, Options launch)
         {
+            var media = TxtIso.Text.Trim();
+            if (media.Length == 0)
+            {
+                Flag(TxtIso, "Choose the installation media: a Windows 10 22H2 ISO or a media folder.");
+                return;
+            }
+            if (!File.Exists(media) && !Directory.Exists(media))
+            {
+                Flag(TxtIso, "Media not found: " + media);
+                return;
+            }
             var o = new Options
             {
                 Command = command,
-                Iso = TxtIso.Text.Trim(),
+                Iso = media,
                 ProKey = PwdProKey.IsEnabled ? PwdProKey.Password : null,
                 TempDrive = SelectedTempDrive(),
                 IgnoreWarnings = ChkIgnoreWarnings.IsChecked == true,
@@ -570,7 +643,7 @@ namespace Win10Upgrade.Gui
             // The flow would prompt for the key; the window has a box for it instead.
             if (command != Command.Check && PwdProKey.IsEnabled && PwdProKey.Password.Trim().Length == 0)
             {
-                AddActivity(MessageLevel.Error, "Enter the Pro key: this Home device becomes Pro.");
+                Flag(PwdProKey, "Enter the Pro key: this Home device becomes Pro.");
                 return;
             }
             Start(o);
@@ -594,9 +667,19 @@ namespace Win10Upgrade.Gui
                 ResultShare = Optional(TxtResultShare.Text),
                 Restarts = SelectedRestarts(),
             };
-            if (folder && o.MsuFolder == null)
+            if (o.Iso.Length == 0 || !File.Exists(o.Iso))
             {
-                AddActivity(MessageLevel.Error, "Choose the folder with the .msu packages, or untick 'Add packages from a folder'.");
+                Flag(TxtSourceIso, o.Iso.Length == 0 ? "Choose the stock Windows 10 22H2 ISO." : "ISO not found: " + o.Iso);
+                return;
+            }
+            if (o.Out.Length == 0)
+            {
+                Flag(TxtOut, "Choose the output folder.");
+                return;
+            }
+            if (folder && (o.MsuFolder == null || !Directory.Exists(o.MsuFolder)))
+            {
+                Flag(TxtMsuFolder, "Choose the folder with the .msu packages, or untick 'Add packages from a folder'.");
                 return;
             }
             if (esu)
@@ -607,7 +690,9 @@ namespace Win10Upgrade.Gui
                 var problem = EsuBlob.Problem(o.EsuMaks);
                 if (problem != null)
                 {
-                    AddActivity(MessageLevel.Error, problem);
+                    var boxes = new[] { PwdEsu1, PwdEsu2, PwdEsu3 };
+                    int bad = o.EsuMaks.FindIndex(k => !Keys.IsWellFormed(k));
+                    Flag(boxes[Math.Max(0, bad)], problem);
                     return;
                 }
             }
@@ -652,6 +737,9 @@ namespace Win10Upgrade.Gui
             finally
             {
                 log.Detail("Log: " + log.File);
+                if (o.Command == Command.Check) _checkPassed = ExitCode == Core.ExitCode.Ok;
+                else if (o.Command == Command.Cleanup) _checkPassed = false;
+                UpdateGate();
                 SetBusy(false);
                 LoadDevice();
                 RefreshStatus();
@@ -725,8 +813,9 @@ namespace Win10Upgrade.Gui
             PbProgress.IsIndeterminate = true;
         }));
 
-        bool IUiSink.Confirm(string question) => Dispatcher.Invoke(() =>
-            MessageBox.Show(this, question, Title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes);
+        bool IUiSink.Confirm(string question, string details) => Dispatcher.Invoke(() => details != null
+            ? ConfirmWindow.Ask(this, question, details, "Start upgrade")
+            : MessageBox.Show(this, question, Title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes);
 
         string IUiSink.ReadSecret(string prompt) => throw new ToolException("Type the key in the window, then run again.");
 
@@ -734,7 +823,7 @@ namespace Win10Upgrade.Gui
         {
             _checks.Clear();
             foreach (var c in checks)
-                _checks.Add(new CheckRow { Tag = Ui.Tag(c.Severity), Title = c.Title, Detail = c.Detail, Brush = SeverityBrush(c.Severity) });
+                _checks.Add(new CheckRow { Tag = Ui.Tag(c.Severity), Title = c.Title, Detail = c.Detail, Brush = SeverityBrush(c.Severity), Fix = CheckFixes.For(c) });
             TxtChecksEmpty.Visibility = _checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }));
 

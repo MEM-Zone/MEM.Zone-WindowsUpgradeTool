@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Principal;
@@ -58,13 +59,16 @@ namespace Win10Upgrade.Flows
                     return Scan(media, device, report, preflightOptions, log);
                 }
 
-                if (!Confirm(o, device, report, preflightOptions, log)) return ExitCode.Cancelled;
+                // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
+                var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, media.Facts.EsuKeyOnMedia,
+                    kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb));
+                if (!Confirm(o, device, media, report, preflightOptions, plan, log)) return ExitCode.Cancelled;
 
                 switch (report.Route.Lane)
                 {
-                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, log);
-                    case Lane.Fast: return FastLane(o, device, media, report, log);
-                    default: return FinishOnly(o, device, media, report, log);
+                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, plan, log);
+                    case Lane.Fast: return FastLane(o, device, media, report, plan, log);
+                    default: return FinishOnly(o, device, media, report, plan, log);
                 }
             }
         }
@@ -82,32 +86,39 @@ namespace Win10Upgrade.Flows
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
 
-        private static bool Confirm(Options o, DeviceFacts d, PreflightReport report, PreflightOptions pfo, Logger log)
+        private static bool Confirm(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo,
+            List<PackageEntry> plan, Logger log)
         {
+            var lines = new List<string>
+            {
+                $"Device: {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}",
+                $"Plan: {report.Route.Summary}",
+            };
+            if (report.Image != null) lines.Add($"Image: {report.Image}");
+            if (report.Route.Lane == Lane.Iso) lines.Add($"Key: {Keys.Mask(report.SetupKey(pfo))}");
+            lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Select(e => "KB" + e.Kb)) : "no updates needed"));
+            lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
             var warnings = report.Checks.Count(c => c.Severity == Severity.Warn);
-            log.Info($"Device:  {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}");
-            log.Info($"Plan:    {report.Route.Summary}");
-            if (report.Image != null) log.Info($"Image:   {report.Image}");
-            if (report.Route.Lane == Lane.Iso) log.Info($"Key:     {Keys.Mask(report.SetupKey(pfo))}");
-            if (warnings > 0) log.Warn($"Warnings: {warnings} (see [WARN] above)");
+            if (warnings > 0) lines.Add($"Warnings: {warnings}, see the checks");
+            foreach (var line in lines) log.Info(line);
             if (o.Yes) return true;
             if (!Ui.Interactive)
             {
                 log.Error("Unattended run: pass /Yes to confirm.");
                 return false;
             }
-            var go = Ui.Confirm("Start the upgrade?");
+            var go = Ui.Confirm("Start the upgrade?", string.Join("\n", lines));
             if (!go) log.Info("Cancelled.");
             return go;
         }
 
-        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, Logger log)
+        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log)
         {
             var key = report.SetupKey(pfo);
             bool handedOff = false;
             try
             {
-                Prepare(o, Lane.Iso, d, media, report, log);
+                Prepare(o, Lane.Iso, d, media, report, plan, log);
                 var p = new SetupParameters
                 {
                     ImageIndex = report.Image.Index,
@@ -153,12 +164,12 @@ namespace Win10Upgrade.Flows
             return OfferRestart(o, log, "continue the Windows 10 22H2 upgrade");
         }
 
-        private static int FastLane(Options o, DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
+        private static int FastLane(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
         {
             bool handedOff = false;
             try
             {
-                Prepare(o, Lane.Fast, d, media, report, log);
+                Prepare(o, Lane.Fast, d, media, report, plan, log);
                 var enablement = media.Packages.Find(PackageRoles.Enablement);
                 log.Info("Installing the 22H2 enablement package…");
                 PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
@@ -174,12 +185,12 @@ namespace Win10Upgrade.Flows
             return OfferRestart(o, log, "switch to Windows 10 22H2");
         }
 
-        private static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
+        private static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
         {
             bool handedOff = false;
             try
             {
-                Prepare(o, Lane.FinishOnly, d, media, report, log);
+                Prepare(o, Lane.FinishOnly, d, media, report, plan, log);
                 Tasks.RegisterFinish(log);
                 handedOff = true;
             }
@@ -195,7 +206,7 @@ namespace Win10Upgrade.Flows
         /// Everything the post-upgrade stage needs, under the SYSTEM/Administrators-only work folder:
         /// a copy of this exe, Setup hook scripts, the ESU blob, servicing packages and state.json.
         /// </summary>
-        private static void Prepare(Options o, Lane lane, DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
+        private static void Prepare(Options o, Lane lane, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
         {
             Fs.EnsureSecureDir(Paths.WorkDir);
             foreach (var dir in new[] { Paths.Logs, Paths.PostOobe, Paths.Rollback, Paths.Packages })
@@ -219,8 +230,7 @@ namespace Win10Upgrade.Flows
 
             var staged = new PackageIndex();
             // Only what the device lacks: an up-to-date device copies nothing and the finish stage goes straight to activation.
-            foreach (var entry in Staging.Select(media.Packages, lane, report.Image, media.Manifest, d.Ubr, esu,
-                         kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb)))
+            foreach (var entry in plan)
             {
                 var source = media.PackagePath(entry);
                 if (!File.Exists(source)) continue;

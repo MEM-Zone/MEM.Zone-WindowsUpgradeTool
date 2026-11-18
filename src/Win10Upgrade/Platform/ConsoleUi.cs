@@ -14,7 +14,8 @@ namespace Win10Upgrade.Platform
         void Message(MessageLevel level, string text);
         void Progress(string label, int percent);
         void EndProgress();
-        bool Confirm(string question);
+        /// <param name="details">"Label: value" lines summarising what happens next, or null.</param>
+        bool Confirm(string question, string details);
         string ReadSecret(string prompt);
         void Checks(IList<CheckResult> checks);
     }
@@ -27,7 +28,8 @@ namespace Win10Upgrade.Platform
         public static void Message(MessageLevel level, string text) => Sink.Message(level, text);
         public static void Progress(string label, int percent) => Sink.Progress(label, percent);
         public static void EndProgress() => Sink.EndProgress();
-        public static bool Confirm(string question) => Sink.Confirm(question);
+        public static bool Confirm(string question) => Sink.Confirm(question, null);
+        public static bool Confirm(string question, string details) => Sink.Confirm(question, details);
         public static string ReadSecret(string prompt) => Sink.ReadSecret(prompt);
         public static void PrintChecks(IList<CheckResult> checks) => Sink.Checks(checks);
 
@@ -85,7 +87,8 @@ namespace Win10Upgrade.Platform
             _progressOpen = false;
         }
 
-        public bool Confirm(string question)
+        /// <summary>The details are already in the log lines above the question.</summary>
+        public bool Confirm(string question, string details)
         {
             if (!Interactive) return false;
             lock (_gate)

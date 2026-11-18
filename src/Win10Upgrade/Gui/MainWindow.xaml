@@ -131,14 +131,17 @@
             <TextBlock Text="CHECKS" Style="{StaticResource CardTitle}"/>
             <TextBlock Grid.Row="1" x:Name="TxtChecksEmpty" Style="{StaticResource Hint}"
                        Text="Choose the media, then Check to see whether this device can be upgraded."/>
-            <ListBox Grid.Row="1" x:Name="LstChecks" Height="290" VerticalAlignment="Top">
+            <ListBox Grid.Row="1" x:Name="LstChecks" Height="290" VerticalAlignment="Top" HorizontalContentAlignment="Stretch">
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <Grid Margin="0,3">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="54"/>
                       <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
+                    <Button Grid.Column="2" Content="{Binding FixLabel}" Tag="{Binding Fix}" Visibility="{Binding FixVisibility}"
+                            Style="{StaticResource SmallButton}" VerticalAlignment="Top" Margin="8,0,0,0" Click="BtnFix_Click"/>
                     <TextBlock Text="{Binding Tag}" Foreground="{Binding Brush}" FontFamily="Consolas" FontWeight="SemiBold"/>
                     <StackPanel Grid.Column="1">
                       <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
@@ -155,12 +158,14 @@
           <StackPanel Orientation="Horizontal">
             <Button Content="Check" Style="{StaticResource SecondaryButton}" Click="BtnCheck_Click"
                     ToolTip="Checks edition, media, image, key, disk, power and pending restart, changing nothing; the report goes to the results folder"/>
-            <Button Content="Compatibility scan" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnScan_Click"
-                    ToolTip="Setup /Compat ScanOnly: no changes (10-30 minutes)"/>
+            <Button x:Name="BtnScan" Content="Compatibility scan" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnScan_Click"
+                    IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                    ToolTip="Setup /Compat ScanOnly, no changes (10-30 minutes). Unlocks once Check passes with these settings."/>
             <Button Content="Free up space" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="BtnCleanup_Click"
                     ToolTip="Component store repair (when Windows Update is reachable) and cleanup, Disk Cleanup (safe handlers only), Windows Update download cache, ConfigMgr cache. Windows.old stays until the upgrade is confirmed."/>
           </StackPanel>
-          <Button HorizontalAlignment="Right" Content="Upgrade" Style="{StaticResource PrimaryButton}" Click="BtnUpgrade_Click"/>
+          <Button x:Name="BtnUpgrade" HorizontalAlignment="Right" Content="Upgrade" Style="{StaticResource PrimaryButton}" Click="BtnUpgrade_Click"
+                  IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Unlocks once Check passes with these settings."/>
         </Grid>
       </Grid>
 
