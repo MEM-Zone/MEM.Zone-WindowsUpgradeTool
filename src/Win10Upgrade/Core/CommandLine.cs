@@ -33,6 +33,8 @@ namespace Win10Upgrade.Core
         public bool Esu { get; set; }
         public int EsuYear { get; set; }
         public string ResultShare { get; set; }
+        /// <summary>RestartPolicy written into the ISO for the post-upgrade stage.</summary>
+        public string Restarts { get; set; }
         public bool Silent { get; set; }
         /// <summary>Image editions patch-iso keeps (EditionId); null keeps Professional and Enterprise.</summary>
         public List<string> Editions { get; set; }
@@ -55,7 +57,7 @@ Usage:
   Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
   Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
   Win10Upgrade patch-iso /ISO <stock 22H2 ISO> /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
-                         [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>]
+                         [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
   /TempDrive      Drive letter for Setup's temporary files on low-space devices.
@@ -67,6 +69,8 @@ Usage:
   /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
                   them scrambled in the ISO. ESU is cumulative: every year needs the earlier ones.
   /ResultShare    Share where each upgraded device copies result.json and its logs (share\COMPUTERNAME).
+  /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
+                  only while nobody is signed in), AnyTime (2-minute warning) or Never.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 3010 restart required.";
@@ -130,6 +134,11 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         o.EsuYear = y;
                         break;
                     case "resultshare": if (!Value(args, ref i, out var share)) return Missing(o, a); o.ResultShare = share; break;
+                    case "restarts":
+                        if (!Value(args, ref i, out var restarts)) return Missing(o, a);
+                        o.Restarts = RestartPolicy.Parse(restarts);
+                        if (o.Restarts == null) return Fail(o, "/Restarts takes WhenSignedOut, AnyTime or Never.");
+                        break;
                     case "?": case "h": case "help": o.Command = Command.Help; break;
                     default: return Fail(o, $"Unknown switch '{a}'.");
                 }

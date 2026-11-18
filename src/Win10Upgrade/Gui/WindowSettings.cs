@@ -26,6 +26,7 @@ namespace Win10Upgrade.Gui
         [DataMember(Order = 10)] public bool NoDotNet { get; set; }
         [DataMember(Order = 11)] public bool Esu { get; set; }
         [DataMember(Order = 12)] public string ResultShare { get; set; }
+        [DataMember(Order = 13)] public string Restarts { get; set; }
 
         public static WindowSettings Load()
         {

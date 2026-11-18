@@ -36,8 +36,32 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 12)] public int EsuYear { get; set; }
         [DataMember(Order = 13)] public bool EnablementPackageIncluded { get; set; }
         [DataMember(Order = 14)] public string ResultShare { get; set; }
+        /// <summary>RestartPolicy for the post-upgrade stage on the devices; null means WhenSignedOut.</summary>
+        [DataMember(Order = 15)] public string UnattendedRestart { get; set; }
 
         public string Summary() => $"19045.{ImageUbr}, built {CreatedUtc}, {UpdatesApplied.Count} updates";
+    }
+
+    /// <summary>When the post-upgrade task may restart a device by itself to continue installing updates.</summary>
+    public static class RestartPolicy
+    {
+        public const string WhenSignedOut = "WhenSignedOut";
+        public const string AnyTime = "AnyTime";
+        public const string Never = "Never";
+
+        /// <summary>The policy's name, case-insensitive, or null when it isn't one.</summary>
+        public static string Parse(string value) =>
+            new[] { WhenSignedOut, AnyTime, Never }.FirstOrDefault(p => string.Equals(p, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        public static bool AllowsNow(string policy, bool someoneSignedIn)
+        {
+            switch (policy ?? WhenSignedOut)
+            {
+                case AnyTime: return true;
+                case Never: return false;
+                default: return !someoneSignedIn;
+            }
+        }
     }
 
     [DataContract]
@@ -105,6 +129,7 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 12)] public bool Terminal { get; set; }
         [DataMember(Order = 13)] public string ResultShare { get; set; }
         [DataMember(Order = 14)] public string RestartRequestedUtc { get; set; }
+        [DataMember(Order = 15)] public string UnattendedRestart { get; set; }
 
         public bool IsDone(string step) => Done.Contains(step);
 

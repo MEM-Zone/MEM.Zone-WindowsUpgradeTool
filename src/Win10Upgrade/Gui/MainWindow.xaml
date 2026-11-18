@@ -275,12 +275,22 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="{StaticResource RowHeight}"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
-              <TextBlock Grid.ColumnSpan="2" Text="CENTRAL RESULTS (OPTIONAL)" Style="{StaticResource CardTitle}"/>
+              <TextBlock Grid.ColumnSpan="2" Text="ON THE UPGRADED DEVICES" Style="{StaticResource CardTitle}"/>
               <TextBlock Grid.Row="1" Text="Result share" Style="{StaticResource FieldLabel}"/>
               <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtResultShare" VerticalAlignment="Center" ToolTip="\\server\share"/>
-              <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}"
-                         Text="Every device upgraded with this ISO copies its result.json and logs to share\COMPUTERNAME, so all outcomes are in one place. Domain Computers need write access."/>
+              <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Hint}" Margin="0,0,0,6"
+                         Text="Optional. Each device copies result.json and its logs to share\COMPUTERNAME; Domain Computers need write access."/>
+              <TextBlock Grid.Row="3" Text="Restarts" Style="{StaticResource FieldLabel}"/>
+              <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
+                <RadioButton x:Name="RbRestartSignedOut" Content="Signed out only" GroupName="Restarts" IsChecked="True"/>
+                <RadioButton x:Name="RbRestartAnyTime" Content="Any time" GroupName="Restarts"/>
+                <RadioButton x:Name="RbRestartNever" Content="Never" GroupName="Restarts"/>
+              </StackPanel>
+              <TextBlock Grid.Row="4" Grid.Column="1" Style="{StaticResource Hint}"
+                         Text="For the updates after the upgrade. 'Any time' gives signed-in users a 2-minute warning."/>
             </Grid>
           </Border>
         </StackPanel>

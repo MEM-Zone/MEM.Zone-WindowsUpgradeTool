@@ -568,6 +568,8 @@ namespace Win10Upgrade.Tests
             var enterpriseOnly = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Editions", "enterprise" });
             Assert.Equal("Enterprise", string.Join(",", enterpriseOnly.Editions), "editions");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Editions", "home" }).Error.Contains("/Editions"), "bad edition");
+            Assert.Equal(RestartPolicy.AnyTime, CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Restarts", "anytime" }).Restarts, "restarts");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Restarts", "later" }).Error.Contains("/Restarts"), "bad policy");
             var silent = CommandLine.Parse(new[] { "upgrade", "/ISO", "w.iso", "/Silent", "/Yes" });
             Assert.True(silent.Error == null && silent.Silent, "silent");
             Assert.True(CommandLine.Validate(new Options { Command = Command.PatchIso, Iso = "a" }).Contains("/Out"), "window shares the rules");
@@ -638,6 +640,14 @@ namespace Win10Upgrade.Tests
             Assert.Equal(FinishAction.Fail, FinishPlanner.Next(Inputs(Lane.Iso, 18363, 2006)).Action, "restarted and still 1909: Setup rolled back");
             Assert.Equal(FinishAction.WaitForRestart, FinishPlanner.Next(Inputs(Lane.Iso, 18363, 2006, boot: Staged.AddDays(-1))).Action,
                 "'Run finish now' before the restart must not end a staged upgrade");
+        }
+
+        public static void RestartPolicyRespectsSignedInUsers()
+        {
+            Assert.True(!RestartPolicy.AllowsNow(null, someoneSignedIn: true), "default waits for sign-out");
+            Assert.True(RestartPolicy.AllowsNow(null, someoneSignedIn: false), "default restarts an idle device");
+            Assert.True(RestartPolicy.AllowsNow(RestartPolicy.AnyTime, someoneSignedIn: true), "any time");
+            Assert.True(!RestartPolicy.AllowsNow(RestartPolicy.Never, someoneSignedIn: false), "never");
         }
 
         public static void TimestampsRoundTrip()

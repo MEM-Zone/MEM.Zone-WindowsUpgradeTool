@@ -226,6 +226,7 @@ namespace Win10Upgrade.Flows
                 TargetEdition = report.Route.TargetEdition,
                 EsuRequested = esu,
                 ResultShare = media.Manifest?.ResultShare,
+                UnattendedRestart = media.Manifest?.UnattendedRestart,
             });
             log.Detail("Prepared " + Paths.WorkDir);
         }

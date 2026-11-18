@@ -191,6 +191,7 @@ namespace Win10Upgrade.Gui
             ChkNoDotNet.IsChecked = _settings.NoDotNet;
             ChkEsu.IsChecked = _settings.Esu;
             TxtResultShare.Text = _settings.ResultShare ?? "";
+            SelectRestarts(_settings.Restarts);
             if (_settings.Tab == "Build") RbTabBuild.IsChecked = true;
             else if (_settings.Tab == "Status") RbTabStatus.IsChecked = true;
             else RbTabDevice.IsChecked = true;
@@ -210,7 +211,16 @@ namespace Win10Upgrade.Gui
             _settings.NoDotNet = ChkNoDotNet.IsChecked == true;
             _settings.Esu = ChkEsu.IsChecked == true;
             _settings.ResultShare = Optional(TxtResultShare.Text);
+            _settings.Restarts = SelectedRestarts();
             _settings.Save();
+        }
+
+        private string SelectedRestarts() =>
+            RbRestartAnyTime.IsChecked == true ? RestartPolicy.AnyTime : RbRestartNever.IsChecked == true ? RestartPolicy.Never : RestartPolicy.WhenSignedOut;
+
+        private void SelectRestarts(string policy)
+        {
+            (policy == RestartPolicy.AnyTime ? RbRestartAnyTime : policy == RestartPolicy.Never ? RbRestartNever : RbRestartSignedOut).IsChecked = true;
         }
 
         private List<string> SelectedEditions()
@@ -305,6 +315,7 @@ namespace Win10Upgrade.Gui
                     ChkNoDotNet.IsChecked = o.NoDotNet;
                     ChkEsu.IsChecked = o.Esu;
                     TxtResultShare.Text = o.ResultShare ?? TxtResultShare.Text;
+                    if (o.Restarts != null) SelectRestarts(o.Restarts);
                     return;
                 default:
                     RbTabDevice.IsChecked = true;
@@ -508,6 +519,7 @@ namespace Win10Upgrade.Gui
                 NoDotNet = ChkNoDotNet.IsChecked == true,
                 Esu = esu,
                 ResultShare = Optional(TxtResultShare.Text),
+                Restarts = SelectedRestarts(),
             };
             if (folder && o.MsuFolder == null)
             {

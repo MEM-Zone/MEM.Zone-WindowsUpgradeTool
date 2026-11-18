@@ -110,6 +110,7 @@ namespace Win10Upgrade.Flows
                 EsuYear = esuMaks?.Count ?? 0,
                 EnablementPackageIncluded = packages.Find(PackageRoles.Enablement) != null,
                 ResultShare = o.ResultShare,
+                UnattendedRestart = o.Restarts,
             };
 
             var oscdimg = FindOscdimg();

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -124,7 +125,12 @@ namespace Win10Upgrade.Flows
                 {
                     case FinishAction.WaitForRestart:
                         log.Info(decision.Reason);
-                        if (!interactive) return ExitCode.Ok;
+                        if (!interactive)
+                        {
+                            // The hourly task restarts as soon as the policy allows, e.g. once the user has signed out.
+                            if (!noRestart && UnattendedRestartAllowed(state, log)) Tasks.Restart(log, 120, "continue the post-upgrade steps");
+                            return ExitCode.Ok;
+                        }
                         if (!noRestart && Ui.Confirm("Restart now?")) Tasks.Restart(log, 15, "continue the post-upgrade steps");
                         return ExitCode.RestartRequired;
 
@@ -231,10 +237,26 @@ namespace Win10Upgrade.Flows
             state.RestartRequestedUtc = Json.UtcNow();
             Save(state);
             if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'Win10Upgrade finish').");
-            else if (!interactive) Tasks.Restart(log, 120, "finish installing updates");
+            else if (!interactive)
+            {
+                if (UnattendedRestartAllowed(state, log)) Tasks.Restart(log, 120, "finish installing updates");
+            }
             else if (Ui.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
             else log.Info("Restart when convenient; the task continues afterwards (or run 'Win10Upgrade finish').");
             return ExitCode.RestartRequired;
+        }
+
+        /// <summary>The ISO's restart policy against who is signed in (any session with Explorer, remote ones included).</summary>
+        private static bool UnattendedRestartAllowed(FinishState state, Logger log)
+        {
+            bool signedIn = false;
+            foreach (var explorer in Process.GetProcessesByName("explorer"))
+                using (explorer) signedIn |= explorer.SessionId != 0;
+            if (RestartPolicy.AllowsNow(state.UnattendedRestart, signedIn)) return true;
+            log.Info(state.UnattendedRestart == RestartPolicy.Never
+                ? "Waiting for the device to be restarted; this ISO doesn't let the task restart it."
+                : "Someone is signed in, so the task restarts the device once nobody is (it checks hourly), or continues after the next restart.");
+            return false;
         }
 
         private static bool ActivateWindows(Logger log)
