@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Principal;
 using Win10Upgrade.Core;
 using Win10Upgrade.Platform;
 
@@ -103,7 +104,7 @@ namespace Win10Upgrade.Flows
             bool handedOff = false;
             try
             {
-                Prepare(Lane.Iso, d, media, report, log);
+                Prepare(o, Lane.Iso, d, media, report, log);
                 var p = new SetupParameters
                 {
                     ImageIndex = report.Image.Index,
@@ -128,6 +129,16 @@ namespace Win10Upgrade.Flows
                     return ExitCode.Failed;
                 }
                 handedOff = true;
+                // Before the restart the task only waits, and restarts when the ISO's policy allows (e.g. once nobody is
+                // signed in); setupcomplete.cmd registers it again on the new Windows.
+                try
+                {
+                    Tasks.RegisterFinish(log);
+                }
+                catch (ToolException ex)
+                {
+                    log.Warn(ex.Message + " The device continues once someone restarts it.");
+                }
             }
             finally
             {
@@ -144,7 +155,7 @@ namespace Win10Upgrade.Flows
             bool handedOff = false;
             try
             {
-                Prepare(Lane.Fast, d, media, report, log);
+                Prepare(o, Lane.Fast, d, media, report, log);
                 var enablement = media.Packages.Find(PackageRoles.Enablement);
                 log.Info("Installing the 22H2 enablement package…");
                 PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
@@ -165,7 +176,7 @@ namespace Win10Upgrade.Flows
             bool handedOff = false;
             try
             {
-                Prepare(Lane.FinishOnly, d, media, report, log);
+                Prepare(o, Lane.FinishOnly, d, media, report, log);
                 Tasks.RegisterFinish(log);
                 handedOff = true;
             }
@@ -181,7 +192,7 @@ namespace Win10Upgrade.Flows
         /// Everything the post-upgrade stage needs, under the SYSTEM/Administrators-only work folder:
         /// a copy of this exe, Setup hook scripts, the ESU blob, servicing packages and state.json.
         /// </summary>
-        private static void Prepare(Lane lane, DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
+        private static void Prepare(Options o, Lane lane, DeviceFacts d, MediaSession media, PreflightReport report, Logger log)
         {
             Fs.EnsureSecureDir(Paths.WorkDir);
             foreach (var dir in new[] { Paths.Logs, Paths.PostOobe, Paths.Rollback, Paths.Packages })
@@ -229,6 +240,7 @@ namespace Win10Upgrade.Flows
                 EsuRequested = esu,
                 ResultShare = media.Manifest?.ResultShare,
                 UnattendedRestart = media.Manifest?.UnattendedRestart,
+                NoRestart = o.NoRestart,
             });
             log.Detail("Prepared " + Paths.WorkDir);
         }
@@ -266,10 +278,13 @@ namespace Win10Upgrade.Flows
                 log.Info("Restart the device to " + reason + ".");
                 return ExitCode.RestartRequired;
             }
-            if (o.Yes || Ui.Confirm("Restart now to " + reason + "?"))
-                Tasks.Restart(log, 15, reason);
-            else
-                log.Info("Restart the device to " + reason + ".");
+            if (!o.Yes)
+            {
+                if (Ui.Confirm("Restart now to " + reason + "?")) Tasks.Restart(log, 15, reason);
+                else log.Info("Restart the device to " + reason + ".");
+            }
+            else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
+            else Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log);
             return ExitCode.RestartRequired;
         }
     }

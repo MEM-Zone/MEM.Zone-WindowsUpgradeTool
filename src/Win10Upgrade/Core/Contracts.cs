@@ -53,6 +53,12 @@ namespace Win10Upgrade.Core
         public static string Parse(string value) =>
             new[] { WhenSignedOut, AnyTime, Never }.FirstOrDefault(p => string.Equals(p, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 
+        /// <summary>
+        /// /Yes from someone at a desktop restarts as asked; a deployment (SYSTEM, or no desktop) follows the ISO's policy,
+        /// so it never restarts a user's session without warning.
+        /// </summary>
+        public static bool OperatorRun(bool isSystem, bool desktop) => !isSystem && desktop;
+
         public static bool AllowsNow(string policy, bool someoneSignedIn)
         {
             switch (policy ?? WhenSignedOut)
@@ -149,6 +155,12 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 13)] public string ResultShare { get; set; }
         [DataMember(Order = 14)] public string RestartRequestedUtc { get; set; }
         [DataMember(Order = 15)] public string UnattendedRestart { get; set; }
+        /// <summary>Started with /NoRestart: the deployment tool owns restarts, the task never restarts by itself.</summary>
+        [DataMember(Order = 16)] public bool NoRestart { get; set; }
+        /// <summary>When signed-in users were last told a restart is needed.</summary>
+        [DataMember(Order = 17)] public string LastNoticeUtc { get; set; }
+        /// <summary>Set by setupcomplete.cmd: Setup has finished the ISO upgrade, so the post-upgrade steps may start.</summary>
+        [DataMember(Order = 18)] public bool SetupCompleted { get; set; }
 
         public bool IsDone(string step) => Done.Contains(step);
 

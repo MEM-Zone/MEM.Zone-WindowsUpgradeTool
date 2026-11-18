@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum FinishAction { WaitForRestart, Fail, InstallBaseLcu, InstallEsuPrep, InstallLatestLcu, Activate }
+    public enum FinishAction { WaitForRestart, WaitForSetup, Fail, InstallBaseLcu, InstallEsuPrep, InstallLatestLcu, Activate }
 
     public sealed class FinishInputs
     {
@@ -13,6 +13,8 @@ namespace Win10Upgrade.Core
         public DateTime LastBootUtc { get; set; }
         public DateTime StagedUtc { get; set; }
         public DateTime? RestartRequestedUtc { get; set; }
+        /// <summary>ISO lane: setupcomplete.cmd has run. Always true on the other lanes.</summary>
+        public bool SetupCompleted { get; set; } = true;
         public bool BaseLcuDone { get; set; }
         public bool HasBaseLcuPackage { get; set; }
         public bool EsuRequested { get; set; }
@@ -38,6 +40,16 @@ namespace Win10Upgrade.Core
         {
             if (i.RestartRequestedUtc.HasValue && i.LastBootUtc <= i.RestartRequestedUtc.Value)
                 return new FinishDecision { Action = FinishAction.WaitForRestart, Reason = "Updates are waiting for a restart." };
+
+            // ISO lane before setupcomplete.cmd: the task only waits, so it never installs or restarts during Setup's last phases.
+            if (i.Lane == Lane.Iso && !i.SetupCompleted)
+            {
+                if (i.LastBootUtc <= i.StagedUtc)
+                    return new FinishDecision { Action = FinishAction.WaitForRestart, Reason = "The upgrade is staged; Setup finishes it after a restart." };
+                if (i.Build != Thresholds.TargetBuild)
+                    return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is still on build {i.Build}.{i.Ubr} after the restart: Setup rolled back." };
+                return new FinishDecision { Action = FinishAction.WaitForSetup, Reason = "Setup is finishing the upgrade." };
+            }
 
             if (i.Build != Thresholds.TargetBuild)
             {

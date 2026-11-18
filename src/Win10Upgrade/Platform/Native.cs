@@ -48,6 +48,68 @@ namespace Win10Upgrade.Platform
         [DllImport("kernel32.dll")]
         public static extern bool FreeConsole();
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WtsSessionInfo
+        {
+            public int SessionId;
+            public IntPtr WinStationName;
+            public int State;
+        }
+
+        private const int WtsActive = 0, WtsDisconnected = 4, WtsUserName = 5;
+
+        [DllImport("wtsapi32.dll", EntryPoint = "WTSEnumerateSessionsW", SetLastError = true)]
+        private static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
+
+        [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", SetLastError = true)]
+        private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
+
+        [DllImport("wtsapi32.dll", EntryPoint = "WTSSendMessageW", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool WTSSendMessage(IntPtr server, int sessionId, string title, int titleBytes, string message, int messageBytes,
+            int style, int timeoutSeconds, out int response, bool wait);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern void WTSFreeMemory(IntPtr memory);
+
+        /// <summary>Sessions with a signed-in user, connected or not (console, remote, switched-away).</summary>
+        public static List<int> SignedInSessions()
+        {
+            var sessions = new List<int>();
+            if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count)) return sessions;
+            try
+            {
+                int size = Marshal.SizeOf(typeof(WtsSessionInfo));
+                for (int i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<WtsSessionInfo>(list + i * size);
+                    if (info.SessionId == 0 || (info.State != WtsActive && info.State != WtsDisconnected)) continue;
+                    if (!WTSQuerySessionInformation(IntPtr.Zero, info.SessionId, WtsUserName, out var name, out _)) continue;
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(Marshal.PtrToStringUni(name))) sessions.Add(info.SessionId);
+                    }
+                    finally
+                    {
+                        WTSFreeMemory(name);
+                    }
+                }
+            }
+            finally
+            {
+                WTSFreeMemory(list);
+            }
+            return sessions;
+        }
+
+        /// <summary>A message box in each session, without waiting for anyone to click; works on every edition, unlike msg.exe.</summary>
+        public static void Notify(IEnumerable<int> sessions, string title, string message)
+        {
+            const int MbOk = 0, MbIconInformation = 0x40, MbSetForeground = 0x10000;
+            foreach (var session in sessions)
+                WTSSendMessage(IntPtr.Zero, session, title, title.Length * 2, message, message.Length * 2,
+                    MbOk | MbIconInformation | MbSetForeground, 0, out _, false);
+        }
+
         [DllImport("dnsapi.dll", EntryPoint = "DnsQuery_W", CharSet = CharSet.Unicode, ExactSpelling = true)]
         private static extern int DnsQuery(string name, ushort type, uint options, IntPtr extra, out IntPtr results, IntPtr reserved);
 

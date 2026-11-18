@@ -682,8 +682,24 @@ namespace Win10Upgrade.Tests
                 "'Run finish now' before the restart must not end a staged upgrade");
         }
 
+        public static void PlannerWaitsForSetupBeforeAnything()
+        {
+            var staged = Inputs(Lane.Iso, 19044, 2006, boot: Staged.AddDays(-1));
+            staged.SetupCompleted = false;
+            Assert.Equal(FinishAction.WaitForRestart, FinishPlanner.Next(staged).Action, "staged, not restarted: may restart per policy");
+            var finishing = Inputs(Lane.Iso, 19045, 2006);
+            finishing.SetupCompleted = false;
+            Assert.Equal(FinishAction.WaitForSetup, FinishPlanner.Next(finishing).Action, "new Windows before setupcomplete: hands off");
+            var rolledBack = Inputs(Lane.Iso, 19044, 2006);
+            rolledBack.SetupCompleted = false;
+            Assert.Equal(FinishAction.Fail, FinishPlanner.Next(rolledBack).Action, "restarted, old build: Setup rolled back");
+        }
+
         public static void RestartPolicyRespectsSignedInUsers()
         {
+            Assert.True(RestartPolicy.OperatorRun(isSystem: false, desktop: true), "technician's own /Yes restarts as asked");
+            Assert.True(!RestartPolicy.OperatorRun(isSystem: true, desktop: true), "SYSTEM deployment follows the policy");
+            Assert.True(!RestartPolicy.OperatorRun(isSystem: false, desktop: false), "no desktop follows the policy");
             Assert.True(!RestartPolicy.AllowsNow(null, someoneSignedIn: true), "default waits for sign-out");
             Assert.True(RestartPolicy.AllowsNow(null, someoneSignedIn: false), "default restarts an idle device");
             Assert.True(RestartPolicy.AllowsNow(RestartPolicy.AnyTime, someoneSignedIn: true), "any time");
