@@ -9,7 +9,8 @@ namespace Win10Upgrade.Core
         public const long Fat32MaxFileBytes = uint.MaxValue;
         /// <summary>A bootable stick is formatted FAT32 so UEFI firmware with Secure Boot can start it; Windows formats FAT32 up to 32 GB.</summary>
         public const long BootPartitionMaxBytes = 32L * Thresholds.GiB;
-        public const long BootStickMinBytes = 8L * Thresholds.GiB;
+        /// <summary>A stick sold as 8 GB holds 7.45 GiB.</summary>
+        public const long BootStickMinBytes = 7L * Thresholds.GiB;
 
         public static string ShareNameProblem(string name)
         {
@@ -25,12 +26,12 @@ namespace Win10Upgrade.Core
         /// </summary>
         public static string ShareFolderProblem(string path, bool emptyOrOurs)
         {
-            if (string.IsNullOrWhiteSpace(path) || !System.IO.Path.IsPathRooted(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            // Plain text rules (no Path calls), so they hold the same wherever they're tested.
+            var full = (path ?? "").Trim().TrimEnd('\\');
+            if (!System.Text.RegularExpressions.Regex.IsMatch(full, @"^[A-Za-z]:(\\|$)") || full.Contains("\\..") || full.Contains("/"))
                 return "Enter a full folder path on this computer, such as C:\\WindowsUpgradeTool.";
-            var full = System.IO.Path.GetFullPath(path).TrimEnd('\\');
             if (full.Length <= 2) return "A drive's root can't be the shared folder: its permissions would change for the whole drive.";
-            var parts = full.Substring(3).Split('\\');
-            var top = parts[0];
+            var top = full.Substring(3).Split('\\')[0];
             if (new[] { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Documents and Settings", "Recovery", "System Volume Information" }
                     .Any(p => string.Equals(p, top, StringComparison.OrdinalIgnoreCase)))
                 return $"{full} is inside {top}: its permissions mustn't change. Choose a folder of its own, such as C:\\WindowsUpgradeTool.";
@@ -48,11 +49,15 @@ namespace Win10Upgrade.Core
         }
 
         /// <summary>Only a USB disk that isn't the one Windows runs from may be erased.</summary>
-        public static string BootStickProblem(string busType, bool isSystemOrBoot, long diskBytes)
+        public static string BootStickProblem(string busType, bool isSystemOrBoot, long diskBytes, bool holdsIso = false, long isoBytes = 0)
         {
             if (isSystemOrBoot) return "That disk holds the running Windows.";
+            if (holdsIso) return "The ISO is on that stick, which gets erased. Copy the ISO to this computer first.";
             if (!string.Equals(busType, "USB", StringComparison.OrdinalIgnoreCase)) return $"Only a USB stick can be made bootable; that disk is on {busType}.";
             if (diskBytes < BootStickMinBytes) return $"Needs a stick of at least {Text.Gb(BootStickMinBytes)}.";
+            // FAT32 clusters and the split image take more room than the ISO: keep 512 MiB spare.
+            long partition = Math.Min(diskBytes - 2 * 1024 * 1024, BootPartitionMaxBytes);
+            if (isoBytes + 512L * 1024 * 1024 > partition) return $"Windows needs about {Text.Gb(isoBytes + 512L * 1024 * 1024)} on the stick; it holds {Text.Gb(partition)}.";
             return null;
         }
     }

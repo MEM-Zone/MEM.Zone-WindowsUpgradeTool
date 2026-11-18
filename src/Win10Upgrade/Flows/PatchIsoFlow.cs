@@ -227,15 +227,19 @@ namespace Win10Upgrade.Flows
                 else
                 {
                     log.Step("Write the ISO");
-                    partialIso = isoPath;
-                    BuildIso(oscdimg, media, isoPath, arch, target, log);
+                    // Written under another name until it's verified: a failed write never leaves a half ISO under the real one,
+                    // and an earlier good build keeps its name, manifest and keys until then.
+                    partialIso = isoPath + ".partial";
+                    BuildIso(oscdimg, media, partialIso, work, arch, target, log);
                     log.Step("Verify the ISO");
                     manifest.IsoFile = isoName;
-                    manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
+                    manifest.Sha256 = Fs.Sha256(partialIso, p => Ui.Progress("SHA-256", p));
                     Ui.EndProgress();
+                    Fs.DeleteFileIfExists(isoPath);
+                    File.Move(partialIso, isoPath);
+                    partialIso = null;
                     Json.WriteFile(isoPath + PackageIndex.ManifestSuffix, manifest);
                     PlaceBeside(isoPath, outDir, esuMaks, log);
-                    partialIso = null;
                     log.Success($"Patched ISO: {isoPath}");
                 }
 
@@ -265,6 +269,11 @@ namespace Win10Upgrade.Flows
                     }
                 }
                 throw;
+            }
+            finally
+            {
+                // Any failure, not only a cancel: no half-written ISO is left behind.
+                if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
             }
         }
 
@@ -373,11 +382,13 @@ namespace Win10Upgrade.Flows
             bool committed = false;
             try
             {
-                var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
-                if (lcu != null)
+                // The servicing stack comes with the cumulative update: the newest, else KB5066791. 0x8007007E is Microsoft's
+                // known, ignorable result here and 0x800F081E means it doesn't apply; neither stops the Safe OS update.
+                foreach (var lcu in packages.FindAll(PackageRoles.LatestLcu).Concat(packages.FindAll(PackageRoles.BaseLcu)))
                 {
                     var r = Proc.Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, lcu.File)}\"", log);
-                    if (r.ExitCode != 0 && r.Code != 0x8007007E) throw new ToolException($"{lcu.Title} failed ({r.Hex}): {r.Tail(2)}");
+                    if (r.ExitCode == 0 || r.Code == 0x8007007E || r.Code == 0x800F081E) break;
+                    warnings.Add($"WinRE: {lcu.Title} failed ({r.Hex}); trying the next one.");
                 }
                 var safeOs = packages.Find(PackageRoles.SafeOsDu);
                 Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, safeOs.File)}\"", log);
@@ -494,6 +505,20 @@ namespace Win10Upgrade.Flows
             if (!Fs.SamePath(Paths.RunningExe, tool)) File.Copy(Paths.RunningExe, tool, true);
         }
 
+        /// <summary>The boot files, relative to the media root: boot\ and efi\, then boot.wim and the boot managers.</summary>
+        private static List<string> BootOrder(string media)
+        {
+            var order = new List<string>();
+            foreach (var folder in new[] { "boot", "efi" })
+            {
+                var dir = Path.Combine(media, folder);
+                if (Directory.Exists(dir))
+                    order.AddRange(Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Select(f => f.Substring(media.TrimEnd('\\').Length + 1)));
+            }
+            order.AddRange(new[] { @"sources\boot.wim", "bootmgr", "bootmgr.efi" }.Where(f => File.Exists(Path.Combine(media, f))));
+            return order;
+        }
+
         private static string FindOscdimg()
         {
             var programFiles = Environment.GetEnvironmentVariable("ProgramFiles(x86)") ?? Environment.GetEnvironmentVariable("ProgramFiles");
@@ -505,26 +530,31 @@ namespace Win10Upgrade.Flows
             return null;
         }
 
-        private static void BuildIso(string oscdimg, string media, string isoPath, string arch, Target target, Logger log)
+        private static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, Logger log)
         {
             var etfs = Path.Combine(media, @"boot\etfsboot.com");
             var efi = Path.Combine(media, @"efi\microsoft\boot\efisys.bin");
-            string boot = File.Exists(etfs) && File.Exists(efi)
-                ? $"-bootdata:2#p0,e,b\"{etfs}\"#pEF,e,b\"{efi}\""
+            string boot = File.Exists(etfs) && File.Exists(efi) ? $"-bootdata:2#p0,e,b\"{etfs}\"#pEF,e,b\"{efi}\""
+                : File.Exists(efi) ? $"-bootdata:1#pEF,e,b\"{efi}\""
                 : File.Exists(etfs) ? $"-b\"{etfs}\"" : "";
+            // Microsoft: an image over 4.5 GB needs a boot order file, so the boot files sit at the start of the disc.
+            var order = Path.Combine(work, "bootorder.txt");
+            File.WriteAllLines(order, BootOrder(media));
             Fs.DeleteFileIfExists(isoPath);
             log.Info("Writing the ISO…");
             var label = target == Target.Win11 ? "W11_26H2_" : "W10_22H2_";
-            var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
+            var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -yo\"{order}\" -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
         }
 
         private static void ResetWorkFolder(string work, string mount, Logger log)
         {
-            if (Directory.Exists(mount) && Directory.EnumerateFileSystemEntries(mount).Any())
+            // /Cleanup-Mountpoints doesn't unmount images still mounted: both of this tool's mount folders are discarded first.
+            foreach (var dir in new[] { mount, Path.Combine(work, "winre-mount") })
             {
+                if (!Directory.Exists(dir) || !Directory.EnumerateFileSystemEntries(dir).Any()) continue;
                 log.Warn("Discarding an image left mounted by an earlier run…");
-                Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
+                Proc.Dism($"/Unmount-Image /MountDir:\"{dir}\" /Discard", log);
             }
             // Whatever an interrupted or crashed run left behind: mount points first, then the folder, except an untouched
             // copy of the source and an untouched export, which the build checks against its source before reusing.
@@ -646,6 +676,7 @@ namespace Win10Upgrade.Flows
                 var dotNetRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
+                else log.Warn("No .NET Framework cumulative update for this month or the last in the catalog; the image keeps its own.");
             }
 
             var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));

@@ -175,7 +175,8 @@ namespace Win10Upgrade.Platform
         {
             try
             {
-                return File.Exists(path) ? Json.ReadFile<T>(path) : null;
+                var file = new FileInfo(path);
+                return file.Exists && file.Length <= 1024 * 1024 ? Json.ReadFile<T>(path) : null;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is InvalidCastException)
             {

@@ -369,7 +369,14 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
-          <ContentPresenter VerticalAlignment="Center"/>
+          <Border x:Name="Ring" BorderBrush="Transparent" BorderThickness="0,0,0,1">
+            <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Accent}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -383,6 +390,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Ring" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="2,0" Margin="-3,0,0,0">
           <StackPanel Orientation="Horizontal" Background="Transparent">
             <Path x:Name="Chevron" Data="M9,6 L15,12 L9,18" Stroke="{StaticResource Label}" StrokeThickness="2.6" Width="10" Height="10"
                   Stretch="Uniform" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,6,0" RenderTransformOrigin="0.5,0.5">
@@ -390,7 +398,11 @@
             </Path>
             <ContentPresenter VerticalAlignment="Center"/>
           </StackPanel>
+          </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Accent}"/>
+            </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Chevron" Property="RenderTransform">
                 <Setter.Value><RotateTransform Angle="90"/></Setter.Value>
@@ -614,7 +626,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
-          <Border x:Name="Bd" Background="Transparent" Height="32" Padding="14,0">
+          <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Height="32" Padding="13,0">
             <ContentPresenter VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -627,6 +639,9 @@
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource Accent}"/>
               <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentPressed}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

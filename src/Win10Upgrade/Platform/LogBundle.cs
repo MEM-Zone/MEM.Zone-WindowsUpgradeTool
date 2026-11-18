@@ -35,13 +35,14 @@ namespace Win10Upgrade.Platform
         {
             var partial = zipPath + ".partial";
             int added = 0;
+            try
+            {
             using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
                 foreach (var source in sources)
                 {
-                    var files = File.Exists(source.Value) ? new[] { source.Value }
-                        : Directory.Exists(source.Value) ? Directory.GetFiles(source.Value, "*", SearchOption.AllDirectories) : new string[0];
+                    var files = File.Exists(source.Value) ? new List<string> { source.Value } : FilesUnder(source.Value, log);
                     foreach (var file in files)
                     {
                         var relative = File.Exists(source.Value) ? Path.GetFileName(file) : file.Substring(source.Value.TrimEnd('\\').Length + 1);
@@ -62,7 +63,35 @@ namespace Win10Upgrade.Platform
             }
             if (File.Exists(zipPath)) File.Delete(zipPath);
             File.Move(partial, zipPath);
+            }
+            finally
+            {
+                if (File.Exists(partial)) File.Delete(partial);
+            }
             log.Success($"{added} log file(s) saved to {zipPath}");
+        }
+
+        /// <summary>Every file under <paramref name="folder"/>, skipping (and noting) folders that can't be listed.</summary>
+        private static List<string> FilesUnder(string folder, Logger log)
+        {
+            var files = new List<string>();
+            if (!Directory.Exists(folder)) return files;
+            var pending = new Stack<string>();
+            pending.Push(folder);
+            while (pending.Count > 0)
+            {
+                var dir = pending.Pop();
+                try
+                {
+                    files.AddRange(Directory.GetFiles(dir));
+                    foreach (var sub in Directory.GetDirectories(dir)) pending.Push(sub);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Detail($"Not in the bundle: {dir} ({ex.Message})");
+                }
+            }
+            return files;
         }
 
         /// <summary>The logs the window offers to show, newest of each kind, from a device's log folder (local or on the share).</summary>

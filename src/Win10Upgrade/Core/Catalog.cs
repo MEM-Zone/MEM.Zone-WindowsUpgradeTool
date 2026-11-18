@@ -96,9 +96,13 @@ namespace Win10Upgrade.Core
         public static CatalogEntry LatestLcu(IEnumerable<CatalogEntry> entries, string arch)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
-                RegexOptions.CultureInvariant);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
         }
+
+        /// <summary>"2026-11" from a title that starts with its release month; "" otherwise. Sorts newest first as text.</summary>
+        public static string TitleMonth(CatalogEntry e) =>
+            e.Title != null && e.Title.Length >= 7 && char.IsDigit(e.Title[0]) && e.Title[4] == '-' ? e.Title.Substring(0, 7) : "";
 
         public static string DynamicUpdateQuery(string arch) => $"Dynamic Update for Windows 10 Version 22H2 for {arch}";
 
@@ -109,22 +113,22 @@ namespace Win10Upgrade.Core
         public static CatalogEntry LatestDynamicUpdate(IEnumerable<CatalogEntry> entries, string arch, bool safeOs)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Dynamic Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
-                RegexOptions.CultureInvariant);
+                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
             return entries.Where(e => pattern.IsMatch(e.Title) && (e.Products ?? "").Contains("Safe OS") == safeOs)
-                .OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+                .OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
         }
 
         public static CatalogEntry LatestDotNet(IEnumerable<CatalogEntry> entries, string arch)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for \.NET Framework 3\.5, 4\.8 and 4\.8\.1 for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @" \(KB\d+\)$",
-                RegexOptions.CultureInvariant);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
         }
 
         /// <summary>A specific KB for Windows 10 22H2 on this architecture, never the "Dynamic" variant.</summary>
         public static CatalogEntry ByKb(IEnumerable<CatalogEntry> entries, string kb, string arch) =>
             entries.Where(e => e.Kb == kb
-                               && e.Title.IndexOf("Windows 10 Version 22H2 for " + arch + "-based Systems", StringComparison.Ordinal) >= 0
+                               && e.Title.IndexOf("Windows 10 Version 22H2 for " + arch + "-based Systems", StringComparison.OrdinalIgnoreCase) >= 0
                                && e.Title.IndexOf("Dynamic", StringComparison.Ordinal) < 0)
                    .OrderByDescending(e => e.LastUpdated)
                    .FirstOrDefault();
@@ -311,16 +315,16 @@ namespace Win10Upgrade.Core
         public static CatalogEntry LatestDynamicUpdate(IEnumerable<CatalogEntry> entries, string arch, bool safeOs, string version = Version)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} " + (safeOs ? "Safe OS" : "Setup") + " Dynamic Update for " + Product(version) + " for " +
-                                    Regex.Escape(arch) + @"-based Systems \(KB\d+\)$", RegexOptions.CultureInvariant);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+                                    Regex.Escape(arch) + @"-based Systems \(KB\d+\)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
         }
 
         /// <summary>Selected by title, not KB: the .NET title ends "for x64", without "-based Systems".</summary>
         public static CatalogEntry LatestDotNet(IEnumerable<CatalogEntry> entries, string arch, string version = Version)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for \.NET Framework 3\.5 and 4\.8\.1 for " + Product(version) + " for " +
-                                    Regex.Escape(arch) + @" \(KB\d+\)$", RegexOptions.CultureInvariant);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+                                    Regex.Escape(arch) + @" \(KB\d+\)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
         }
     }
 }

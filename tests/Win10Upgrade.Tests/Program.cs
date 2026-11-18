@@ -933,6 +933,16 @@ namespace Win10Upgrade.Tests
             Assert.True(DeploymentRules.BootStickProblem("USB", true, 16L * Thresholds.GiB) != null, "never the Windows disk");
             Assert.True(DeploymentRules.BootStickProblem("NVMe", false, 512L * Thresholds.GiB) != null, "never an internal disk");
             Assert.True(DeploymentRules.BootStickProblem("USB", false, 4L * Thresholds.GiB) != null, "too small to boot Windows from");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 8_000_000_000L, false, 5L * Thresholds.GiB) == null, "a stick sold as 8 GB");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 16L * Thresholds.GiB, true, 5L * Thresholds.GiB) != null, "never the stick the ISO is on");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 8_000_000_000L, false, 7L * Thresholds.GiB) != null, "an ISO the stick can't hold");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"C:\WindowsUpgradeTool", true) == null, "the default folder");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"D:\", true) != null, "never a drive root");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"C:\Users\Public\Kit", true) != null, "never under Users");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"c:\windows\temp\kit", true) != null, "never under Windows, any case");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"C:\Kit\..\Windows", true) != null, "no way round it with ..");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"\\server\share", true) != null, "on this computer");
+            Assert.True(DeploymentRules.ShareFolderProblem(@"E:\Data", false) != null, "a folder holding other files");
             Assert.True(DeploymentRules.ShareNameProblem("WindowsUpgradeTool$") == null, "hidden share");
             Assert.True(DeploymentRules.ShareNameProblem("a/b") != null, "slash");
             Assert.True(DeploymentRules.ShareNameProblem(" ") != null, "empty");

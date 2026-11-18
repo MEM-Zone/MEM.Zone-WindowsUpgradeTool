@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -47,16 +48,20 @@ namespace Win10Upgrade.Platform
         {
             var names = MediaCatalog.ImageNames(Proc.PowerShell(
                 $"Get-WindowsImage -ImagePath {Proc.Ps(esd)} | ForEach-Object {{ \"NAME|$($_.ImageIndex)|$($_.ImageName)\" }}", log));
-            int Find(string name) => names.FirstOrDefault(n => n.Value == name).Key;
+            // Names can carry an architecture suffix, such as "Microsoft Windows PE (amd64)".
+            int Find(string name) => names.FirstOrDefault(n => n.Value != null && n.Value.StartsWith(name, StringComparison.OrdinalIgnoreCase)).Key;
             int setupMedia = Find("Windows Setup Media"), pe = Find("Microsoft Windows PE"), setup = Find("Microsoft Windows Setup");
-            if (setupMedia == 0) throw new ToolException("The downloaded image has no 'Windows Setup Media' index; it isn't a Media Creation Tool image.");
+            if (setupMedia == 0 || pe == 0 || setup == 0)
+                throw new ToolException("The downloaded image lacks its Setup Media, Windows PE or Windows Setup index; it isn't a Media Creation Tool image.");
 
             Directory.CreateDirectory(media);
             Dism($"/Apply-Image /ImageFile:\"{esd}\" /Index:{setupMedia} /ApplyDir:\"{media}\"", log);
             var sources = Path.Combine(media, "sources");
             Directory.CreateDirectory(sources);
-            foreach (var index in new[] { pe, setup }.Where(i => i > 0))
-                Dism($"/Export-Image /SourceImageFile:\"{esd}\" /SourceIndex:{index} /DestinationImageFile:\"{Path.Combine(sources, "boot.wim")}\" /Compress:max", log);
+            // boot.wim: Windows PE first, then Setup, the index that boots (/Bootable marks a Windows PE-based image).
+            var bootWim = Path.Combine(sources, "boot.wim");
+            Dism($"/Export-Image /SourceImageFile:\"{esd}\" /SourceIndex:{pe} /DestinationImageFile:\"{bootWim}\" /Compress:max", log);
+            Dism($"/Export-Image /SourceImageFile:\"{esd}\" /SourceIndex:{setup} /DestinationImageFile:\"{bootWim}\" /Compress:max /Bootable", log);
 
             var editions = names.Where(n => n.Key != setupMedia && n.Key != pe && n.Key != setup).ToList();
             var wanted = editions.Where(n => n.Value == "Windows 10 Pro" || n.Value == "Windows 10 Enterprise").ToList();

@@ -56,6 +56,8 @@ $name = {Proc.Ps(name)}; $path = {Proc.Ps(folder)}
 $existing = Get-SmbShare -Name $name -ErrorAction SilentlyContinue
 if ($existing) {{
   if ($existing.Path.TrimEnd('\') -ne $path.TrimEnd('\')) {{ throw ""A share named $name already points to $($existing.Path)."" }}
+  Grant-SmbShareAccess -Name $name -AccountName {Proc.Ps(admins)} -AccessRight Full -Force | Out-Null
+  Grant-SmbShareAccess -Name $name -AccountName {Proc.Ps(users)} -AccessRight Change -Force | Out-Null
 }} else {{
   New-SmbShare -Name $name -Path $path -FullAccess {Proc.Ps(admins)} -ChangeAccess {Proc.Ps(users)} -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
 }}", log);
@@ -93,15 +95,20 @@ if ($existing) {{
             if (!File.Exists(iso)) throw new ToolException("ISO not found: " + iso);
 
             log.Step("Check the stick");
+            var isoRoot = Path.GetPathRoot(iso);
+            var isoDrive = isoRoot.Length >= 2 && isoRoot[1] == ':' ? isoRoot.Substring(0, 1) : "";
             var disk = Proc.PowerShell($@"
 $d = Get-Partition -DriveLetter {o.Drive} | Get-Disk
 ""NUMBER=$($d.Number)""
 ""BUS=$($d.BusType)""
 ""SYSTEM=$($d.IsSystem -or $d.IsBoot)""
-""SIZE=$($d.Size)""", log);
+""SIZE=$($d.Size)""
+$isoDisk = if ({Proc.Ps(isoDrive)}) {{ (Get-Partition -DriveLetter {Proc.Ps(isoDrive)} -ErrorAction SilentlyContinue | Get-Disk).Number }}
+""ISODISK=$isoDisk""", log);
             var number = Value(disk, "NUMBER");
             var size = long.Parse(Value(disk, "SIZE"), System.Globalization.CultureInfo.InvariantCulture);
-            var problem = DeploymentRules.BootStickProblem(Value(disk, "BUS"), Value(disk, "SYSTEM") == "True", size);
+            var problem = DeploymentRules.BootStickProblem(Value(disk, "BUS"), Value(disk, "SYSTEM") == "True", size,
+                Value(disk, "ISODISK") == number, new FileInfo(iso).Length);
             if (problem != null) throw new ToolException(problem);
             if (!o.Yes && !Ui.Confirm($"Erase everything on {o.Drive}: ({Text.Gb(size)}) and make it a bootable Windows stick?"))
             {

@@ -162,7 +162,18 @@ namespace Win10Upgrade.Platform
                 Set(download, PropertyDisplayName, "Windows Upgrade Tool " + Path.GetFileName(target));
                 Set(download, PropertyForeground, true);
                 Set(download, PropertyNoProgressTimeout, (uint)Stall.TotalSeconds);
-                download.Start(IntPtr.Zero);
+                // Microsoft: the first Start takes an empty DO_DOWNLOAD_RANGES_INFO (RangeCount 0) for the whole file; null is
+                // only allowed to resume. 24 bytes: RangeCount, padding, one DO_DOWNLOAD_RANGE.
+                var ranges = Marshal.AllocHGlobal(24);
+                try
+                {
+                    for (int b = 0; b < 24; b++) Marshal.WriteByte(ranges, b, 0);
+                    download.Start(ranges);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(ranges);
+                }
                 Status status = default;
                 Poll(() => (long)status.BytesTransferred, () =>
                 {
