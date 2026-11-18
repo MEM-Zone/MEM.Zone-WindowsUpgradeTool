@@ -26,7 +26,7 @@ namespace Win10Upgrade.Platform
 
         public static bool IsWmiError(Exception ex) =>
             ex is ManagementException || ex is COMException || ex is UnauthorizedAccessException || ex is InvalidCastException
-            || ex is FormatException || ex is ArgumentException;
+            || ex is FormatException || ex is ArgumentException || ex is InvalidOperationException || ex is OverflowException;
 
         public static FirmwareSnapshot Read(Logger log)
         {

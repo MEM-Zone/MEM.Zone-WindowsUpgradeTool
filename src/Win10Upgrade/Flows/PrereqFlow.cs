@@ -99,7 +99,13 @@ namespace Win10Upgrade.Flows
         private static int Execute(Options o, PrereqPlan plan, FirmwareSnapshot firmware, Logger log)
         {
             var password = o.BiosPassword;
-            bool restart = false, converted = false, switched = false;
+            // A password the firmware doesn't have is never sent: a provider may count it as a wrong one.
+            if (!string.IsNullOrEmpty(password) && firmware.PasswordSet == false)
+            {
+                log.Info("The firmware reports no BIOS password; /BiosPassword is ignored.");
+                password = null;
+            }
+            bool restart = false, converted = false, switched = false, suspended = false;
             foreach (var step in plan.Steps)
             {
                 log.Step(step.Text);
@@ -135,15 +141,41 @@ namespace Win10Upgrade.Flows
                     case StepKind.Mbr2GptValidate:
                     {
                         var r = Mbr2Gpt("/validate", log);
-                        if (r != 0) return Stopped($"MBR2GPT can't convert this disk: {Mbr2GptCodes.Describe(r)}. Nothing was changed; see {Mbr2GptLogs}.", false, log, ExitCode.Blocked);
+                        // MBR2GPT may count a BitLocker volume as encrypted until protection is suspended: suspend, then ask again.
+                        if (r == 6 && plan.Steps.Any(s => s.Kind == StepKind.SuspendBitLocker))
+                        {
+                            log.Info("  MBR2GPT reports an encrypted volume; suspending BitLocker and validating again.");
+                            if (!SuspendBitLocker(log)) return Stopped("BitLocker couldn't be suspended. The disk wasn't converted.", false, log);
+                            suspended = true;
+                            r = Mbr2Gpt("/validate", log);
+                        }
+                        if (r != 0)
+                            return Stopped($"MBR2GPT can't convert this disk: {Mbr2GptCodes.Describe(r)}. The disk is unchanged; see {Mbr2GptLogs}." +
+                                           (suspended ? " BitLocker resumes by itself after 3 restarts." : ""), false, log, ExitCode.Blocked);
+                        break;
+                    }
+                    case StepKind.ProveFirmwareWrite:
+                    {
+                        bool ok;
+                        if (step.Name != null)
+                        {
+                            var result = FirmwareAccess.Set(firmware, step.Name, step.Value, password, log);
+                            if (result == WriteResult.AccessDenied) return PasswordRefused(password, log);
+                            ok = result == WriteResult.Ok;
+                        }
+                        else
+                        {
+                            var r = DellTools.Run(step.Value, password, log);
+                            ok = r.ExitCode == 0;
+                            if (!ok) log.Warn($"  cctk {step.Value} returned {r.Hex}: {r.Tail(2)}");
+                        }
+                        if (!ok) return Stopped("The firmware didn't take a write, so the disk wasn't converted (it would need the switch to UEFI next).", false, log);
                         break;
                     }
                     case StepKind.SuspendBitLocker:
-                    {
-                        var r = Proc.Run(Paths.ManageBde, $"-protectors -disable {SystemDrive} -RebootCount 3", log);
-                        if (r.ExitCode != 0) return Stopped($"BitLocker couldn't be suspended ({r.Hex}): {r.Tail(2)}. The disk wasn't converted.", false, log);
+                        if (!suspended && !SuspendBitLocker(log)) return Stopped("BitLocker couldn't be suspended. The disk wasn't converted.", false, log);
+                        suspended = true;
                         break;
-                    }
                     case StepKind.Mbr2GptConvert:
                     {
                         var r = Mbr2Gpt("/convert", log);
@@ -152,7 +184,7 @@ namespace Win10Upgrade.Flows
                         if (r == 100) log.Warn(Mbr2GptCodes.Describe(r) + "; check the boot entries (bcdedit) before restarting.");
                         converted = true;
                         // The next run gives BitLocker a protector for the UEFI boot, once the device starts that way.
-                        if (plan.Steps.Any(s => s.Kind == StepKind.SuspendBitLocker)) File.WriteAllText(Paths.Mbr2GptMarker, Json.UtcNow());
+                        if (suspended) File.WriteAllText(Paths.Mbr2GptMarker, Json.UtcNow());
                         log.Success("The system disk is GPT.");
                         break;
                     }
@@ -216,6 +248,13 @@ namespace Win10Upgrade.Flows
 
         private static string Mbr2GptLogs => Path.Combine(Paths.Logs, "MBR2GPT");
 
+        private static bool SuspendBitLocker(Logger log)
+        {
+            var r = Proc.Run(Paths.ManageBde, $"-protectors -disable {SystemDrive} -RebootCount 3", log);
+            if (r.ExitCode != 0) log.Error($"manage-bde returned {r.Hex}: {r.Tail(2)}");
+            return r.ExitCode == 0;
+        }
+
         private static int Mbr2Gpt(string action, Logger log)
         {
             Directory.CreateDirectory(Mbr2GptLogs);
@@ -234,8 +273,19 @@ namespace Win10Upgrade.Flows
             if (tpmOnly.ExitCode == 0)
             {
                 var deleted = Proc.Run(Paths.ManageBde, $"-protectors -delete {SystemDrive} -Type TPM", log);
-                var added = deleted.ExitCode == 0 ? Proc.Run(Paths.ManageBde, $"-protectors -add {SystemDrive} -TPM", log) : deleted;
-                if (added.ExitCode != 0) log.Warn($"BitLocker's TPM protector couldn't be recreated ({added.Hex}): {added.Tail(2)}");
+                if (deleted.ExitCode != 0)
+                    log.Warn($"BitLocker's old TPM protector couldn't be removed ({deleted.Hex}); turning protection on with it.");
+                else
+                {
+                    var added = Proc.Run(Paths.ManageBde, $"-protectors -add {SystemDrive} -TPM", log);
+                    if (added.ExitCode != 0)
+                    {
+                        // Turning protection on without a TPM protector would ask for the recovery key at every start.
+                        log.Error($"BitLocker's new TPM protector couldn't be added ({added.Hex}): {added.Tail(2)}. Protection stays suspended. " +
+                                  $"Add it by hand: 'manage-bde -protectors -add {SystemDrive} -TPM', then 'manage-bde -protectors -enable {SystemDrive}'.");
+                        return;
+                    }
+                }
             }
             else log.Info("BitLocker has no TPM-only protector to recreate; its other protectors stay as they are.");
             var enabled = Proc.Run(Paths.ManageBde, $"-protectors -enable {SystemDrive}", log);

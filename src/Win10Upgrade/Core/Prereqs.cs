@@ -19,6 +19,12 @@ namespace Win10Upgrade.Core
         /// <summary>Initialize-Tpm: Windows provisions a TPM that is on but not ready.</summary>
         TpmInitialize,
         Mbr2GptValidate,
+        /// <summary>
+        /// Before converting: write the UEFI switch's setting back with its current value (HP) or set the active boot list it
+        /// already has (Dell), with the password, so a refused password or a failing provider stops the run while the disk
+        /// is still MBR.
+        /// </summary>
+        ProveFirmwareWrite,
         /// <summary>manage-bde -protectors -disable C: -RebootCount 3, to cover the restarts of the firmware switch.</summary>
         SuspendBitLocker,
         Mbr2GptConvert,
@@ -118,7 +124,7 @@ namespace Win10Upgrade.Core
             plan.Steps.AddRange(windows);
             plan.Steps.AddRange(writes.Where(s => s.Kind != StepKind.OfferFirmwareSetup));
             plan.Steps.AddRange(conversion);
-            bool vendorWrites = plan.Steps.Any(s => s.Kind == StepKind.VendorSet || (s.Kind == StepKind.SwitchToUefi));
+            bool vendorWrites = plan.Steps.Any(s => s.Kind == StepKind.VendorSet || s.Kind == StepKind.SwitchToUefi || s.Kind == StepKind.ProveFirmwareWrite);
             if (fw.Vendor == Vendor.Lenovo && plan.Steps.Any(s => s.Kind == StepKind.VendorSet))
                 plan.Steps.Add(Step(StepKind.VendorSave, PrereqFix.None, "Save Lenovo's firmware settings"));
 
@@ -177,8 +183,9 @@ namespace Win10Upgrade.Core
             }
             if (vendor.Ok)
             {
-                plan.Notes.Add("TPM: the firmware already has it on; Windows sees it after a restart.");
-                return true;
+                // Nothing to write: restarting by itself on every run would make no progress.
+                plan.Notes.Add("TPM: the firmware already has it on; Windows sees it after the next restart.");
+                return false;
             }
             if (hw.TpmFound == true)
             {
@@ -221,8 +228,8 @@ namespace Win10Upgrade.Core
             }
             if (vendor.Ok)
             {
-                plan.Notes.Add("Secure Boot: the firmware already has it on; it applies after a restart.");
-                return true;
+                plan.Notes.Add("Secure Boot: the firmware already has it on; it applies after the next restart.");
+                return false;
             }
             plan.Notes.Add($"Secure Boot: no vendor setting ({vendor.Problem}). Turn it on in the firmware settings (Boot or Security page).");
             writes.Add(Step(StepKind.OfferFirmwareSetup, PrereqFix.SecureBoot, "Restart into the firmware settings to turn Secure Boot on there (only if you choose to)"));
@@ -248,13 +255,14 @@ namespace Win10Upgrade.Core
                 return false;
             }
 
-            var problem = UefiSwitch(i, fw, out var switchSteps);
+            var problem = UefiSwitch(i, fw, out var switchSteps, out var prove);
             if (problem != null)
             {
                 plan.Refusals.Add($"GPT: not converted, because {problem}. By hand: 'MBR2GPT /validate /allowFullOS', then 'MBR2GPT /convert /allowFullOS' (suspend BitLocker first), and at the restart switch the firmware to UEFI boot with Secure Boot on, or Windows won't start.");
                 return false;
             }
             validate.Add(Step(StepKind.Mbr2GptValidate, PrereqFix.Gpt, "Check that MBR2GPT can convert the system disk"));
+            validate.Add(prove);
             if (i.BitLockerOn)
                 conversion.Add(Step(StepKind.SuspendBitLocker, PrereqFix.Gpt, "Suspend BitLocker for 3 restarts"));
             conversion.Add(Step(StepKind.Mbr2GptConvert, PrereqFix.Gpt, "Convert the system disk to GPT (MBR2GPT, data kept)"));
@@ -263,9 +271,10 @@ namespace Win10Upgrade.Core
         }
 
         /// <summary>Proves the firmware can be switched to UEFI on this model; the reason it can't, or null with the steps.</summary>
-        private static string UefiSwitch(PrereqInputs i, FirmwareSnapshot fw, out List<PrereqStep> steps)
+        private static string UefiSwitch(PrereqInputs i, FirmwareSnapshot fw, out List<PrereqStep> steps, out PrereqStep prove)
         {
             steps = new List<PrereqStep>();
+            prove = null;
             switch (fw.Vendor)
             {
                 case Vendor.Hp:
@@ -275,6 +284,10 @@ namespace Win10Upgrade.Core
                     if (!hp.Ok) return hp.Problem;
                     if (hp.AlreadyDone) return "the firmware already reports UEFI boot while Windows started in legacy mode";
                     if (fw.PasswordSet == null) return "the firmware didn't say whether a BIOS password is set";
+                    var setting = fw.Find(FirmwareRules.HpLegacyAndSecureBoot);
+                    if (FirmwareRules.CheckWrite(fw, setting.Name, setting.Current) != null)
+                        return $"'{setting.Name}' can't be written back with its current value to prove the write works";
+                    prove = Step(StepKind.ProveFirmwareWrite, PrereqFix.Gpt, $"Check HP's firmware takes a write ('{setting.Name}' kept as it is)", setting.Name, setting.Current);
                     foreach (var w in hp.Writes)
                         steps.Add(Step(StepKind.SwitchToUefi, PrereqFix.Gpt, $"Set HP firmware '{w.Name}' to '{w.Value}'", w.Name, w.Value));
                     return null;
@@ -284,6 +297,8 @@ namespace Win10Upgrade.Core
                     if (!fw.CctkPresent) return "Dell Command | Configure isn't installed";
                     if (fw.DellActiveBootList == null) return "Dell Command | Configure didn't report the active boot list on this model";
                     if (fw.PasswordSet == null) return "the firmware didn't say whether a BIOS password is set";
+                    prove = Step(StepKind.ProveFirmwareWrite, PrereqFix.Gpt, "Check Dell Command | Configure can write (active boot list kept as it is)",
+                        null, "BootOrder --ActiveBootList=" + fw.DellActiveBootList);
                     foreach (var command in FirmwareRules.DellUefiCommands(fw))
                         steps.Add(Step(StepKind.SwitchToUefi, PrereqFix.Gpt, "Dell Command | Configure: cctk " + command, null, command));
                     return null;

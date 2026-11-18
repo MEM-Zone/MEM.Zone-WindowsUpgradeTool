@@ -48,7 +48,9 @@ namespace Win10Upgrade.Core
             else if (f.TpmFound == false)
                 Add("tpm", Severity.Stop, "No TPM found",
                     "Windows 11 needs TPM 2.0. Most devices from 2016 on have one turned off in the firmware (Intel PTT, AMD fTPM, Security Chip): 'prepare-win11 /Fix Tpm' turns it on where the vendor's tools allow, or turn it on in the firmware settings.");
-            else if (f.TpmMajorVersion > 0 && f.TpmMajorVersion < 2)
+            else if (f.TpmMajorVersion == 0)
+                Add("tpm", Severity.Warn, "TPM version unknown", "Windows found a TPM but didn't report its version; Setup stops without TPM 2.0.");
+            else if (f.TpmMajorVersion < 2)
                 Add("tpmversion", Severity.Stop, $"TPM {f.TpmMajorVersion}.x, not 2.0",
                     "Windows 11 needs TPM 2.0. Some models can move their TPM to 2.0 with a firmware update from the vendor; otherwise this device stays on Windows 10.");
             else if (f.TpmEnabled == false || f.TpmActivated == false)

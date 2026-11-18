@@ -196,7 +196,7 @@ namespace Win10Upgrade.Platform
                     }
                 }
             }
-            catch (Exception ex) when (ex is ManagementException || ex is UnauthorizedAccessException || ex is System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
             {
                 f.TpmFound = null;
                 log.Detail("TPM query failed: " + ex.Message);
@@ -210,7 +210,7 @@ namespace Win10Upgrade.Platform
                 using (var result = tpm.InvokeMethod("IsReady", null, null))
                     return result != null && Convert.ToUInt32(result["ReturnValue"]) == 0 ? result["IsReady"] as bool? : null;
             }
-            catch (Exception ex) when (ex is ManagementException || ex is UnauthorizedAccessException || ex is System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
             {
                 log.Detail("TPM IsReady failed: " + ex.Message);
                 return null;
@@ -239,7 +239,7 @@ namespace Win10Upgrade.Platform
                 }
                 log.Detail("No disk reports the system partition.");
             }
-            catch (Exception ex) when (ex is ManagementException || ex is UnauthorizedAccessException || ex is System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
             {
                 log.Detail("Disk query failed: " + ex.Message);
             }

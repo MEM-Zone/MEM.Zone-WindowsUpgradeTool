@@ -1290,8 +1290,13 @@ namespace Win10Upgrade.Tests
             var hp = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Legacy Support Enable and Secure Boot Disable",
                 "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
             var plan = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = hp, Fix = PrereqFix.Gpt, BitLockerOn = true });
-            Assert.Equal("Mbr2GptValidate,SuspendBitLocker,Mbr2GptConvert,SwitchToUefi,Restart", Kinds(plan), "validate, suspend, convert, switch, restart");
+            Assert.Equal("Mbr2GptValidate,ProveFirmwareWrite,SuspendBitLocker,Mbr2GptConvert,SwitchToUefi,Restart", Kinds(plan),
+                "validate, prove a write with the password while still MBR, suspend, convert, switch, restart");
             Assert.True(plan.Converts && plan.Outcome == PrereqOutcome.Planned, "planned");
+            var prove = plan.Steps.Single(s => s.Kind == StepKind.ProveFirmwareWrite);
+            Assert.Equal("Legacy Support Enable and Secure Boot Disable", prove.Value, "the current value is written back");
+            var oddCurrent = Firmware(Vendor.Hp, false, Setting(FirmwareRules.HpLegacyAndSecureBoot, "Custom", "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            Assert.True(!PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = oddCurrent, Fix = PrereqFix.Gpt }).Converts, "a write that can't be proven refuses");
 
             var lenovo = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = Firmware(Vendor.Lenovo, false), Fix = PrereqFix.Gpt });
             Assert.True(lenovo.Steps.Count == 0 && lenovo.Refusals.Single().Contains("Lenovo"), "Lenovo: refused with the manual way");
@@ -1316,6 +1321,7 @@ namespace Win10Upgrade.Tests
             var dellPlan = PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = dell, Fix = PrereqFix.Gpt });
             Assert.Equal("BootOrder --ActiveBootList=uefi|--LegacyOrom=Disabled|--SecureBoot=Enabled",
                 string.Join("|", dellPlan.Steps.Where(s => s.Kind == StepKind.SwitchToUefi).Select(s => s.Value)), "Dell commands, only options read on this model");
+            Assert.Equal("BootOrder --ActiveBootList=legacy", dellPlan.Steps.Single(s => s.Kind == StepKind.ProveFirmwareWrite).Value, "Dell proves with the list it has");
             Assert.True(!dellPlan.Steps.Any(s => s.Kind == StepKind.SuspendBitLocker), "no BitLocker, no suspend");
 
             Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.SystemDiskGpt = null), Firmware = hp, Fix = PrereqFix.Gpt }).Refusals.Any(), "unknown disk is never converted");
@@ -1352,6 +1358,11 @@ namespace Win10Upgrade.Tests
             Assert.Equal("OfferFirmwareSetup", Kinds(PrereqPlanner.Plan(new PrereqInputs { Hardware = sbOff, Firmware = new FirmwareSnapshot(), Fix = PrereqFix.SecureBoot })),
                 "no vendor setting: the firmware screen, as the operator's choice");
             Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Mbr(), Firmware = lenovo, Fix = PrereqFix.SecureBoot }).Refusals.Single().Contains("UEFI"), "legacy boot first");
+
+            var pending = Firmware(Vendor.Hp, false, Setting("TPM Device", "Available", "Hidden", "Available"), Setting("TPM State", "Enable", "Disable", "Enable"));
+            var waiting = PrereqPlanner.Plan(new PrereqInputs { Hardware = hidden, Firmware = pending, Fix = PrereqFix.Tpm });
+            Assert.True(waiting.Steps.Count == 0 && waiting.Notes.Any(n => n.Contains("next restart")), "already on in the firmware: a note, no restart every run");
+            Assert.Equal(Severity.Warn, Win11Rules.Checks(Tweak(f => f.TpmMajorVersion = 0)).Single(c => c.Id == "tpm").Severity, "found but no version: unknown");
 
             var converted = PrereqPlanner.Plan(new PrereqInputs { Hardware = CapableHardware(), Firmware = new FirmwareSnapshot(), Fix = PrereqFix.Gpt, ConvertedEarlier = true });
             Assert.Equal("ResumeBitLocker", Kinds(converted), "after the conversion boots UEFI: BitLocker's protector for the new boot");
