@@ -67,6 +67,8 @@ namespace Win10Upgrade.Gui
         private int _stepIndex = -1;
         private string _stepName;
         private DateTime _stepStarted;
+        /// <summary>The furthest the current step got: DISM reports several 0–100% runs per step, the overall bar only moves forward.</summary>
+        private int _stepPeak;
         private string _lastProblem;
 
         /// <summary>The exit code of the last command, returned when the window closes.</summary>
@@ -366,9 +368,8 @@ namespace Win10Upgrade.Gui
             BtnCancel.IsEnabled = busy;
             BtnDismiss.Visibility = Show(!busy);
             PbProgress.Visibility = Show(busy);
-            PbProgress.IsIndeterminate = busy;
-            TxtPercent.Text = "";
-            ClearInner();
+            ResetStepBar();
+            ShowOverall();
             if (!busy) UpdateFooter();
         }
 
@@ -487,8 +488,9 @@ namespace Win10Upgrade.Gui
                 TxtStep.Text = name;
                 TxtStepDetail.Text = StepOf();
             }
-            ClearInner();
-            ShowOverall(0);
+            _stepPeak = 0;
+            ResetStepBar();
+            ShowOverall();
             AppendOutput("▸ " + name);
             RefreshSteps();
         }
@@ -502,23 +504,32 @@ namespace Win10Upgrade.Gui
 
         private string StepOf() => _stepIndex >= 0 ? $"Step {_stepIndex + 1} of {_plan.Count}" : "";
 
-        /// <summary>With a plan the bar shows the whole command; without one, the current operation.</summary>
-        private void ShowOverall(int innerPercent)
+        /// <summary>The card's bar is the current step: empty and pulsing until the step reports progress.</summary>
+        private void ResetStepBar()
         {
-            if (_plan == null || _stepIndex < 0) return;
-            var overall = (int)((_stepIndex + innerPercent / 100.0) * 100 / _plan.Count);
-            PbProgress.IsIndeterminate = false;
-            PbProgress.Value = overall;
-            TxtPercent.Text = overall + "%";
+            PbProgress.IsIndeterminate = _busy;
+            PbProgress.Value = 0;
+            TxtPercent.Text = "";
         }
 
-        private void ClearInner()
+        /// <summary>The details' first row: the whole command when it has a plan, else just the step's name.</summary>
+        private void ShowOverall()
         {
-            TxtInner.Text = _busy ? "Working…" : "";
-            TxtInnerSub.Text = "";
-            TxtInnerPercent.Text = "";
-            PbInner.IsIndeterminate = _busy;
-            PbInner.Value = 0;
+            bool plan = _busy && _plan != null && _stepIndex >= 0;
+            PbInner.Visibility = Show(plan);
+            if (!plan)
+            {
+                TxtInner.Text = _busy ? _stepName ?? "Working…" : "";
+                TxtInnerSub.Text = "";
+                TxtInnerPercent.Text = "";
+                return;
+            }
+            var overall = (int)((_stepIndex + _stepPeak / 100.0) * 100 / _plan.Count);
+            TxtInner.Text = "All steps";
+            TxtInnerSub.Text = $"{StepOf()} · {_stepTook.Count(t => _plan.Contains(t.Key))} done";
+            TxtInnerPercent.Text = overall + "%";
+            PbInner.IsIndeterminate = false;
+            PbInner.Value = overall;
         }
 
         private void RefreshSteps()
@@ -680,7 +691,7 @@ namespace Win10Upgrade.Gui
             // Steps that ran before the plan was known count as done.
             foreach (var earlier in _plan.Take(Math.Max(0, _stepIndex)).Where(s => !_stepTook.ContainsKey(s))) _stepTook[earlier] = TimeSpan.Zero;
             TxtStepDetail.Text = StepOf();
-            ShowOverall(0);
+            ShowOverall();
             RefreshSteps();
         }));
 
@@ -690,33 +701,18 @@ namespace Win10Upgrade.Gui
         {
             if (!_busy) return;
             percent = Math.Max(0, Math.Min(100, percent));
-            TxtInner.Text = label.Trim();
-            TxtInnerPercent.Text = percent + "%";
-            PbInner.IsIndeterminate = false;
-            PbInner.Value = percent;
-            if (_plan != null && _stepIndex >= 0)
-            {
-                ShowOverall(percent);
-                if (!Cancellation.Requested) TxtStepDetail.Text = $"{StepOf()} · {label.Trim()}";
-            }
-            else
-            {
-                PbProgress.IsIndeterminate = false;
-                PbProgress.Value = percent;
-                TxtPercent.Text = percent + "%";
-                if (!Cancellation.Requested) TxtStepDetail.Text = label.Trim();
-            }
+            PbProgress.IsIndeterminate = false;
+            PbProgress.Value = percent;
+            TxtPercent.Text = percent + "%";
+            if (!Cancellation.Requested) TxtStepDetail.Text = _stepIndex >= 0 ? $"{StepOf()} · {label.Trim()}" : label.Trim();
+            _stepPeak = Math.Max(_stepPeak, percent);
+            ShowOverall();
         }));
 
         void IUiSink.EndProgress() => Dispatcher.BeginInvoke((Action)(() =>
         {
             if (!_busy) return;
-            ClearInner();
-            if (_plan == null || _stepIndex < 0)
-            {
-                PbProgress.IsIndeterminate = true;
-                TxtPercent.Text = "";
-            }
+            ResetStepBar();
             if (!Cancellation.Requested) TxtStepDetail.Text = StepOf();
         }));
 

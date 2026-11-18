@@ -70,17 +70,34 @@ namespace Win10Upgrade.Flows
                     "Download the updates", "Export the kept images", "Update the recovery environment", "Service the images",
                     "Recompress the images", "Update Setup", "Add the post-install updates", "Write the ISO", "Verify the ISO",
                 }).ToList());
+                string mediaKey;
                 if (source != null)
                 {
                     log.Step(plan[0]);
-                    using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
+                    mediaKey = SourceKey(source);
+                    if (Reusable(work, MediaMark, mediaKey) && Directory.Exists(media)) log.Info("Reusing the copy from the last build: the stock ISO hasn't changed.");
+                    else
+                    {
+                        Invalidate(work, MediaMark);
+                        Fs.DeleteDirectoryIfExists(media);
+                        using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
+                        Mark(work, MediaMark, mediaKey);
+                    }
                 }
                 else
                 {
                     log.Step(plan[0]);
                     var esd = MicrosoftImage.Get(imageLanguage, imageArch, updates, log);
                     log.Step(plan[1]);
-                    MicrosoftImage.BuildMedia(esd, media, log);
+                    mediaKey = SourceKey(esd);
+                    if (Reusable(work, MediaMark, mediaKey) && Directory.Exists(media)) log.Info("Reusing the media from the last build: the image hasn't changed.");
+                    else
+                    {
+                        Invalidate(work, MediaMark);
+                        Fs.DeleteDirectoryIfExists(media);
+                        MicrosoftImage.BuildMedia(esd, media, log);
+                        Mark(work, MediaMark, mediaKey);
+                    }
                 }
 
                 var installImage = MediaAccess.FindInstallImage(media);
@@ -119,10 +136,20 @@ namespace Win10Upgrade.Flows
                 using (new KeepAwake())
                 {
                     log.Step("Export the kept images");
-                    foreach (var image in selected)
-                        Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
+                    var exportKey = mediaKey + "|" + string.Join(",", selected.Select(i => $"{i.Index}:{i.EditionId}"));
+                    if (Reusable(work, ExportMark, exportKey) && File.Exists(serviced)) log.Info("Reusing the exported images from the last build.");
+                    else
+                    {
+                        Invalidate(work, ExportMark);
+                        Fs.DeleteFileIfExists(serviced);
+                        foreach (var image in selected)
+                            Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
+                        Mark(work, ExportMark, exportKey);
+                    }
 
                     var winre = updateWinRe ? UpdateWinRe(serviced, packages, updates, work, mount, applied, warnings, log) : null;
+                    // Servicing commits into the exported images: from here on they aren't the untouched export any more.
+                    Invalidate(work, ExportMark);
                     for (int index = 1; index <= selected.Count; index++)
                         ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, winre, applied, warnings, log);
                 }
@@ -140,6 +167,8 @@ namespace Win10Upgrade.Flows
                 }
                 Json.WriteFile(Path.Combine(updates, "updates.json"), packages);
                 int ubr = servicedImages.Min(i => i.SpBuild);
+                // The media stops being an untouched copy of the stock ISO here.
+                Invalidate(work, MediaMark);
                 Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.esd"));
                 Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
                 File.Move(final, Path.Combine(media, @"sources\install.wim"));
@@ -204,13 +233,13 @@ namespace Win10Upgrade.Flows
                 // Ready to start again: no image left mounted, no build folder, no half-written ISO. Downloads stay.
                 using (Cancellation.Recovering())
                 {
-                    log.Warn("Cancelled: discarding the mounted image and the build folder…");
+                    log.Warn("Cancelled: discarding the mounted image and what the build changed…");
                     Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
                     Proc.Dism("/Cleanup-Mountpoints", log);
                     if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
                     try
                     {
-                        Fs.DeleteDirectoryIfExists(work);
+                        if (KeepCheckpointsOnly(work)) log.Info("The copied ISO and exported images are kept: the next build starts from them.");
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
@@ -472,11 +501,49 @@ namespace Win10Upgrade.Flows
                 log.Warn("Discarding an image left mounted by an earlier run…");
                 Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
             }
-            // Whatever an interrupted or crashed run left behind: mount points first, then the folder.
+            // Whatever an interrupted or crashed run left behind: mount points first, then the folder, except an untouched
+            // copy of the source and an untouched export, which the build checks against its source before reusing.
             Proc.Dism("/Cleanup-Mountpoints", log);
             Proc.Dism("/Cleanup-Wim", log);
-            Fs.DeleteDirectoryIfExists(work);
             Directory.CreateDirectory(work);
+            if (KeepCheckpointsOnly(work)) log.Info("Found work from the last build; it's reused where the source is unchanged.");
+        }
+
+        private const string MediaMark = "media.key";
+        private const string ExportMark = "export.key";
+
+        /// <summary>What a checkpoint was made from: a changed source (another file, or the same name rewritten) never matches.</summary>
+        private static string SourceKey(string file)
+        {
+            var info = new FileInfo(file);
+            return $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        }
+
+        private static bool Reusable(string work, string mark, string key)
+        {
+            var path = Path.Combine(work, mark);
+            return File.Exists(path) && File.ReadAllText(path) == key;
+        }
+
+        /// <summary>Written only after the step finished: a half-done copy or export never carries a mark.</summary>
+        private static void Mark(string work, string mark, string key) => File.WriteAllText(Path.Combine(work, mark), key);
+
+        private static void Invalidate(string work, string mark) => Fs.DeleteFileIfExists(Path.Combine(work, mark));
+
+        /// <summary>Deletes everything in the build folder but marked checkpoints; true when one was kept.</summary>
+        private static bool KeepCheckpointsOnly(string work)
+        {
+            if (!Directory.Exists(work)) return false;
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (File.Exists(Path.Combine(work, MediaMark))) keep.UnionWith(new[] { MediaMark, "media" });
+            if (File.Exists(Path.Combine(work, ExportMark))) keep.UnionWith(new[] { ExportMark, "install.wim" });
+            foreach (var entry in Directory.EnumerateFileSystemEntries(work).ToList())
+            {
+                if (keep.Contains(Path.GetFileName(entry))) continue;
+                if (Directory.Exists(entry)) Fs.DeleteDirectoryIfExists(entry);
+                else Fs.DeleteFileIfExists(entry);
+            }
+            return keep.Count > 0;
         }
 
         private static void Dism(string arguments, Logger log)

@@ -16,10 +16,17 @@ namespace Win10Upgrade.Platform
         /// <summary>A transfer that moves no bytes for this long is given up.</summary>
         private static readonly TimeSpan Stall = TimeSpan.FromMinutes(5);
 
+        /// <summary>Set after Delivery Optimization fails once: the rest of the run goes straight to BITS.</summary>
+        private static volatile bool _deliveryOptimizationFailed;
+
         public static void Download(string url, string target, string label, Logger log)
         {
             Prepare(target);
-            if (Try("Delivery Optimization", () => DeliveryOptimization.Download(url, target, label), target, log)) return;
+            if (!_deliveryOptimizationFailed)
+            {
+                if (Try("Delivery Optimization", () => DeliveryOptimization.Download(url, target, label), target, log)) return;
+                _deliveryOptimizationFailed = true;
+            }
             if (Try("BITS", () => Bits.Transfer(url, target, label), target, log)) return;
             log.Detail("Direct download: " + url);
             Http(url, target, label);
@@ -49,12 +56,13 @@ namespace Win10Upgrade.Platform
                 log.Detail($"{Path.GetFileName(target)} transferred by {method}");
                 return true;
             }
-            catch (Exception ex) when (ex is COMException || ex is InvalidCastException || ex is UnauthorizedAccessException
-                                       || ex is TransferException || ex is FileNotFoundException)
+            // COM interop surfaces failures as many exception types (E_INVALIDARG arrives as ArgumentException): anything but
+            // a cancel means "try the next way", and the log keeps the HRESULT.
+            catch (Exception ex) when (!(ex is OperationCanceledException))
             {
                 Ui.EndProgress();
                 Fs.DeleteFileIfExists(target);
-                log.Detail($"{method} unavailable for {Path.GetFileName(target)}: {ex.Message}");
+                log.Warn($"{method} couldn't download {Path.GetFileName(target)} ({ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}); trying the next way.");
                 return false;
             }
         }
