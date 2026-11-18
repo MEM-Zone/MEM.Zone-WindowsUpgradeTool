@@ -442,6 +442,18 @@ namespace Win10Upgrade.Tests
             Assert.Equal("5136493", index.Find(PackageRoles.LatestLcu).Kb, "largest remaining LCU");
         }
 
+        public static void EnablementPackageAndDownloadHashes()
+        {
+            var x64 = EnablementPackage.Url("x64");
+            Assert.True(x64.StartsWith("https://catalog.s.download.windowsupdate.com/", StringComparison.Ordinal), "Microsoft's server");
+            Assert.Equal("523c039b86ca98f2d818c4e6706e2cc94b634c4a", UpdatePicker.Sha1FromFileName(Path.GetFileName(new Uri(x64).LocalPath)), "x64 hash in name");
+            Assert.Equal("5015684", UpdatePicker.KbFromFileName(Path.GetFileName(EnablementPackage.Url("x86"))), "x86 KB");
+            Assert.True(EnablementPackage.Url("arm64") == null, "no ARM64 download");
+            Assert.Equal("3210d264091be5effb3253d05397c4daefba44c8",
+                UpdatePicker.Sha1FromFileName("windows10.0-kb5066791-x64_3210d264091be5effb3253d05397c4daefba44c8.msu"), "LCU hash");
+            Assert.True(UpdatePicker.Sha1FromFileName("windows10.0-kb5066791-x64.msu") == null, "no hash, no check");
+        }
+
         public static void FolderKeepsEveryFileOfAMissingRole()
         {
             var index = new PackageIndex { Packages = { new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791", File = "catalog.msu" } } };

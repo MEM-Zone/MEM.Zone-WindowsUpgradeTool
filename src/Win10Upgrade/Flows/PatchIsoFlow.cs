@@ -300,7 +300,7 @@ namespace Win10Upgrade.Flows
                 if (index.Find(required) == null)
                     throw new ToolException($"Missing required update {required} (KB{(required == PackageRoles.BaseLcu ? Thresholds.BaseLcuKb : Thresholds.EsuPrepKb)}).");
             if (index.Find(PackageRoles.Enablement) == null)
-                log.Warn($"KB{Thresholds.EnablementKb} (enablement package) isn't in the Catalog; put its MSU in /MsuFolder to enable the fast lane.");
+                log.Warn($"No KB{Thresholds.EnablementKb} (enablement package) for {arch}; put its MSU in /MsuFolder to enable the fast lane.");
 
             Json.WriteFile(Path.Combine(updates, "updates.json"), index);
             foreach (var p in index.Packages) log.Info($"  {p.Role}: {p.Title}");
@@ -325,6 +325,10 @@ namespace Win10Upgrade.Flows
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
             }
+
+            var enablement = EnablementPackage.Url(arch);
+            if (enablement != null)
+                Download(index, catalog, PackageRoles.Enablement, Thresholds.EnablementKb, EnablementPackage.Title, new[] { enablement }, updates, log);
         }
 
         private static void Add(PackageIndex index, CatalogClient catalog, string role, CatalogEntry entry, string updates, Logger log)
@@ -334,17 +338,22 @@ namespace Win10Upgrade.Flows
                 log.Warn($"No Catalog entry for {role}.");
                 return;
             }
-            foreach (var url in catalog.DownloadUrls(entry))
+            Download(index, catalog, role, entry.Kb, entry.Title, catalog.DownloadUrls(entry), updates, log);
+        }
+
+        private static void Download(PackageIndex index, CatalogClient catalog, string role, string kb, string title, IEnumerable<string> urls, string updates, Logger log)
+        {
+            foreach (var url in urls)
             {
                 var file = Path.GetFileName(new Uri(url).LocalPath);
                 var target = Path.Combine(updates, file);
                 if (File.Exists(target)) log.Detail("Already downloaded: " + file);
                 else
                 {
-                    log.Info($"Downloading {entry.Title}");
+                    log.Info($"Downloading {title}");
                     catalog.Download(url, target);
                 }
-                index.Packages.Add(new PackageEntry { Role = role, Kb = entry.Kb, File = file, Title = entry.Title });
+                index.Packages.Add(new PackageEntry { Role = role, Kb = kb, File = file, Title = title });
             }
         }
 

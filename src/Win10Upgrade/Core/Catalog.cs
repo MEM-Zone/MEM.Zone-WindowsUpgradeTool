@@ -60,6 +60,26 @@ namespace Win10Upgrade.Core
                 "[{\"size\":0,\"languages\":\"\",\"uidInfo\":\"" + updateId + "\",\"updateID\":\"" + updateId + "\"}]");
     }
 
+    /// <summary>
+    /// KB5015684 can't be found by searching the Catalog, but Microsoft's download server still serves its packages
+    /// (published 25 July 2022). Like every download, it's checked against the SHA-1 in its file name.
+    /// </summary>
+    public static class EnablementPackage
+    {
+        public const string Title = "Feature update to Windows 10 22H2 via enablement package (KB5015684)";
+
+        /// <summary>Null for ARM64: no Microsoft download is known, so its MSU comes from a folder.</summary>
+        public static string Url(string arch)
+        {
+            switch (arch)
+            {
+                case "x64": return "https://catalog.s.download.windowsupdate.com/c/upgr/2022/07/windows10.0-kb5015684-x64_523c039b86ca98f2d818c4e6706e2cc94b634c4a.msu";
+                case "x86": return "https://catalog.s.download.windowsupdate.com/c/upgr/2022/07/windows10.0-kb5015684-x86_556015f4260dd75ca30b3e84484ea5b3ec97fa08.msu";
+                default: return null;
+            }
+        }
+    }
+
     public static class UpdatePicker
     {
         public static string LcuQuery(DateTime month, string arch) =>
@@ -96,6 +116,15 @@ namespace Win10Upgrade.Core
         {
             var present = new HashSet<string>(index.Packages.Select(p => p.Role));
             return found.Packages.Where(e => !present.Contains(e.Role) && !(noDotNet && e.Role == PackageRoles.DotNet)).ToList();
+        }
+
+        private static readonly Regex Sha1InFileName = new Regex(@"_(?<sha1>[0-9a-f]{40})\.(msu|cab)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Windows Update names its files after their SHA-1 (…-x64_&lt;sha1&gt;.msu); null when the name has none.</summary>
+        public static string Sha1FromFileName(string fileName)
+        {
+            var m = Sha1InFileName.Match(fileName ?? "");
+            return m.Success ? m.Groups["sha1"].Value.ToLowerInvariant() : null;
         }
 
         private static readonly Regex KbInFileName = new Regex(@"kb(?<kb>\d{6,8})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

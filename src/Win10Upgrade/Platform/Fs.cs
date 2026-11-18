@@ -106,6 +106,13 @@ namespace Win10Upgrade.Platform
             }
         }
 
+        public static string Sha1(string path)
+        {
+            using (var sha = SHA1.Create())
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
+
         public static void DeleteFileIfExists(string path)
         {
             if (File.Exists(path)) File.Delete(path);

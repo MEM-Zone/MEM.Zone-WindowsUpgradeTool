@@ -44,6 +44,16 @@ namespace Win10Upgrade.Platform
                 Fs.Pump(input, output, response.ContentLength, p => Ui.Progress("  " + Path.GetFileName(destination), p));
             }
             Ui.EndProgress();
+            var expected = UpdatePicker.Sha1FromFileName(Path.GetFileName(destination));
+            if (expected != null)
+            {
+                var actual = Fs.Sha1(partial);
+                if (actual != expected)
+                {
+                    File.Delete(partial);
+                    throw new ToolException($"{Path.GetFileName(destination)} arrived damaged (SHA-1 {actual}, its name says {expected}). Run the build again.");
+                }
+            }
             if (File.Exists(destination)) File.Delete(destination);
             File.Move(partial, destination);
         }

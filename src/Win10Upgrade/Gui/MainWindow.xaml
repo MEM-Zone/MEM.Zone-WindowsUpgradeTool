@@ -225,10 +225,10 @@
               </Grid.RowDefinitions>
               <TextBlock Grid.ColumnSpan="3" Text="UPDATES" Style="{StaticResource CardTitle}"/>
               <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Margin="0,0,0,2"
-                         Text="Downloaded from the Microsoft Update Catalog: the newest cumulative update, KB5072653 and .NET."/>
+                         Text="Downloaded from Microsoft: the newest cumulative update, KB5072653, .NET and the enablement package."/>
               <CheckBox Grid.Row="2" Grid.ColumnSpan="3" x:Name="ChkMsuFolder" Checked="MsuFolder_Changed" Unchecked="MsuFolder_Changed"
-                        Content="Add packages from a folder (enablement package KB5015684)"
-                        ToolTip="KB5015684 isn't in the Catalog; with it, 21H2 Pro and Enterprise devices take the fast lane"/>
+                        Content="Add packages from a folder"
+                        ToolTip="For packages this PC can't download, e.g. without internet access or for ARM64"/>
               <TextBlock Grid.Row="3" x:Name="LblMsuFolder" Text="Folder" Style="{StaticResource FieldLabel}"/>
               <TextBox Grid.Row="3" Grid.Column="1" x:Name="TxtMsuFolder" VerticalAlignment="Center"/>
               <Button Grid.Row="3" Grid.Column="2" x:Name="BtnMsuFolder" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnMsuFolder_Click"/>
