@@ -199,7 +199,7 @@
               <TextBlock Grid.ColumnSpan="3" Text="SOURCE AND OUTPUT" Style="{StaticResource CardTitle}"/>
               <TextBlock Grid.Row="1" Text="Stock ISO" Style="{StaticResource FieldLabel}"/>
               <TextBox Grid.Row="1" Grid.Column="1" x:Name="TxtSourceIso" VerticalAlignment="Center"
-                       ToolTip="The business (volume licensing) Windows 10 22H2 ISO"/>
+                       ToolTip="The business (volume licensing) Windows 10 22H2 ISO. Empty: Microsoft's public image is offered as a last resort."/>
               <Button Grid.Row="1" Grid.Column="2" Content="Browse..." Style="{StaticResource InlineButton}" Click="BtnSourceIso_Click"/>
               <TextBlock Grid.Row="2" Text="Output folder" Style="{StaticResource FieldLabel}"/>
               <TextBox Grid.Row="2" Grid.Column="1" x:Name="TxtOut" VerticalAlignment="Center" ToolTip="Needs 40 GB free while building"/>

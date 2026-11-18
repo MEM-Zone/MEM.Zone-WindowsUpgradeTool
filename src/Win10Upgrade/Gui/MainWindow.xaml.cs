@@ -706,9 +706,25 @@ namespace Win10Upgrade.Gui
                 ResultShare = Optional(TxtResultShare.Text),
                 Restarts = SelectedRestarts(),
             };
-            if (o.Iso.Length == 0 || !File.Exists(o.Iso))
+            if (o.Iso.Length == 0)
             {
-                Flag(TxtSourceIso, o.Iso.Length == 0 ? "Choose the stock Windows 10 22H2 ISO." : "ISO not found: " + o.Iso);
+                var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
+                var arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
+                if (MessageBox.Show(this,
+                        "No stock ISO is chosen. As a last resort, download Microsoft's public Windows 10 22H2 business image instead?\n\n" +
+                        $"Build 19045.3803 (December 2023), {language} {arch}, about 4 GB. It is verified, then patched like any ISO.\n" +
+                        "For another language, run: Win10Upgrade patch-iso /FromMicrosoft /Language xx-xx /Out <folder>",
+                        Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                {
+                    Flag(TxtSourceIso, "Choose the stock Windows 10 22H2 ISO.");
+                    return;
+                }
+                o.Iso = null;
+                o.FromMicrosoft = true;
+            }
+            else if (!File.Exists(o.Iso))
+            {
+                Flag(TxtSourceIso, "ISO not found: " + o.Iso);
                 return;
             }
             if (o.Out.Length == 0)

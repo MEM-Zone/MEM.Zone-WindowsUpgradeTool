@@ -38,6 +38,11 @@ namespace Win10Upgrade.Core
         public bool Silent { get; set; }
         /// <summary>Image editions patch-iso keeps (EditionId); null keeps Professional and Enterprise.</summary>
         public List<string> Editions { get; set; }
+        /// <summary>patch-iso without a stock ISO: Microsoft's public 22H2 business image, as a last resort.</summary>
+        public bool FromMicrosoft { get; set; }
+        /// <summary>Language and architecture of that image; default the PC's UI language and architecture.</summary>
+        public string Language { get; set; }
+        public string Arch { get; set; }
         /// <summary>ESU MAKs typed in the window, Year 1 first; never read from the command line.</summary>
         public List<string> EsuMaks { get; set; }
         public string Error { get; set; }
@@ -57,7 +62,8 @@ Usage:
   Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
   Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
   Win10Upgrade go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
-  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
+  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
+                         /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                          [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
@@ -66,6 +72,8 @@ Usage:
   /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).
   /Yes            Don't ask for confirmation.
   /NoRestart      Don't offer to restart when the upgrade is staged.
+  /FromMicrosoft  Last resort without a stock ISO: Microsoft's public Windows 10 22H2 business image (build 19045.3803,
+                  December 2023, about 4 GB), verified and patched like any ISO. Default language and architecture: this PC's.
   /Editions       Images to keep: Pro (also for Home devices), Enterprise (also for LTSB/LTSC) or both (default).
   /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
                   them scrambled in the ISO. ESU is cumulative: every year needs the earlier ones.
@@ -116,6 +124,13 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "nodotnet": o.NoDotNet = true; break;
                     case "esu": o.Esu = true; break;
                     case "silent": o.Silent = true; break;
+                    case "frommicrosoft": o.FromMicrosoft = true; break;
+                    case "language": if (!Value(args, ref i, out var language)) return Missing(o, a); o.Language = language.Trim(); break;
+                    case "arch":
+                        if (!Value(args, ref i, out var arch)) return Missing(o, a);
+                        o.Arch = arch.Trim().ToLowerInvariant();
+                        if (o.Arch != "x64" && o.Arch != "x86") return Fail(o, "/Arch takes x64 or x86.");
+                        break;
                     case "editions":
                         if (!Value(args, ref i, out var editions)) return Missing(o, a);
                         o.Editions = new List<string>();
@@ -153,8 +168,12 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
         /// <summary>The cross-field rules, shared with the window. Null when the options are complete.</summary>
         public static string Validate(Options o)
         {
-            bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
-            if (needsIso && string.IsNullOrWhiteSpace(o.Iso)) return "/ISO is required.";
+            bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
+                            || (o.Command == Command.PatchIso && !o.FromMicrosoft);
+            if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
+                return o.Command == Command.PatchIso ? "/ISO is required (or /FromMicrosoft as a last resort)." : "/ISO is required.";
+            if (o.FromMicrosoft && !string.IsNullOrWhiteSpace(o.Iso)) return "Use either /ISO or /FromMicrosoft.";
+            if (!o.FromMicrosoft && (o.Language != null || o.Arch != null)) return "/Language and /Arch need /FromMicrosoft.";
             if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required for patch-iso.";
             if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";

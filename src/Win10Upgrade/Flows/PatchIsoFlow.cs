@@ -25,8 +25,8 @@ namespace Win10Upgrade.Flows
                 log.Error("patch-iso needs an elevated prompt (DISM).");
                 return ExitCode.Blocked;
             }
-            var source = Path.GetFullPath(o.Iso);
-            if (!File.Exists(source)) throw new ToolException($"ISO not found: {source}");
+            var source = o.FromMicrosoft ? null : Path.GetFullPath(o.Iso);
+            if (source != null && !File.Exists(source)) throw new ToolException($"ISO not found: {source}");
 
             List<string> esuMaks = null;
             if (o.Esu)
@@ -52,8 +52,21 @@ namespace Win10Upgrade.Flows
             ResetWorkFolder(work, mount, log);
             Directory.CreateDirectory(updates);
 
-            log.Step($"Copy {Path.GetFileName(source)}");
-            using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
+            if (source != null)
+            {
+                log.Step($"Copy {Path.GetFileName(source)}");
+                using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
+            }
+            else
+            {
+                // Last resort: Microsoft's public image, two years behind but patched below like any stock ISO.
+                var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
+                var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
+                log.Step($"Download Microsoft's Windows 10 22H2 image ({imageLanguage}, {imageArch})");
+                var esd = MicrosoftImage.Get(imageLanguage, imageArch, updates, log);
+                log.Step("Lay out the media from it");
+                MicrosoftImage.BuildMedia(esd, media, log);
+            }
 
             var installImage = MediaAccess.FindInstallImage(media);
             var images = MediaAccess.ReadImages(installImage, log);
