@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Management;
 using System.Text;
+using Win10Upgrade.Core;
 
 namespace Win10Upgrade.Platform
 {
@@ -24,8 +25,9 @@ namespace Win10Upgrade.Platform
     {
         /// <param name="logArguments">What goes to the log instead of <paramref name="arguments"/> when they carry a key.</param>
         /// <param name="killable">A cancel kills it (and its children) and throws; otherwise the cancel waits for it to exit.</param>
+        /// <param name="progressLabel">Set for DISM: its progress lines drive the progress bar and stay out of the output.</param>
         public static ProcResult Run(string file, string arguments, Logger log, string logArguments = null, string workingDirectory = null,
-            bool killable = true)
+            bool killable = true, string progressLabel = null)
         {
             log.Detail($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
             var psi = new ProcessStartInfo(file, arguments)
@@ -40,9 +42,16 @@ namespace Win10Upgrade.Platform
             var gate = new object();
             using (var p = new Process { StartInfo = psi })
             {
+                bool progressShown = false;
                 DataReceivedEventHandler collect = (s, e) =>
                 {
                     if (e.Data == null) return;
+                    if (progressLabel != null && DismProgress.Parse(e.Data) is int percent)
+                    {
+                        Ui.Progress(progressLabel, percent);
+                        progressShown = true;
+                        return;
+                    }
                     lock (gate) output.AppendLine(e.Data);
                 };
                 p.OutputDataReceived += collect;
@@ -59,6 +68,7 @@ namespace Win10Upgrade.Platform
                     throw new OperationCanceledException("Cancelled.");
                 }
                 p.WaitForExit();
+                if (progressShown) Ui.EndProgress();
                 var result = new ProcResult { ExitCode = p.ExitCode, Output = output.ToString() };
                 log.Detail($"< {Path.GetFileName(file)} exit {result.Hex}");
                 return result;
@@ -82,9 +92,10 @@ namespace Win10Upgrade.Platform
         /// </summary>
         public static ProcResult Dism(string arguments, Logger log)
         {
-            if (arguments.IndexOf("/Online", StringComparison.OrdinalIgnoreCase) < 0) return Run(Paths.Dism, "/English " + arguments, log);
+            var label = DismProgress.Label(arguments);
+            if (arguments.IndexOf("/Online", StringComparison.OrdinalIgnoreCase) < 0) return Run(Paths.Dism, "/English " + arguments, log, progressLabel: label);
             using (Cancellation.Defer("DISM's current operation on this Windows"))
-                return Run(Paths.Dism, "/English " + arguments, log, killable: false);
+                return Run(Paths.Dism, "/English " + arguments, log, killable: false, progressLabel: label);
         }
 
         /// <summary>Kills a process and everything it started (DISM runs its work in DismHost.exe).</summary>

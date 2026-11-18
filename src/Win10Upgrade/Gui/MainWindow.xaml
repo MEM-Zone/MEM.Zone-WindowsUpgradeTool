@@ -435,37 +435,49 @@
       </Grid>
     </Grid>
 
-    <!-- Activity, shared by every tab -->
-    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0">
+    <!-- Status and activity, shared by every tab: what's running, how far, how long, and a way to stop it -->
+    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,12">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="ACTIVITY" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,0,4">
-          <Button Content="Copy" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="BtnCopyActivity_Click"/>
-          <Button Content="Open log" Style="{StaticResource SmallButton}" Click="BtnOpenLog_Click"/>
-        </StackPanel>
-        <ListBox Grid.Row="1" x:Name="LstActivity" Height="80">
+        <Grid MinHeight="30">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="TxtStep" Text="Ready" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" x:Name="TxtPercent" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Turquoise}"
+                     Margin="16,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="2" x:Name="TxtElapsed" FontSize="13" Foreground="{StaticResource Muted}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+          <Button Grid.Column="3" x:Name="BtnCancel" Content="Cancel" Style="{StaticResource InlineButton}" Margin="16,0,0,0"
+                  Visibility="Hidden" Click="BtnCancel_Click"
+                  ToolTip="Stops and cleans up. DISM servicing this Windows finishes its current operation first; Setup can't be stopped."/>
+        </Grid>
+        <ProgressBar Grid.Row="1" x:Name="PbProgress" Height="10" Margin="0,10,0,0" Background="#143029" Foreground="#14F0C5"
+                     BorderThickness="0" Maximum="100" Visibility="Hidden"/>
+        <TextBlock Grid.Row="2" x:Name="TxtProgress" FontSize="12.5" Foreground="{StaticResource Muted}" Margin="0,6,0,0"
+                   TextTrimming="CharacterEllipsis" MinHeight="17"/>
+        <Grid Grid.Row="3" Margin="0,10,0,4">
+          <TextBlock Text="ACTIVITY" Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Copy" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="BtnCopyActivity_Click"/>
+            <Button Content="Open log" Style="{StaticResource SmallButton}" Click="BtnOpenLog_Click"/>
+          </StackPanel>
+        </Grid>
+        <ListBox Grid.Row="4" x:Name="LstActivity" Height="120">
           <ListBox.ItemTemplate>
             <DataTemplate>
               <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" FontWeight="{Binding Weight}" TextWrapping="Wrap" Margin="0,1"/>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <Grid Grid.Row="2" x:Name="PnlProgress" Margin="0,6,0,0" Visibility="Hidden">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-          </Grid.ColumnDefinitions>
-          <TextBlock x:Name="TxtProgress" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,12,0" VerticalAlignment="Center"/>
-          <ProgressBar Grid.Column="1" x:Name="PbProgress" Height="6" Background="#143029" Foreground="#14F0C5" BorderThickness="0"
-                       VerticalAlignment="Center" Maximum="100"/>
-          <TextBlock Grid.Column="2" x:Name="TxtElapsed" Foreground="{StaticResource Muted}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"/>
-        </Grid>
       </Grid>
     </Border>
   </Grid>

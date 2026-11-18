@@ -165,7 +165,7 @@ namespace Win10Upgrade.Gui
         {
             if (_busy)
             {
-                MessageBox.Show(this, "Still working. Setup and DISM can't be stopped safely; wait until they finish.", Title,
+                MessageBox.Show(this, "Still working. Use Cancel to stop and clean up first; Windows Setup can't be stopped.", Title,
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 e.Cancel = true;
             }
@@ -783,9 +783,12 @@ namespace Win10Upgrade.Gui
             _activity.Clear();
             if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) _checks.Clear();
             TxtChecksEmpty.Visibility = _checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Cancellation.Reset();
             SetBusy(true);
             _runStarted = DateTime.Now;
             TxtElapsed.Text = "";
+            TxtStep.Text = "Starting…";
+            TxtStep.Foreground = MintBrush;
             _clock.Start();
             log.Detail($"Win10Upgrade {Program.Version} {o.Command} (window) on {Environment.MachineName}");
             try
@@ -801,6 +804,7 @@ namespace Win10Upgrade.Gui
                 CloseStep();
                 _clock.Stop();
                 AddActivity(MessageLevel.Info, $"Finished in {Duration(DateTime.Now - _runStarted)}.");
+                ShowOutcome(ExitCode);
                 SetBusy(false);
                 LoadDevice();
                 RefreshStatus();
@@ -811,9 +815,42 @@ namespace Win10Upgrade.Gui
         {
             _busy = busy;
             PnlBody.IsEnabled = PnlTabs.IsEnabled = !busy;
-            PnlProgress.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
+            PbProgress.Visibility = BtnCancel.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
+            BtnCancel.IsEnabled = busy;
             PbProgress.IsIndeterminate = busy;
-            TxtProgress.Text = busy ? "Working..." : "";
+            TxtPercent.Text = "";
+            if (busy) TxtProgress.Text = "";
+        }
+
+        /// <summary>The status line says how the last run ended, in words and colour, until the next one starts.</summary>
+        private void ShowOutcome(int exitCode)
+        {
+            string text, detail = "";
+            Brush brush;
+            switch (exitCode)
+            {
+                case Core.ExitCode.Ok: text = "Done"; brush = AccentBrush; break;
+                case Core.ExitCode.RestartRequired: text = "Done: restart to continue"; brush = AccentBrush; break;
+                case Core.ExitCode.Cancelled: text = "Cancelled"; detail = "Partial work was cleaned up; start again when ready."; brush = WarningBrush; break;
+                case Core.ExitCode.Blocked: text = "Blocked"; detail = "Fix the [STOP] items, then run it again."; brush = WarningBrush; break;
+                default: text = "Didn't finish"; detail = "See Activity and the log."; brush = ErrorBrush; break;
+            }
+            TxtStep.Text = text;
+            TxtStep.Foreground = brush;
+            TxtProgress.Text = detail;
+        }
+
+        private void BtnCancel_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Cancellation.Request(out var message))
+            {
+                AddActivity(MessageLevel.Warning, message);
+                return;
+            }
+            BtnCancel.IsEnabled = false;
+            TxtStep.Text = "Cancelling…";
+            TxtStep.Foreground = WarningBrush;
+            TxtProgress.Text = message;
         }
 
         private static string Duration(TimeSpan t) =>
@@ -822,6 +859,12 @@ namespace Win10Upgrade.Gui
         private void BeginStep(string name)
         {
             CloseStep();
+            if (!Cancellation.Requested)
+            {
+                TxtStep.Text = name;
+                TxtPercent.Text = "";
+                TxtProgress.Text = "";
+            }
             _step = new ActivityRow { Text = name, Brush = AccentBrush, Weight = FontWeights.SemiBold };
             _stepStarted = DateTime.Now;
             _activity.Add(_step);
@@ -884,7 +927,9 @@ namespace Win10Upgrade.Gui
 
         void IUiSink.Progress(string label, int percent) => Dispatcher.BeginInvoke((Action)(() =>
         {
-            TxtProgress.Text = $"{label.Trim()} {Math.Max(0, Math.Min(100, percent))}%";
+            if (!_busy) return;
+            TxtProgress.Text = label.Trim();
+            TxtPercent.Text = $"{Math.Max(0, Math.Min(100, percent))}%";
             PbProgress.IsIndeterminate = false;
             PbProgress.Value = percent;
         }));
@@ -892,7 +937,8 @@ namespace Win10Upgrade.Gui
         void IUiSink.EndProgress() => Dispatcher.BeginInvoke((Action)(() =>
         {
             if (!_busy) return;
-            TxtProgress.Text = "Working...";
+            TxtPercent.Text = "";
+            if (!Cancellation.Requested) TxtProgress.Text = "";
             PbProgress.IsIndeterminate = true;
         }));
 

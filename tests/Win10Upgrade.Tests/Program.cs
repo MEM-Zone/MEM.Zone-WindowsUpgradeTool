@@ -572,6 +572,18 @@ namespace Win10Upgrade.Tests
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Arch", "arm64" }).Error.Contains("/Arch"), "x64 or x86");
         }
 
+        public static void DismProgressLines()
+        {
+            Assert.Equal(18, DismProgress.Parse("[==========                 18.0%                          ]").Value, "partial bar");
+            Assert.Equal(100, DismProgress.Parse("[==========================100.0%==========================] ").Value, "full bar");
+            Assert.Equal(0, DismProgress.Parse("[                           0.0%                           ]").Value, "empty bar");
+            Assert.True(DismProgress.Parse("The operation completed successfully.") == null, "ordinary line");
+            Assert.True(DismProgress.Parse("Image Version: 10.0.19045.7850") == null, "version line");
+            Assert.Equal("DISM: adding a package", DismProgress.Label("/Image:\"C:\\m\" /Add-Package /PackagePath:\"x.msu\""), "add");
+            Assert.Equal("DISM: saving the image", DismProgress.Label("/Unmount-Image /MountDir:\"m\" /Commit"), "commit");
+            Assert.Equal("DISM: repairing the component store", DismProgress.Label("/Online /Cleanup-Image /RestoreHealth"), "repair");
+        }
+
         public static void PatchLevelParsers()
         {
             const string dism = "Deployment Image Servicing and Management tool\r\n\r\n" +
