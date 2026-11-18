@@ -8,7 +8,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Win10Upgrade.Core;
 using Win10Upgrade.Platform;
@@ -58,6 +57,8 @@ namespace Win10Upgrade.Gui
         private readonly DispatcherTimer _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         private readonly ObservableCollection<StepRow> _steps = new ObservableCollection<StepRow>();
         private readonly Dictionary<string, TimeSpan> _stepTook = new Dictionary<string, TimeSpan>();
+        /// <summary>Steps in the order they started, for commands without a plan.</summary>
+        private readonly List<string> _stepOrder = new List<string>();
         private Page _page = Page.Device;
         private string _logFile;
         private bool _busy;
@@ -102,8 +103,6 @@ namespace Win10Upgrade.Gui
         {
             _launch = launch;
             InitializeComponent();
-            Logo.Source = BitmapDecoder.Create(new Uri("pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico"),
-                BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderByDescending(f => f.PixelWidth).First();
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
             InitDevice();
@@ -137,6 +136,13 @@ namespace Win10Upgrade.Gui
             else SaveSettings();
             base.OnClosing(e);
         }
+
+        /// <summary>
+        /// The progress card never takes more than about half the column: the page below keeps room and scrolls, and the
+        /// card's own details scroll inside it.
+        /// </summary>
+        private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e) =>
+            RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * 0.55);
 
         /// <summary>WPF doesn't keep a window on screen: on a small display the window shrinks and its pages scroll.</summary>
         private void FitScreen()
@@ -314,6 +320,7 @@ namespace Win10Upgrade.Gui
             _stepIndex = -1;
             _stepName = null;
             _stepTook.Clear();
+            _stepOrder.Clear();
             _steps.Clear();
             TxtOutput.Clear();
             Cancellation.Reset();
@@ -473,6 +480,7 @@ namespace Win10Upgrade.Gui
             CloseStep();
             _stepName = name;
             _stepStarted = DateTime.Now;
+            if (!_stepOrder.Contains(name)) _stepOrder.Add(name);
             _stepIndex = _plan?.IndexOf(name) ?? -1;
             if (!Cancellation.Requested)
             {
@@ -516,10 +524,11 @@ namespace Win10Upgrade.Gui
         private void RefreshSteps()
         {
             _steps.Clear();
-            if (_plan == null) return;
             var label = (Brush)FindResource("Label");
             var secondary = (Brush)FindResource("Secondary");
-            foreach (var name in _plan)
+            // Steps that ran but the plan doesn't name (it was refined) still show, in the order they ran.
+            var names = _plan == null ? _stepOrder : _stepOrder.Where(s => !_plan.Contains(s)).Concat(_plan).ToList();
+            foreach (var name in names)
             {
                 bool current = _busy && name == _stepName;
                 bool done = _stepTook.ContainsKey(name) && !current;

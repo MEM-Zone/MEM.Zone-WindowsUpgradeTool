@@ -58,19 +58,25 @@ namespace Win10Upgrade.Flows
             {
 
                 var plan = new List<string>();
+                // Last resort without a stock ISO: Microsoft's public image, two years behind but patched below like any stock ISO.
+                var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
+                var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
+                if (source != null) plan.Add("Copy the stock ISO");
+                else plan.AddRange(new[] { $"Download Microsoft's image ({imageLanguage}, {imageArch})", "Lay out the media" });
+                // A first plan straight away, so the window lists every step from the start; it's refined once the
+                // editions and the updates are known.
+                log.Plan(plan.Concat(new[]
+                {
+                    "Download the updates", "Export the kept images", "Update the recovery environment", "Service the images",
+                    "Recompress the images", "Update Setup", "Add the post-install updates", "Write the ISO", "Verify the ISO",
+                }).ToList());
                 if (source != null)
                 {
-                    plan.Add("Copy the stock ISO");
                     log.Step(plan[0]);
                     using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
                 }
                 else
                 {
-                    // Last resort: Microsoft's public image, two years behind but patched below like any stock ISO.
-                    var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
-                    var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
-                    plan.Add($"Download Microsoft's image ({imageLanguage}, {imageArch})");
-                    plan.Add("Lay out the media");
                     log.Step(plan[0]);
                     var esd = MicrosoftImage.Get(imageLanguage, imageArch, updates, log);
                     log.Step(plan[1]);

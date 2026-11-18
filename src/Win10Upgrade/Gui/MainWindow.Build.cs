@@ -29,7 +29,8 @@ namespace Win10Upgrade.Gui
             _sourceIsoWin11 = Existing(_settings.SourceIsoWin11) ?? StockIsoFor(ExeDir, win11: true);
             (_settings.BuildTarget == "Win11" ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
             _out = Existing(_settings.Out) ?? ExeDir;
-            var strip = _settings.StripEditions ?? new List<string>();
+            // Enterprise only unless the operator chose otherwise: the KMS fleet's edition.
+            var strip = _settings.StripEditions ?? new List<string> { "Professional" };
             ChkKeepPro.IsChecked = !strip.Contains("Professional");
             ChkKeepEnterprise.IsChecked = !strip.Contains("Enterprise");
             ChkMsuFolder.IsChecked = _settings.UseMsuFolder;
@@ -84,6 +85,8 @@ namespace Win10Upgrade.Gui
         {
             if (TxtSourceIso == null) return;
             TxtSourceIso.Text = _sourceIso ?? "None chosen";
+            // The public image is a fallback: only offered while there's no stock ISO.
+            RowFromMicrosoft.Visibility = Show(!_buildWin11 && (_sourceIso == null || !File.Exists(_sourceIso)));
             TxtMsuFolder.Text = _msuFolder ?? "No folder chosen";
             TxtOut.Text = _out ?? "None chosen";
             TxtOutSub.Text = OutSpace();
@@ -187,7 +190,6 @@ namespace Win10Upgrade.Gui
             _sourceIso = _buildWin11 ? _sourceIsoWin11 : _sourceIsoWin10;
             SecEsu.Visibility = Show(!_buildWin11);
             SecSupport.Visibility = Show(_buildWin11);
-            RowFromMicrosoft.Visibility = Show(!_buildWin11);
             RefreshBuildSetup();
         }
 

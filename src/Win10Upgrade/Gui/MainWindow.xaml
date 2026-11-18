@@ -46,10 +46,6 @@
       <DockPanel Margin="10,16,10,14">
         <TextBlock x:Name="TxtVersion" DockPanel.Dock="Bottom" Style="{StaticResource Sub}" Margin="8,0"/>
         <StackPanel>
-          <StackPanel Orientation="Horizontal" Margin="8,0,0,14">
-            <Image x:Name="Logo" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"/>
-            <TextBlock Text="Windows Upgrade Tool" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          </StackPanel>
           <RadioButton x:Name="NavDevice" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="This Device">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconDevice}"/>
@@ -80,7 +76,7 @@
       </DockPanel>
     </Border>
 
-    <Grid Grid.Column="1" Background="{StaticResource Content}">
+    <Grid x:Name="MainColumn" Grid.Column="1" Background="{StaticResource Content}" SizeChanged="MainColumn_SizeChanged">
       <Grid.RowDefinitions>
         <RowDefinition Height="52"/>
         <RowDefinition Height="Auto"/>
@@ -122,7 +118,8 @@
       </Border>
 
       <!-- Progress, shared by every command; stays after the run to say how it ended -->
-      <Border x:Name="RunCard" Grid.Row="1" Style="{StaticResource Group}" Margin="32,20,32,0" Padding="20,16" Visibility="Collapsed">
+      <Border x:Name="RunCard" Grid.Row="1" Style="{StaticResource Group}" Margin="32,20,32,0" Visibility="Collapsed">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,16">
         <StackPanel>
           <DockPanel>
             <Image x:Name="RunGlyph" Width="28" Height="28" Margin="0,0,14,0" VerticalAlignment="Top" DockPanel.Dock="Left"/>
@@ -161,6 +158,7 @@
             </StackPanel>
           </Border>
         </StackPanel>
+        </ScrollViewer>
       </Border>
 
       <Grid Grid.Row="2">
