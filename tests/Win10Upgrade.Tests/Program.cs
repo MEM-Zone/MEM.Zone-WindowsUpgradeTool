@@ -288,6 +288,11 @@ namespace Win10Upgrade.Tests
             empty.HasBaseLcuPackage = false;
             empty.HasEsuPrepPackage = false;
             Assert.True(Has(Evaluate(Device("Professional", 19045), empty), "lane", Severity.Stop), "nothing to do");
+
+            empty.HasLatestLcuPackage = true;
+            empty.LatestLcuUbr = 7000;
+            Assert.True(!Has(Evaluate(Device("Professional", 19045, 6600), empty), "lane", Severity.Stop), "behind the media's LCU");
+            Assert.True(Has(Evaluate(Device("Professional", 19045, 7100), empty), "lane", Severity.Stop), "already past it");
         }
 
         public static void PreflightEsuReadiness()
@@ -480,17 +485,40 @@ namespace Win10Upgrade.Tests
                     new PackageEntry { Role = PackageRoles.Enablement, Kb = "5015684" },
                     new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791" },
                     new PackageEntry { Role = PackageRoles.EsuPrep, Kb = "5072653" },
-                    new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5136493" },
+                    new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5136493", Ubr = 7000 },
                 },
             };
             var image = new ImageInfo { EditionId = "Professional", SpBuild = 6575 };
             var manifest = new MediaManifest { UpdatesApplied = { "Professional:KB5066791", "Professional:KB5072653", "Enterprise:KB5136493" } };
             string Kbs(IEnumerable<PackageEntry> entries) => string.Join(",", entries.Select(e => e.Kb));
+            Func<string, bool> none = kb => false;
 
-            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.Iso, image, manifest)), "latest LCU failed offline on Pro: staged");
-            Assert.Equal("5066791,5072653,5136493", Kbs(Staging.Select(media, Lane.Fast, null, manifest)), "fast lane stages everything but enablement");
+            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.Iso, image, manifest, 2006, true, none)), "latest LCU failed offline on Pro: staged");
+            Assert.Equal("5066791,5072653,5136493", Kbs(Staging.Select(media, Lane.Fast, null, manifest, 2006, true, none)), "old 21H2 device needs all but enablement");
             image.SpBuild = 2006;
-            Assert.Equal("5066791,5072653,5136493", Kbs(Staging.Select(media, Lane.Iso, image, null)), "stock image, no manifest");
+            Assert.Equal("5066791,5072653,5136493", Kbs(Staging.Select(media, Lane.Iso, image, null, 7500, true, none)), "stock image: the image's level counts, not the device's");
+
+            Assert.Equal("5072653,5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 6600, true, none)), "past KB5066791: no base");
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 7000, true, kb => kb == "5072653")), "up to date: nothing copied");
+            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 6600, false, none)), "no ESU: no prep package");
+            media.Packages[3].Ubr = 0;
+            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, none)), "unknown level: staged, DISM decides");
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, kb => kb == "5136493")), "unknown level but installed");
+        }
+
+        public static void PatchLevelParsers()
+        {
+            const string dism = "Deployment Image Servicing and Management tool\r\n\r\n" +
+                "Package Identity : Package_for_KB5072653~31bf3856ad364e35~amd64~~19041.6570.1.2\r\nState : Installed\r\n\r\n" +
+                "Package Identity : Package_for_RollupFix~31bf3856ad364e35~amd64~~19041.6575.1.11\r\nState : Installed\r\n";
+            var ids = Parsers.PackageIdentities(dism);
+            Assert.Equal(2, ids.Count, "identities");
+            Assert.True(PatchNeeds.HasKb(ids, "5072653"), "prep package installed");
+            Assert.True(!PatchNeeds.HasKb(ids, "507265"), "no prefix match");
+            // Titles as support.microsoft.com serves them (2026-11-18).
+            Assert.Equal(6456, Parsers.OsBuildFromKbPage("<title>October 14, 2025&#x2014;KB5066791 (OS Builds 19044.6456 and 19045.6456) | Microsoft Support</title>"), "pre-ESU title");
+            Assert.Equal(7850, Parsers.OsBuildFromKbPage("<title>November 13, 2026&#x2014;KB5136493 (OS Builds 19045.7850 and 19044.7850) Out-of-band | Microsoft Support</title>"), "ESU-era title, 22H2 listed first");
+            Assert.Equal(0, Parsers.OsBuildFromKbPage("<title>Microsoft Support</title><p>19045.1234</p>"), "only the title counts");
         }
 
         public static void CleanupRulesKeepWhatMayBeInUse()

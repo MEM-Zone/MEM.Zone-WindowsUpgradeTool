@@ -114,6 +114,26 @@ namespace Win10Upgrade.Core
             return new SetupDiagSummary { Profile = profile, Details = Value("FailureDetails") ?? "" };
         }
 
+        /// <summary>"Package Identity : Package_for_KB5072653~31bf3856ad364e35~amd64~~19041.6570.1.2" lines of DISM /Get-Packages.</summary>
+        public static List<string> PackageIdentities(string dismOutput) =>
+            (dismOutput ?? "").Split('\n')
+                .Select(l => l.Trim())
+                .Where(l => l.StartsWith("Package Identity", StringComparison.OrdinalIgnoreCase) && l.Contains(":"))
+                .Select(l => l.Substring(l.IndexOf(':') + 1).Trim())
+                .ToList();
+
+        private static readonly Regex KbPageBuild = new Regex(@"<title>[^<]*?\b19045\.(\d{3,5})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The UBR a cumulative update brings 22H2 to, from its support page title, e.g. "October 14, 2025—KB5066791
+        /// (OS Builds 19044.6456 and 19045.6456)". 0 when the page doesn't say.
+        /// </summary>
+        public static int OsBuildFromKbPage(string html)
+        {
+            var m = KbPageBuild.Match(html ?? "");
+            return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        }
+
         private static readonly Regex CpuIdentifier = new Regex(@"Family\s+(\d+)\s+Model\s+(\d+)\s+Stepping\s+(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0 Identifier, e.g. "Intel64 Family 6 Model 158 Stepping 10".</summary>

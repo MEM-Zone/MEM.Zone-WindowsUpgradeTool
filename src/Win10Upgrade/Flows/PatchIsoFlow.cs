@@ -87,6 +87,13 @@ namespace Win10Upgrade.Flows
             for (int index = 1; index <= selected.Count; index++)
                 Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
             var servicedImages = MediaAccess.ReadImages(final, log);
+            // An LCU the support page didn't place: the image it went into now shows its level.
+            foreach (var entry in packages.FindAll(PackageRoles.LatestLcu).Where(e => e.Ubr == 0))
+            {
+                var image = servicedImages.FirstOrDefault(i => applied.Contains($"{i.EditionId}:KB{entry.Kb}"));
+                if (image != null) entry.Ubr = image.SpBuild;
+            }
+            Json.WriteFile(Path.Combine(updates, "updates.json"), packages);
             int ubr = servicedImages.Min(i => i.SpBuild);
             Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.esd"));
             Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
@@ -144,26 +151,44 @@ namespace Win10Upgrade.Flows
         private static void ServiceImage(string wim, int index, ImageInfo original, PackageIndex packages, string updates, string mount,
             List<string> applied, List<string> warnings, Logger log)
         {
-            log.Info($"Servicing {original.EditionId} (index {index})…");
+            log.Info($"Servicing {original.EditionId} (index {index}), now at 19045.{original.SpBuild}…");
             Directory.CreateDirectory(mount);
             Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:{index} /MountDir:\"{mount}\"", log);
             bool committed = false;
             try
             {
+                // Only what the image lacks, judged from its UBR and installed packages; DISM has the last word on the rest.
+                var installed = Parsers.PackageIdentities(Proc.Dism($"/Image:\"{mount}\" /Get-Packages", log).Output);
+                var latest = new List<PackageEntry>();
+                foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
+                {
+                    if (PatchNeeds.Lcu(entry, original.SpBuild)) latest.Add(entry);
+                    else log.Info($"  already at or past 19045.{entry.Ubr}: {entry.Title}");
+                }
+
                 // Superseded updates aren't applied: the newest LCU goes first, and KB5066791 (public, must apply) only when
                 // it didn't. ESU-era packages are unverified offline: the newest LCU gets a second try after KB5072653,
                 // which must follow an LCU at KB5066791 or later, and a final failure is installed on the device instead.
-                var latest = packages.FindAll(PackageRoles.LatestLcu);
                 bool lcuApplied = latest.Aggregate(false, (any, entry) => TryAdd(mount, original.EditionId, entry, updates, applied, null, log) | any);
-                if (!lcuApplied && original.SpBuild < Thresholds.EsuReadyUbr)
-                    Add(mount, original.EditionId, packages.Find(PackageRoles.BaseLcu), updates, applied, log);
+                bool changed = lcuApplied;
+                if (!lcuApplied && PatchNeeds.BaseLcu(original.SpBuild))
+                    changed |= Add(mount, original.EditionId, packages.Find(PackageRoles.BaseLcu), updates, applied, log);
                 foreach (var entry in packages.FindAll(PackageRoles.EsuPrep))
-                    TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                {
+                    if (PatchNeeds.HasKb(installed, entry.Kb)) log.Info($"  already installed: {entry.Title}");
+                    else changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                }
                 if (!lcuApplied)
                     foreach (var entry in latest)
-                        TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                        changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
                 foreach (var entry in packages.FindAll(PackageRoles.DotNet))
-                    TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                    changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+
+                if (!changed)
+                {
+                    log.Info($"  {original.EditionId} needs nothing; left as it was.");
+                    return;
+                }
                 var cleanup = Proc.Dism($"/Image:\"{mount}\" /Cleanup-Image /StartComponentCleanup /ResetBase", log);
                 if (cleanup.ExitCode != 0) warnings.Add($"Component cleanup on {original.EditionId} returned {cleanup.Hex}.");
                 Dism($"/Unmount-Image /MountDir:\"{mount}\" /Commit", log);
@@ -296,6 +321,7 @@ namespace Win10Upgrade.Flows
             }
             if (!string.IsNullOrWhiteSpace(o.MsuFolder)) FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, log);
 
+            foreach (var entry in index.FindAll(PackageRoles.BaseLcu)) entry.Ubr = Thresholds.EsuReadyUbr;
             foreach (var required in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep })
                 if (index.Find(required) == null)
                     throw new ToolException($"Missing required update {required} (KB{(required == PackageRoles.BaseLcu ? Thresholds.BaseLcuKb : Thresholds.EsuPrepKb)}).");
@@ -317,7 +343,14 @@ namespace Win10Upgrade.Flows
             var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
             var lcuRows = catalog.Search(UpdatePicker.LcuQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), arch)));
             var latest = UpdatePicker.LatestLcu(lcuRows, arch);
-            if (latest != null && latest.Kb != Thresholds.BaseLcuKb) Add(index, catalog, PackageRoles.LatestLcu, latest, updates, log);
+            if (latest != null && latest.Kb != Thresholds.BaseLcuKb)
+            {
+                Add(index, catalog, PackageRoles.LatestLcu, latest, updates, log);
+                // Its level decides which images and devices need it; servicing fills it in when the page doesn't say.
+                int ubr = catalog.OsBuild(latest.Kb);
+                foreach (var entry in index.FindAll(PackageRoles.LatestLcu)) entry.Ubr = ubr;
+                log.Detail($"KB{latest.Kb} brings 19045.{(ubr > 0 ? ubr.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}");
+            }
 
             if (!o.NoDotNet)
             {

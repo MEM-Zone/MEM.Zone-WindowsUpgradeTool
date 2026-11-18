@@ -31,6 +31,20 @@ namespace Win10Upgrade.Platform
             return urls;
         }
 
+        /// <summary>The UBR a cumulative update brings 22H2 to, from its support page; 0 when the page is unreachable or silent.</summary>
+        public int OsBuild(string kb)
+        {
+            try
+            {
+                return Parsers.OsBuildFromKbPage(Get("https://support.microsoft.com/help/" + kb));
+            }
+            catch (WebException ex)
+            {
+                _log.Detail($"KB{kb} support page unreachable: {ex.Message}");
+                return 0;
+            }
+        }
+
         public void Download(string url, string destination)
         {
             var partial = destination + ".partial";

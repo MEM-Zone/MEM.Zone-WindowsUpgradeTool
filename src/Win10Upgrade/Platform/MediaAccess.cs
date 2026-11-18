@@ -228,6 +228,8 @@ Get-WindowsImage -ImagePath $p | ForEach-Object {{
             session.Facts.HasEnablementPackage = Present(PackageRoles.Enablement);
             session.Facts.HasBaseLcuPackage = Present(PackageRoles.BaseLcu);
             session.Facts.HasEsuPrepPackage = Present(PackageRoles.EsuPrep);
+            session.Facts.HasLatestLcuPackage = Present(PackageRoles.LatestLcu);
+            session.Facts.LatestLcuUbr = session.Packages.FindAll(PackageRoles.LatestLcu).Select(e => e.Ubr).DefaultIfEmpty(0).Max();
         }
 
         private static string Value(string output, string name)

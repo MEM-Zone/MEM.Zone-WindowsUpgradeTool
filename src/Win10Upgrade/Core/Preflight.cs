@@ -77,8 +77,8 @@ namespace Win10Upgrade.Core
             if (mediaOk && osOk && route.Lane == Lane.Fast)
                 Add("lane", Severity.Info, "Fast lane", "Enablement package now, one restart, then updates and ESU in the background.");
 
-            if (mediaOk && osOk && route.Lane == Lane.FinishOnly && !m.EsuKeyOnMedia && !m.HasServicingPackages)
-                Add("lane", Severity.Stop, "Already Windows 10 22H2", "Nothing to do: the media has no ESU key or update packages.");
+            if (mediaOk && osOk && route.Lane == Lane.FinishOnly && !m.EsuKeyOnMedia && !m.HasUpdatesFor(d.Ubr))
+                Add("lane", Severity.Stop, $"Already Windows 10 22H2 at 19045.{d.Ubr}", "Nothing to do: no update on the media is newer, and it has no ESU key.");
 
             if (mediaOk && osOk && route.Lane != Lane.None)
                 AddEsuCheck(d, m, route, report.Image, o.Today, Add);

@@ -118,8 +118,13 @@ namespace Win10Upgrade.Core
         public bool HasEnablementPackage { get; set; }
         public bool HasBaseLcuPackage { get; set; }
         public bool HasEsuPrepPackage { get; set; }
+        public bool HasLatestLcuPackage { get; set; }
+        /// <summary>The UBR the newest LCU on the media brings; 0 when unknown.</summary>
+        public int LatestLcuUbr { get; set; }
 
-        public bool HasServicingPackages => HasBaseLcuPackage || HasEsuPrepPackage;
+        /// <summary>Whether the media has an update a 22H2 device at <paramref name="ubr"/> still lacks (KB5072653 only matters with ESU).</summary>
+        public bool HasUpdatesFor(int ubr) =>
+            (HasLatestLcuPackage && (LatestLcuUbr == 0 || ubr < LatestLcuUbr)) || (HasBaseLcuPackage && ubr < Thresholds.EsuReadyUbr);
     }
 
     public sealed class RouteDecision

@@ -204,7 +204,9 @@ namespace Win10Upgrade.Flows
             }
 
             var staged = new PackageIndex();
-            foreach (var entry in Staging.Select(media.Packages, lane, report.Image, media.Manifest))
+            // Only what the device lacks: an up-to-date device copies nothing and the finish stage goes straight to activation.
+            foreach (var entry in Staging.Select(media.Packages, lane, report.Image, media.Manifest, d.Ubr, esu,
+                         kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb)))
             {
                 var source = media.PackagePath(entry);
                 if (!File.Exists(source)) continue;

@@ -71,6 +71,20 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 2)] public string Kb { get; set; }
         [DataMember(Order = 3)] public string File { get; set; }
         [DataMember(Order = 4)] public string Title { get; set; }
+        /// <summary>For an LCU, the UBR it brings Windows 10 22H2 to (19045.&lt;Ubr&gt;); 0 when unknown, then only DISM can tell.</summary>
+        [DataMember(Order = 5)] public int Ubr { get; set; }
+    }
+
+    /// <summary>Whether a 22H2 installation (an image or a device) still needs an update, from its patch level.</summary>
+    public static class PatchNeeds
+    {
+        public static bool BaseLcu(int ubr) => ubr < Thresholds.EsuReadyUbr;
+
+        public static bool Lcu(PackageEntry lcu, int ubr) => lcu.Ubr == 0 || ubr < lcu.Ubr;
+
+        /// <summary>A standalone package shows up in the image as Package_for_KB&lt;number&gt;~….</summary>
+        public static bool HasKb(IEnumerable<string> packageIdentities, string kb) =>
+            !string.IsNullOrEmpty(kb) && packageIdentities.Any(id => id.StartsWith("Package_for_KB" + kb + "~", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Win10Upgrade\packages.json inside the media, and updates.json in the patch-iso download folder.</summary>
@@ -89,21 +103,26 @@ namespace Win10Upgrade.Core
     public static class Staging
     {
         /// <summary>
-        /// Packages the post-upgrade stage copies to the device. On the ISO lane, what patch-iso already applied to the chosen
-        /// image is skipped per package, so an update that failed offline is still installed on the device.
+        /// Packages the post-upgrade stage copies to the device: only what it lacks at the level it starts from, which is the
+        /// image's after an ISO upgrade and the device's own otherwise. What patch-iso applied to the image is skipped per
+        /// package, so an update that failed offline is still installed on the device.
         /// </summary>
-        public static List<PackageEntry> Select(PackageIndex media, Lane lane, ImageInfo image, MediaManifest manifest)
+        /// <param name="kbInstalled">Whether the running Windows has a KB; not asked on the ISO lane, which replaces it.</param>
+        public static List<PackageEntry> Select(PackageIndex media, Lane lane, ImageInfo image, MediaManifest manifest,
+            int deviceUbr, bool esuRequested, Func<string, bool> kbInstalled)
         {
+            bool iso = lane == Lane.Iso && image != null;
+            int ubr = iso ? image.SpBuild : deviceUbr;
             var selected = new List<PackageEntry>();
             foreach (var role in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu })
             {
                 foreach (var entry in media.FindAll(role))
                 {
-                    if (lane == Lane.Iso && image != null)
-                    {
-                        if (role == PackageRoles.BaseLcu && image.SpBuild >= Thresholds.EsuReadyUbr) continue;
-                        if (manifest != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
-                    }
+                    if (iso && manifest != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
+                    if (role == PackageRoles.BaseLcu && !PatchNeeds.BaseLcu(ubr)) continue;
+                    if (role == PackageRoles.LatestLcu && !PatchNeeds.Lcu(entry, ubr)) continue;
+                    if (role == PackageRoles.EsuPrep && !esuRequested) continue;
+                    if (!iso && role != PackageRoles.BaseLcu && kbInstalled(entry.Kb)) continue;
                     selected.Add(entry);
                 }
             }
