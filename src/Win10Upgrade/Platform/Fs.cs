@@ -46,10 +46,16 @@ namespace Win10Upgrade.Platform
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             var partial = destination + ".partial";
-            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
-            using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            try
             {
-                Pump(input, output, input.Length, progress);
+                using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+                using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+                    Pump(input, output, input.Length, progress);
+            }
+            catch (OperationCanceledException)
+            {
+                DeleteFileIfExists(partial);
+                throw;
             }
             if (File.Exists(destination)) File.Delete(destination);
             File.Move(partial, destination);
@@ -77,6 +83,7 @@ namespace Win10Upgrade.Platform
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
             {
+                Cancellation.ThrowIfRequested();
                 output.Write(buffer, 0, read);
                 done += read;
                 if (length <= 0 || progress == null) continue;
@@ -96,6 +103,7 @@ namespace Win10Upgrade.Platform
                 int read;
                 while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
                 {
+                    Cancellation.ThrowIfRequested();
                     sha.TransformBlock(buffer, 0, read, null, 0);
                     done += read;
                     var percent = (int)(done * 100 / Math.Max(1, stream.Length));
@@ -110,7 +118,17 @@ namespace Win10Upgrade.Platform
         {
             using (var sha = SHA1.Create())
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
-                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            {
+                var buffer = new byte[1 << 20];
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    Cancellation.ThrowIfRequested();
+                    sha.TransformBlock(buffer, 0, read, null, 0);
+                }
+                sha.TransformFinalBlock(buffer, 0, 0);
+                return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            }
         }
 
         public static void DeleteFileIfExists(string path)

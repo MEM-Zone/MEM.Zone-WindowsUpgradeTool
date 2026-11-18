@@ -16,6 +16,7 @@ namespace Win10Upgrade.Platform
             log.Info(scanOnly ? "Running the Setup compatibility scan (10–30 minutes)…" : "Running Setup (30–90 minutes; don't power off)…");
             log.Detail("> setup.exe " + maskedArguments);
             using (new KeepAwake())
+            using (Cancellation.Block("Windows Setup is running and can't be stopped safely"))
             {
                 var psi = new ProcessStartInfo(setup, arguments) { UseShellExecute = false, WorkingDirectory = mediaRoot };
                 using (var p = Process.Start(psi))

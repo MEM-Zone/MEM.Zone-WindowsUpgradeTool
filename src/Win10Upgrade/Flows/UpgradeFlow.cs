@@ -265,6 +265,7 @@ namespace Win10Upgrade.Flows
         /// <summary>Nothing was handed to Setup or the task: remove the ESU blob, packages, hooks and state.</summary>
         private static void ClearStagedWork(Logger log)
         {
+            using var recovering = Cancellation.Recovering();
             Tasks.UnregisterFinish(log);
             Fs.DeleteFileIfExists(Paths.Esu);
             Fs.DeleteDirectoryIfExists(Paths.Packages);

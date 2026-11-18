@@ -51,11 +51,18 @@ namespace Win10Upgrade.Platform
             var request = Create(url);
             request.Timeout = 60000;
             request.ReadWriteTimeout = 120000;
-            using (var response = (HttpWebResponse)request.GetResponse())
-            using (var input = response.GetResponseStream())
-            using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            try
             {
-                Fs.Pump(input, output, response.ContentLength, p => Ui.Progress("  " + Path.GetFileName(destination), p));
+                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var input = response.GetResponseStream())
+                using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+                    Fs.Pump(input, output, response.ContentLength, p => Ui.Progress("  " + Path.GetFileName(destination), p));
+            }
+            catch (OperationCanceledException)
+            {
+                // Finished downloads stay for the next build; a partial one goes.
+                Fs.DeleteFileIfExists(partial);
+                throw;
             }
             Ui.EndProgress();
             var expected = UpdatePicker.Sha1FromFileName(Path.GetFileName(destination));

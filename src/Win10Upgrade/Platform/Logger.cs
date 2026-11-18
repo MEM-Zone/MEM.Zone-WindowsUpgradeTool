@@ -24,8 +24,10 @@ namespace Win10Upgrade.Platform
         /// <summary>File only.</summary>
         public void Detail(string message) => Write("DEBUG", message, null);
 
+        /// <summary>A step boundary is also where a requested cancel takes effect.</summary>
         public void Step(string name)
         {
+            Cancellation.ThrowIfRequested();
             Write("STEP", name, null);
             Ui.Step(name);
         }

@@ -26,7 +26,8 @@ namespace Win10Upgrade.Platform
         public void Dispose()
         {
             if (!MountedHere) return;
-            Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(IsoPath)} | Out-Null", _log);
+            using (Cancellation.Recovering())
+                Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(IsoPath)} | Out-Null", _log);
             _log.Detail("Dismounted " + IsoPath);
         }
     }

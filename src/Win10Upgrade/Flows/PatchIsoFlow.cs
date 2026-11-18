@@ -51,119 +51,146 @@ namespace Win10Upgrade.Flows
             var updates = Path.Combine(outDir, "updates");
             ResetWorkFolder(work, mount, log);
             Directory.CreateDirectory(updates);
-
-            if (source != null)
+            // Set once the ISO is being written and cleared once its manifest is: a cancel in between removes the partial ISO.
+            string partialIso = null;
+            try
             {
-                log.Step($"Copy {Path.GetFileName(source)}");
-                using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
-            }
-            else
-            {
-                // Last resort: Microsoft's public image, two years behind but patched below like any stock ISO.
-                var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
-                var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
-                log.Step($"Download Microsoft's Windows 10 22H2 image ({imageLanguage}, {imageArch})");
-                var esd = MicrosoftImage.Get(imageLanguage, imageArch, updates, log);
-                log.Step("Lay out the media from it");
-                MicrosoftImage.BuildMedia(esd, media, log);
-            }
 
-            var installImage = MediaAccess.FindInstallImage(media);
-            var images = MediaAccess.ReadImages(installImage, log);
-            // Default: whichever of Pro and Enterprise the ISO has. Chosen editions must all be there.
-            var editions = o.Editions ?? new List<string> { "Professional", "Enterprise" };
-            var selected = images.Where(i => editions.Contains(i.EditionId)).ToList();
-            var missing = editions.Where(e => selected.All(i => i.EditionId != e)).ToList();
-            if (selected.Count == 0 || (o.Editions != null && missing.Count > 0))
-                throw new ToolException($"The ISO has no {string.Join(" or ", missing)} image; use the business (volume licensing) 22H2 ISO."); 
-            if (selected.Any(i => i.Build != Thresholds.TargetBuild)) throw new ToolException("The ISO isn't Windows 10 22H2 (build 19045).");
-            var arch = selected[0].Architecture;
-            var language = selected[0].Languages.FirstOrDefault() ?? "unknown";
-            log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
-                     $"{images.Count - selected.Count} other index(es) stripped");
+                if (source != null)
+                {
+                    log.Step($"Copy {Path.GetFileName(source)}");
+                    using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
+                }
+                else
+                {
+                    // Last resort: Microsoft's public image, two years behind but patched below like any stock ISO.
+                    var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
+                    var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
+                    log.Step($"Download Microsoft's Windows 10 22H2 image ({imageLanguage}, {imageArch})");
+                    var esd = MicrosoftImage.Get(imageLanguage, imageArch, updates, log);
+                    log.Step("Lay out the media from it");
+                    MicrosoftImage.BuildMedia(esd, media, log);
+                }
 
-            log.Step("Download the updates");
-            var packages = UpdateResolver.Resolve(o, arch, updates, log);
-            var warnings = new List<string> { "WinRE not updated: no Windows 10 22H2 Safe OS Dynamic Update after October 2025." };
-            var applied = new List<string>();
+                var installImage = MediaAccess.FindInstallImage(media);
+                var images = MediaAccess.ReadImages(installImage, log);
+                // Default: whichever of Pro and Enterprise the ISO has. Chosen editions must all be there.
+                var editions = o.Editions ?? new List<string> { "Professional", "Enterprise" };
+                var selected = images.Where(i => editions.Contains(i.EditionId)).ToList();
+                var missing = editions.Where(e => selected.All(i => i.EditionId != e)).ToList();
+                if (selected.Count == 0 || (o.Editions != null && missing.Count > 0))
+                    throw new ToolException($"The ISO has no {string.Join(" or ", missing)} image; use the business (volume licensing) 22H2 ISO."); 
+                if (selected.Any(i => i.Build != Thresholds.TargetBuild)) throw new ToolException("The ISO isn't Windows 10 22H2 (build 19045).");
+                var arch = selected[0].Architecture;
+                var language = selected[0].Languages.FirstOrDefault() ?? "unknown";
+                log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
+                         $"{images.Count - selected.Count} other index(es) stripped");
 
-            var serviced = Path.Combine(work, "install.wim");
-            using (new KeepAwake())
-            {
-                log.Step("Export the kept images");
-                foreach (var image in selected)
-                    Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
+                log.Step("Download the updates");
+                var packages = UpdateResolver.Resolve(o, arch, updates, log);
+                var warnings = new List<string> { "WinRE not updated: no Windows 10 22H2 Safe OS Dynamic Update after October 2025." };
+                var applied = new List<string>();
 
+                var serviced = Path.Combine(work, "install.wim");
+                using (new KeepAwake())
+                {
+                    log.Step("Export the kept images");
+                    foreach (var image in selected)
+                        Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
+
+                    for (int index = 1; index <= selected.Count; index++)
+                        ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, applied, warnings, log);
+                }
+
+                log.Step("Recompress the images");
+                var final = Path.Combine(work, "install-final.wim");
                 for (int index = 1; index <= selected.Count; index++)
-                    ServiceImage(serviced, index, selected[index - 1], packages, updates, mount, applied, warnings, log);
+                    Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
+                var servicedImages = MediaAccess.ReadImages(final, log);
+                // An LCU the support page didn't place: the image it went into now shows its level.
+                foreach (var entry in packages.FindAll(PackageRoles.LatestLcu).Where(e => e.Ubr == 0))
+                {
+                    var image = servicedImages.FirstOrDefault(i => applied.Contains($"{i.EditionId}:KB{entry.Kb}"));
+                    if (image != null) entry.Ubr = image.SpBuild;
+                }
+                Json.WriteFile(Path.Combine(updates, "updates.json"), packages);
+                int ubr = servicedImages.Min(i => i.SpBuild);
+                Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.esd"));
+                Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
+                File.Move(final, Path.Combine(media, @"sources\install.wim"));
+
+                var toolDir = Path.Combine(media, Paths.MediaToolFolder);
+                log.Step("Add the tool, packages and keys to the media");
+                StageTools(toolDir, packages, updates, esuMaks, log);
+
+                var isoName = $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
+                var isoPath = Path.Combine(outDir, isoName);
+                var manifest = new MediaManifest
+                {
+                    CreatedUtc = Json.UtcNow(),
+                    Architecture = arch,
+                    Language = language,
+                    ImageUbr = ubr,
+                    Images = servicedImages.Select(i => i.ToString()).ToList(),
+                    UpdatesApplied = applied.Distinct().ToList(),
+                    Warnings = warnings,
+                    EsuKeyIncluded = esuMaks != null,
+                    EsuYear = esuMaks?.Count ?? 0,
+                    EnablementPackageIncluded = packages.Find(PackageRoles.Enablement) != null,
+                    ResultShare = o.ResultShare,
+                    UnattendedRestart = o.Restarts,
+                };
+
+                var oscdimg = FindOscdimg();
+                if (oscdimg == null)
+                {
+                    var folder = Path.Combine(outDir, Path.GetFileNameWithoutExtension(isoName));
+                    Fs.DeleteDirectoryIfExists(folder);
+                    Directory.Move(media, folder);
+                    manifest.IsoFile = Path.GetFileName(folder);
+                    manifest.Warnings.Add("ADK oscdimg.exe not found: produced a media folder instead of an ISO (not hash-checked).");
+                    Json.WriteFile(folder + PackageIndex.ManifestSuffix, manifest);
+                    log.Warn($"Windows ADK Deployment Tools (oscdimg.exe) not found. Patched media folder: {folder}");
+                }
+                else
+                {
+                    log.Step("Write the ISO");
+                    partialIso = isoPath;
+                    BuildIso(oscdimg, media, isoPath, arch, log);
+                    log.Step("Hash the ISO");
+                    manifest.IsoFile = isoName;
+                    manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
+                    Ui.EndProgress();
+                    Json.WriteFile(isoPath + PackageIndex.ManifestSuffix, manifest);
+                    partialIso = null;
+                    log.Success($"Patched ISO: {isoPath}");
+                }
+
+                Fs.DeleteDirectoryIfExists(work);
+                foreach (var w in warnings) log.Warn(w);
+                log.Success($"Image level 19045.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}; ESU keys {(esuMaks != null ? $"Year 1–{esuMaks.Count}" : "not included")}.");
+                return ExitCode.Ok;
             }
-
-            log.Step("Recompress the images");
-            var final = Path.Combine(work, "install-final.wim");
-            for (int index = 1; index <= selected.Count; index++)
-                Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
-            var servicedImages = MediaAccess.ReadImages(final, log);
-            // An LCU the support page didn't place: the image it went into now shows its level.
-            foreach (var entry in packages.FindAll(PackageRoles.LatestLcu).Where(e => e.Ubr == 0))
+            catch (OperationCanceledException)
             {
-                var image = servicedImages.FirstOrDefault(i => applied.Contains($"{i.EditionId}:KB{entry.Kb}"));
-                if (image != null) entry.Ubr = image.SpBuild;
+                // Ready to start again: no image left mounted, no build folder, no half-written ISO. Downloads stay.
+                using (Cancellation.Recovering())
+                {
+                    log.Warn("Cancelled: discarding the mounted image and the build folder…");
+                    Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
+                    Proc.Dism("/Cleanup-Mountpoints", log);
+                    if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
+                    try
+                    {
+                        Fs.DeleteDirectoryIfExists(work);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        log.Warn($"Couldn't remove {work} yet ({ex.Message}); the next build clears it.");
+                    }
+                }
+                throw;
             }
-            Json.WriteFile(Path.Combine(updates, "updates.json"), packages);
-            int ubr = servicedImages.Min(i => i.SpBuild);
-            Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.esd"));
-            Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
-            File.Move(final, Path.Combine(media, @"sources\install.wim"));
-
-            var toolDir = Path.Combine(media, Paths.MediaToolFolder);
-            log.Step("Add the tool, packages and keys to the media");
-            StageTools(toolDir, packages, updates, esuMaks, log);
-
-            var isoName = $"Win10_22H2_{language}_{arch}_19045.{ubr}.iso";
-            var isoPath = Path.Combine(outDir, isoName);
-            var manifest = new MediaManifest
-            {
-                CreatedUtc = Json.UtcNow(),
-                Architecture = arch,
-                Language = language,
-                ImageUbr = ubr,
-                Images = servicedImages.Select(i => i.ToString()).ToList(),
-                UpdatesApplied = applied.Distinct().ToList(),
-                Warnings = warnings,
-                EsuKeyIncluded = esuMaks != null,
-                EsuYear = esuMaks?.Count ?? 0,
-                EnablementPackageIncluded = packages.Find(PackageRoles.Enablement) != null,
-                ResultShare = o.ResultShare,
-                UnattendedRestart = o.Restarts,
-            };
-
-            var oscdimg = FindOscdimg();
-            if (oscdimg == null)
-            {
-                var folder = Path.Combine(outDir, Path.GetFileNameWithoutExtension(isoName));
-                Fs.DeleteDirectoryIfExists(folder);
-                Directory.Move(media, folder);
-                manifest.IsoFile = Path.GetFileName(folder);
-                manifest.Warnings.Add("ADK oscdimg.exe not found: produced a media folder instead of an ISO (not hash-checked).");
-                Json.WriteFile(folder + PackageIndex.ManifestSuffix, manifest);
-                log.Warn($"Windows ADK Deployment Tools (oscdimg.exe) not found. Patched media folder: {folder}");
-            }
-            else
-            {
-                log.Step("Write the ISO");
-                BuildIso(oscdimg, media, isoPath, arch, log);
-                log.Step("Hash the ISO");
-                manifest.IsoFile = isoName;
-                manifest.Sha256 = Fs.Sha256(isoPath, p => Ui.Progress("SHA-256", p));
-                Ui.EndProgress();
-                Json.WriteFile(isoPath + PackageIndex.ManifestSuffix, manifest);
-                log.Success($"Patched ISO: {isoPath}");
-            }
-
-            Fs.DeleteDirectoryIfExists(work);
-            foreach (var w in warnings) log.Warn(w);
-            log.Success($"Image level 19045.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}; ESU keys {(esuMaks != null ? $"Year 1–{esuMaks.Count}" : "not included")}.");
-            return ExitCode.Ok;
         }
 
         private static void ServiceImage(string wim, int index, ImageInfo original, PackageIndex packages, string updates, string mount,
@@ -214,7 +241,9 @@ namespace Win10Upgrade.Flows
             }
             finally
             {
-                if (!committed) Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
+                if (!committed)
+                    using (Cancellation.Recovering())
+                        Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
             }
         }
 
@@ -307,6 +336,8 @@ namespace Win10Upgrade.Flows
                 log.Warn("Discarding an image left mounted by an earlier run…");
                 Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
             }
+            // Whatever an interrupted or crashed run left behind: mount points first, then the folder.
+            Proc.Dism("/Cleanup-Mountpoints", log);
             Proc.Dism("/Cleanup-Wim", log);
             Fs.DeleteDirectoryIfExists(work);
             Directory.CreateDirectory(work);

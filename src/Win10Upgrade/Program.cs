@@ -49,6 +49,14 @@ namespace Win10Upgrade
                 return ExitCode.Error;
             }
             log.Detail($"Win10Upgrade {Version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
+            // Ctrl+C cancels like the window's Cancel: stop what can stop, clean up, exit 4.
+            Cancellation.Reset();
+            Console.CancelKeyPress += (s, e) =>
+            {
+                e.Cancel = true;
+                Cancellation.Request(out var message);
+                Console.Error.WriteLine(message);
+            };
             try
             {
                 return Execute(o, log);
@@ -121,6 +129,11 @@ namespace Win10Upgrade
             {
                 log.Error(ex.Message);
                 return ExitCode.Error;
+            }
+            catch (OperationCanceledException)
+            {
+                log.Warn("Cancelled. Partial work was cleaned up; start again when ready.");
+                return ExitCode.Cancelled;
             }
             catch (Exception ex)
             {

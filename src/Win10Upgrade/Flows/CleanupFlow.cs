@@ -89,7 +89,7 @@ namespace Win10Upgrade.Flows
                     {
                         result = steps[i].Value();
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
                         // Recoverable by design: the remaining steps still run, as in Start-WindowsCleanup.
                         log.Detail(ex.ToString());
@@ -257,12 +257,12 @@ namespace Win10Upgrade.Flows
                     int exitCode;
                     using (var p = Process.Start(psi))
                     {
-                        p.WaitForExit();
+                        WaitOrCancel(p);
                         exitCode = p.ExitCode;
                     }
                     // cleanmgr can hand off to a second instance and return early.
                     foreach (var other in Process.GetProcessesByName("cleanmgr"))
-                        using (other) other.WaitForExit();
+                        using (other) WaitOrCancel(other);
                     if (exitCode != 0) log.Warn($"cleanmgr.exe exited with {exitCode}.");
                     return new StepResult { Status = Completed, Detail = $"{enabled.Count} handler(s) run" };
                 }
@@ -271,6 +271,18 @@ namespace Win10Upgrade.Flows
                     // Never leave the profile behind for a later manual /sagerun.
                     ClearProfile(caches, present, flag);
                 }
+            }
+        }
+
+        /// <summary>Disk Cleanup only deletes cache files, so stopping it is safe; the finally block clears its profile.</summary>
+        private static void WaitOrCancel(Process p)
+        {
+            while (!p.WaitForExit(500))
+            {
+                if (!Cancellation.Requested) continue;
+                Proc.KillTree(p.Id);
+                p.WaitForExit();
+                throw new OperationCanceledException("Cancelled.");
             }
         }
 
@@ -322,6 +334,7 @@ namespace Win10Upgrade.Flows
                 int removed = 0, locked = 0;
                 foreach (var entry in new DirectoryInfo(download).EnumerateFileSystemInfos())
                 {
+                    Cancellation.ThrowIfRequested();
                     try
                     {
                         if (entry is DirectoryInfo dir) dir.Delete(true);
@@ -381,6 +394,7 @@ namespace Win10Upgrade.Flows
                 {
                     foreach (ManagementObject item in items)
                     {
+                        Cancellation.ThrowIfRequested();
                         using (item)
                         {
                             var location = (Property(item, "Location") as string ?? "").TrimEnd('\\');

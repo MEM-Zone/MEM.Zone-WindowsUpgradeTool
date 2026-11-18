@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Management;
 using System.Text;
 
 namespace Win10Upgrade.Platform
@@ -22,7 +23,9 @@ namespace Win10Upgrade.Platform
     internal static class Proc
     {
         /// <param name="logArguments">What goes to the log instead of <paramref name="arguments"/> when they carry a key.</param>
-        public static ProcResult Run(string file, string arguments, Logger log, string logArguments = null, string workingDirectory = null)
+        /// <param name="killable">A cancel kills it (and its children) and throws; otherwise the cancel waits for it to exit.</param>
+        public static ProcResult Run(string file, string arguments, Logger log, string logArguments = null, string workingDirectory = null,
+            bool killable = true)
         {
             log.Detail($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
             var psi = new ProcessStartInfo(file, arguments)
@@ -47,6 +50,14 @@ namespace Win10Upgrade.Platform
                 p.Start();
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
+                while (!p.WaitForExit(500))
+                {
+                    if (!killable || !Cancellation.Requested) continue;
+                    log.Detail($"Cancelled: stopping {Path.GetFileName(file)}");
+                    KillTree(p.Id);
+                    p.WaitForExit();
+                    throw new OperationCanceledException("Cancelled.");
+                }
                 p.WaitForExit();
                 var result = new ProcResult { ExitCode = p.ExitCode, Output = output.ToString() };
                 log.Detail($"< {Path.GetFileName(file)} exit {result.Hex}");
@@ -65,6 +76,34 @@ namespace Win10Upgrade.Platform
         /// <summary>Single-quoted PowerShell literal.</summary>
         public static string Ps(string value) => "'" + value.Replace("'", "''") + "'";
 
-        public static ProcResult Dism(string arguments, Logger log) => Run(Paths.Dism, "/English " + arguments, log);
+        /// <summary>
+        /// Offline DISM (an image file or a mounted image) is killed on cancel and the mount discarded by the caller. Online
+        /// DISM services the running Windows and is never killed: a cancel waits for its current operation.
+        /// </summary>
+        public static ProcResult Dism(string arguments, Logger log)
+        {
+            if (arguments.IndexOf("/Online", StringComparison.OrdinalIgnoreCase) < 0) return Run(Paths.Dism, "/English " + arguments, log);
+            using (Cancellation.Defer("DISM's current operation on this Windows"))
+                return Run(Paths.Dism, "/English " + arguments, log, killable: false);
+        }
+
+        /// <summary>Kills a process and everything it started (DISM runs its work in DismHost.exe).</summary>
+        public static void KillTree(int pid)
+        {
+            using (var searcher = new ManagementObjectSearcher($"SELECT ProcessId FROM Win32_Process WHERE ParentProcessId = {pid}"))
+            using (var children = searcher.Get())
+            {
+                foreach (ManagementObject child in children)
+                    using (child) KillTree(Convert.ToInt32(child["ProcessId"]));
+            }
+            try
+            {
+                using (var p = Process.GetProcessById(pid)) p.Kill();
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+            {
+                // Already gone, or exiting.
+            }
+        }
     }
 }
