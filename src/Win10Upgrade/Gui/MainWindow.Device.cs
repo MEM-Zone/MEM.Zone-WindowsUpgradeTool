@@ -112,7 +112,7 @@ namespace Win10Upgrade.Gui
             if (_media == null)
             {
                 TxtMediaName.Text = "No installation media chosen";
-                TxtMediaSub.Text = "A Windows 10 22H2 ISO made with Build ISO, or a stock ISO or media folder.";
+                TxtMediaSub.Text = "A Windows 10 22H2 ISO made with Build ISO, or a stock one.";
             }
             else
             {
@@ -282,12 +282,6 @@ namespace Win10Upgrade.Gui
             if (iso != null) SetMedia(iso);
         }
 
-        private void BtnMediaFolder_Click(object sender, RoutedEventArgs e)
-        {
-            var folder = PickFolder(_media, "Folder with the Windows 10 22H2 media (setup.exe)");
-            if (folder != null) SetMedia(folder);
-        }
-
         private void BtnReflectDrivers_Click(object sender, RoutedEventArgs e)
         {
             var folder = PickFolder(TxtReflectDrivers.Text, "Folder with the disk encryption driver (.inf) from its vendor");
@@ -332,7 +326,7 @@ namespace Win10Upgrade.Gui
         {
             if (_media == null)
             {
-                Problem("Choose the installation media", "A Windows 10 22H2 ISO made with Build ISO, or a stock ISO or media folder.");
+                Problem("Choose the installation media", "A Windows 10 22H2 ISO made with Build ISO, or a stock one.");
                 return;
             }
             if (!File.Exists(_media) && !Directory.Exists(_media))

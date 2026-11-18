@@ -250,10 +250,7 @@
               <Border Style="{StaticResource FirstRow}" MinHeight="56">
                 <DockPanel>
                   <Image Source="{StaticResource GlyphDisc}" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource BtnLink}" Content="Folder…" Margin="0,0,14,0" Click="BtnMediaFolder_Click"/>
-                    <Button Style="{StaticResource Btn}" Content="Choose…" Click="BtnIso_Click"/>
-                  </StackPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Click="BtnIso_Click"/>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="TxtMediaName" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="TxtMediaSub" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>

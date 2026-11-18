@@ -612,11 +612,23 @@ namespace Win10Upgrade.Gui
                 return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
         }
 
+        /// <summary>Images are chosen as .iso files only; a typed name that isn't one is refused.</summary>
         private string PickIso(string start, string title)
         {
             var folder = Directory.Exists(start) ? start : File.Exists(start) ? Path.GetDirectoryName(start) : ExeDir;
-            var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = "ISO image (*.iso)|*.iso", InitialDirectory = folder };
-            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = title,
+                Filter = "Disc image (*.iso)|*.iso",
+                DefaultExt = ".iso",
+                CheckFileExists = true,
+                Multiselect = false,
+                InitialDirectory = folder,
+            };
+            if (dialog.ShowDialog(this) != true) return null;
+            if (string.Equals(Path.GetExtension(dialog.FileName), ".iso", StringComparison.OrdinalIgnoreCase)) return dialog.FileName;
+            Problem("Choose an ISO file", Path.GetFileName(dialog.FileName) + " isn't a disc image (.iso).");
+            return null;
         }
 
         private string PickZip(string name)
