@@ -62,6 +62,7 @@ namespace Win10Upgrade.Platform
                 key.SetValue("Outcome", result.Outcome ?? "");
                 key.SetValue("Detail", result.Detail ?? "");
                 key.SetValue("Lane", result.Lane ?? "");
+                key.SetValue("Target", Targets.FromStored(result.Target).ToString());
                 key.SetValue("FinalBuild", result.FinalBuild ?? "");
                 key.SetValue("WindowsActivated", result.WindowsActivated ? 1 : 0, RegistryValueKind.DWord);
                 key.SetValue("EsuActivated", result.EsuActivated ? 1 : 0, RegistryValueKind.DWord);
@@ -108,12 +109,14 @@ namespace Win10Upgrade.Platform
         });
 
         /// <summary>Marks a run in progress, so a "Success" left by an earlier run can't satisfy a detection rule.</summary>
-        public static void MarkInProgress(string lane, Logger log) => Detection(log, key =>
+        public static void MarkInProgress(string lane, Target target, Logger log) => Detection(log, key =>
         {
             key.SetValue("Stage", "InProgress");
             key.SetValue("Outcome", "InProgress");
             key.SetValue("Detail", "");
             key.SetValue("Lane", lane);
+            // Detection rules tell a Windows 11 deployment's success from an earlier Windows 10 one by this value.
+            key.SetValue("Target", target.ToString());
             key.SetValue("UpdatedUtc", Json.UtcNow());
         });
 

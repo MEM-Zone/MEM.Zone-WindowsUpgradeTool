@@ -13,9 +13,11 @@ namespace Win10Upgrade.Flows
     {
         public static int Run(Options o, Logger log)
         {
+            var target = o.Target ?? Target.Win10;
             var preflightOptions = new PreflightOptions
             {
                 HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = LockFile.Read(), ReflectDrivers = o.ReflectDrivers,
+                Target = target,
             };
             if (o.ReflectDrivers != null && !Directory.Exists(o.ReflectDrivers)) throw new ToolException("Encryption driver folder not found: " + o.ReflectDrivers);
             if (o.TempDrive != null)
@@ -29,6 +31,8 @@ namespace Win10Upgrade.Flows
             {
                 log.Step("Check the device");
                 var device = SystemProbe.Collect(log);
+                if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
+                    log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
                 var report = Preflight.Evaluate(device, media.Facts, preflightOptions);
 
                 bool keyMissing = report.Route.NeedsTypedKey && report.Route.Lane == Lane.Iso && string.IsNullOrWhiteSpace(o.ProKey);
@@ -43,7 +47,7 @@ namespace Win10Upgrade.Flows
 
                 if (o.Command == Command.Check)
                 {
-                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null), Results.Root(media.Manifest), log);
+                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), Results.Root(media.Manifest), log);
                     log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
@@ -64,8 +68,8 @@ namespace Win10Upgrade.Flows
                 }
 
                 // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
-                var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, media.Facts.EsuKeyOnMedia,
-                    kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb));
+                var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),
+                    kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), target);
                 if (!Confirm(o, device, media, report, preflightOptions, plan, log)) return ExitCode.Cancelled;
 
                 switch (report.Route.Lane)
@@ -81,13 +85,13 @@ namespace Win10Upgrade.Flows
         {
             Directory.CreateDirectory(Path.Combine(Paths.Logs, "Setup"));
             var key = report.SetupKey(pfo);
-            var p = new SetupParameters { ImageIndex = report.Image.Index, ProductKey = key, WorkDir = Paths.WorkDir };
+            var p = new SetupParameters { ImageIndex = report.Image.Index, ProductKey = key, WorkDir = Paths.WorkDir, AcceptEula = pfo.Target == Target.Win11 };
             var args = SetupCommand.ScanOnly(p);
             log.Step("Compatibility scan");
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
             WinSetup.Report(outcome, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
-            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan), Results.Root(media.Manifest), log);
+            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
 
@@ -101,8 +105,9 @@ namespace Win10Upgrade.Flows
             };
             if (report.Image != null) lines.Add($"Image: {report.Image}");
             if (report.Route.Lane == Lane.Iso) lines.Add($"Key: {Keys.Mask(report.SetupKey(pfo))}");
-            lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Select(e => "KB" + e.Kb)) : "no updates needed"));
-            lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
+            lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "no updates needed"));
+            if (Targets.HasEsu(pfo.Target))
+                lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
             var warnings = report.Checks.Count(c => c.Severity == Severity.Warn);
             if (warnings > 0) lines.Add($"Warnings: {warnings}, see the checks");
             foreach (var line in lines) log.Info(line);
@@ -132,6 +137,7 @@ namespace Win10Upgrade.Flows
                     WorkDir = Paths.WorkDir,
                     TempDrive = o.TempDrive,
                     ReflectDrivers = o.ReflectDrivers,
+                    AcceptEula = pfo.Target == Target.Win11,
                 };
                 var args = SetupCommand.Upgrade(p);
                 log.Step("Run Setup");
@@ -146,7 +152,7 @@ namespace Win10Upgrade.Flows
                 WinSetup.Report(outcome, log);
                 if (!outcome.Success)
                 {
-                    var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex);
+                    var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex, pfo.Target);
                     failed.Timeline = Note(TimelineEntry.Failed, "Setup stopped before the restart: " + outcome.Title)?.Timeline ?? failed.Timeline;
                     Results.Publish(failed, Results.Root(media.Manifest), log);
                     return ExitCode.Failed;
@@ -172,7 +178,7 @@ namespace Win10Upgrade.Flows
             media.Dispose();
             SayStickNotNeeded(o, log);
             log.Success("Upgrade staged. Setup finishes over 2–3 restarts; updates and activation follow automatically.");
-            return OfferRestart(o, log, "continue the Windows 10 22H2 upgrade");
+            return OfferRestart(o, log, $"continue the {Targets.Name(pfo.Target)} upgrade");
         }
 
         private static int FastLane(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
@@ -234,7 +240,8 @@ namespace Win10Upgrade.Flows
                 File.WriteAllText(Path.Combine(Paths.Rollback, "setuprollback.cmd"), TaskXml.SetupRollbackCmd(Paths.ExeCopy));
             }
 
-            bool esu = media.Facts.EsuKeyOnMedia;
+            var target = o.Target ?? Target.Win10;
+            bool esu = EsuWanted(media, target);
             if (esu)
             {
                 EsuBlob.Unprotect(File.ReadAllText(media.EsuPath));
@@ -267,10 +274,13 @@ namespace Win10Upgrade.Flows
                 ResultShare = Results.Root(media.Manifest, lasting: true),
                 UnattendedRestart = media.Manifest?.UnattendedRestart,
                 NoRestart = o.NoRestart,
+                Target = target.ToString(),
+                // The chosen image's build is where Setup lands; the finish stage compares against it.
+                TargetBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : 0,
             };
             state.Note(TimelineEntry.Done, "Readiness checks passed");
             Json.WriteFile(Paths.State, state);
-            Results.MarkInProgress(lane.ToString(), log);
+            Results.MarkInProgress(lane.ToString(), target, log);
             log.Detail("Prepared " + Paths.WorkDir);
         }
 
@@ -306,8 +316,12 @@ namespace Win10Upgrade.Flows
             log.Detail("Cleared staged work after the failed start.");
         }
 
-        private static UpgradeResult Result(DeviceFacts d, PreflightReport report, string outcome, string detail, string exitCode) => new UpgradeResult
+        /// <summary>ESU keys beside the media count only for Windows 10: Windows 11 has no ESU.</summary>
+        private static bool EsuWanted(MediaSession media, Target target) => media.Facts.EsuKeyOnMedia && Targets.HasEsu(target);
+
+        private static UpgradeResult Result(DeviceFacts d, PreflightReport report, string outcome, string detail, string exitCode, Target target) => new UpgradeResult
         {
+            Target = target.ToString(),
             ComputerName = d.ComputerName,
             Outcome = outcome,
             Detail = detail,

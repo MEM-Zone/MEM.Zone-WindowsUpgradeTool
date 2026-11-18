@@ -62,6 +62,7 @@ namespace Win10Upgrade.Flows
                 StartedUtc = state?.StartedUtc,
                 FinishedUtc = Json.UtcNow(),
                 Timeline = state?.Timeline ?? new System.Collections.Generic.List<TimelineEntry>(),
+                Target = Targets.FromStored(state?.Target).ToString(),
             }, state?.ResultShare ?? Results.StartFolder(), log);
             Tasks.UnregisterFinish(log);
             Tasks.Unregister(Paths.ConfirmTaskName, log);
