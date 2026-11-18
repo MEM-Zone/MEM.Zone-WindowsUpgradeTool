@@ -10,7 +10,7 @@ namespace Win10Upgrade.Core
 $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
   <RegistrationInfo>
-    <Description>Win10Upgrade post-upgrade stage: updates, KMS and ESU activation. Removes itself when done.</Description>
+    <Description>Windows Upgrade Tool post-upgrade stage: updates, KMS and ESU activation. Removes itself when done.</Description>
   </RegistrationInfo>
   <Triggers>
     <BootTrigger>
@@ -57,7 +57,7 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
   <RegistrationInfo>
-    <Description>Win10Upgrade: asks an administrator to confirm the Windows 10 22H2 upgrade and remove the rollback files. Removes itself when done.</Description>
+    <Description>Windows Upgrade Tool: asks an administrator to confirm the Windows 10 22H2 upgrade and remove the rollback files. Removes itself when done.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>

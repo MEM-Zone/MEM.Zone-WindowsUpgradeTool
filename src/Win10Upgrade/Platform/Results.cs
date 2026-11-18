@@ -15,7 +15,7 @@ namespace Win10Upgrade.Platform
     /// </summary>
     internal static class Results
     {
-        public const string DetectionKey = @"SOFTWARE\MEM.Zone\Win10Upgrade";
+        public const string DetectionKey = @"SOFTWARE\MEM.Zone\WindowsUpgradeTool";
         public const string WentBack = "WentBack";
 
         /// <summary>The ISO's result share, else a Results folder next to the exe the tool was started from.</summary>

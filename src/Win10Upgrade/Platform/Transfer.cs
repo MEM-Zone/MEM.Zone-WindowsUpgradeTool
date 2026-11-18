@@ -151,7 +151,7 @@ namespace Win10Upgrade.Platform
                 Impersonate(download, typeof(IDODownload));
                 Set(download, PropertyUri, url);
                 Set(download, PropertyLocalPath, target);
-                Set(download, PropertyDisplayName, "Win10Upgrade " + Path.GetFileName(target));
+                Set(download, PropertyDisplayName, "Windows Upgrade Tool " + Path.GetFileName(target));
                 Set(download, PropertyForeground, true);
                 Set(download, PropertyNoProgressTimeout, (uint)Stall.TotalSeconds);
                 download.Start(IntPtr.Zero);
@@ -215,7 +215,7 @@ namespace Win10Upgrade.Platform
                 var type = Type.GetTypeFromCLSID(new Guid("4991d34b-80a1-4291-83b6-3328366b9097"), true);
                 var manager = (IBackgroundCopyManager)Activator.CreateInstance(type);
                 Impersonate(manager, typeof(IBackgroundCopyManager));
-                manager.CreateJob("Win10Upgrade " + Path.GetFileName(target), JobTypeDownload, out _, out var job);
+                manager.CreateJob("Windows Upgrade Tool " + Path.GetFileName(target), JobTypeDownload, out _, out var job);
                 Impersonate(job, typeof(IBackgroundCopyJob));
                 bool finished = false;
                 try

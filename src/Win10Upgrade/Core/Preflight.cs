@@ -118,7 +118,7 @@ namespace Win10Upgrade.Core
                 : Thresholds.ServicingFreeBytes;
             if (d.SystemFreeBytes < need)
                 Add("disk", Severity.Stop, $"Not enough free space on C: ({Text.Gb(d.SystemFreeBytes)} free, {Text.Gb(need)} needed)",
-                    "Run 'Win10Upgrade cleanup', pass /TempDrive <letter>, or remove files.");
+                    "Run 'WindowsUpgradeTool cleanup', pass /TempDrive <letter>, or remove files.");
             else
                 Add("disk", Severity.Pass, $"Free space on C: {Text.Gb(d.SystemFreeBytes)}");
 
@@ -178,7 +178,7 @@ namespace Win10Upgrade.Core
             bool canReachEsuLevel = ubrAfterUpgrade >= Thresholds.EsuReadyUbr || m.HasBaseLcuPackage;
             if (!canReachEsuLevel)
                 add("esu", Severity.Warn, "ESU can't be applied yet",
-                    $"The result would be below KB{Thresholds.BaseLcuKb} and the media has no update packages; install updates via WSUS or Windows Update, then run 'Win10Upgrade finish'.");
+                    $"The result would be below KB{Thresholds.BaseLcuKb} and the media has no update packages; install updates via WSUS or Windows Update, then run 'WindowsUpgradeTool finish'.");
             else if (d.EsuEndpointReachable == false)
                 add("esu", Severity.Warn, "Microsoft activation servers unreachable", "ESU activation retries hourly after the upgrade.");
             else if (m.EsuYears < Keys.EsuYearFor(today))

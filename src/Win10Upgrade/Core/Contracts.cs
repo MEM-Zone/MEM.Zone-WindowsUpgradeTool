@@ -97,7 +97,7 @@ namespace Win10Upgrade.Core
             !string.IsNullOrEmpty(kb) && packageIdentities.Any(id => id.StartsWith("Package_for_KB" + kb + "~", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Win10Upgrade\packages.json inside the media, and updates.json in the patch-iso download folder.</summary>
+    /// <summary>WindowsUpgradeTool\packages.json inside the media, and updates.json in the patch-iso download folder.</summary>
     [DataContract]
     public sealed class PackageIndex
     {
@@ -142,7 +142,7 @@ namespace Win10Upgrade.Core
         }
     }
 
-    /// <summary>%ProgramData%\Win10Upgrade\state.json, the post-upgrade state machine.</summary>
+    /// <summary>%ProgramData%\WindowsUpgradeTool\state.json, the post-upgrade state machine.</summary>
     [DataContract]
     public sealed class FinishState
     {

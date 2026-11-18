@@ -15,8 +15,8 @@ namespace Win10Upgrade.Flows
     /// </summary>
     internal static class DeployFlow
     {
-        public const string DefaultShareFolder = @"C:\Win10Upgrade";
-        public const string DefaultShareName = "Win10Upgrade$";
+        public const string DefaultShareFolder = @"C:\WindowsUpgradeTool";
+        public const string DefaultShareName = "WindowsUpgradeTool$";
 
         /// <summary>A share on this computer: Authenticated Users (which includes computer accounts) read; they write in Results\.</summary>
         public static int Share(Options o, Logger log)
@@ -58,7 +58,7 @@ if ($existing) {{
 }} else {{
   New-SmbShare -Name $name -Path $path -FullAccess {Proc.Ps(admins)} -ChangeAccess {Proc.Ps(users)} -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
 }}", log);
-            log.Success(kit != null ? $"Shared as {unc}. Devices run {unc}\\Win10Upgrade.exe and report to {unc}\\Results." : $"Shared as {unc}; devices report to {unc}\\Results.");
+            log.Success(kit != null ? $"Shared as {unc}. Devices run {unc}\\WindowsUpgradeTool.exe and report to {unc}\\Results." : $"Shared as {unc}; devices report to {unc}\\Results.");
             return ExitCode.Ok;
         }
 
@@ -77,7 +77,7 @@ if ($existing) {{
             log.Step("Copy the deployment folder");
             Copy(kit, root, log);
             Directory.CreateDirectory(Path.Combine(root, "Results"));
-            log.Success($"Upgrade stick ready on {o.Drive}:. On each device run {root}Win10Upgrade.exe; it isn't needed after Setup has staged.");
+            log.Success($"Upgrade stick ready on {o.Drive}:. On each device run {root}WindowsUpgradeTool.exe; it isn't needed after Setup has staged.");
             return ExitCode.Ok;
         }
 

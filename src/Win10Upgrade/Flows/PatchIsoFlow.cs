@@ -46,7 +46,7 @@ namespace Win10Upgrade.Flows
             if (free < WorkFreeBytes) throw new ToolException($"{outDir} has {Text.Gb(free)} free; patch-iso needs {Text.Gb(WorkFreeBytes)}.");
 
             // A name only this tool creates: the folder is deleted at the start and the end of every build.
-            var work = Path.Combine(outDir, "Win10Upgrade-build");
+            var work = Path.Combine(outDir, "WindowsUpgradeTool-build");
             var media = Path.Combine(work, "media");
             var mount = Path.Combine(work, "mount");
             var updates = Path.Combine(outDir, "updates");
@@ -401,7 +401,7 @@ namespace Win10Upgrade.Flows
             }
         }
 
-        /// <summary>Win10Upgrade\ on the media: the updates the fast lane and the post-upgrade stage install on the device.</summary>
+        /// <summary>WindowsUpgradeTool\ on the media: the updates the fast lane and the post-upgrade stage install on the device.</summary>
         private static void StageUpdates(string toolDir, PackageIndex packages, string updates)
         {
             var packageDir = Path.Combine(toolDir, "Packages");
@@ -431,7 +431,7 @@ namespace Win10Upgrade.Flows
                 log.Info($"ESU keys saved beside the ISO in {Path.GetFileName(keys)}: {string.Join(", ", esuMaks.Select((k, i) => $"Year {i + 1} {Keys.Mask(k)}"))}.");
             }
             else Fs.DeleteFileIfExists(keys);
-            var tool = Path.Combine(outDir, "Win10Upgrade.exe");
+            var tool = Path.Combine(outDir, "WindowsUpgradeTool.exe");
             if (!Fs.SamePath(Paths.RunningExe, tool)) File.Copy(Paths.RunningExe, tool, true);
         }
 

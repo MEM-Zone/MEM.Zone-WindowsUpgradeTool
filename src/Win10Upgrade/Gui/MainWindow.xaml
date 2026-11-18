@@ -8,7 +8,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Windows Upgrade Tool"
-        Icon="pack://application:,,,/Win10Upgrade;component/Assets/MEM.Zone.ico"
+        Icon="pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico"
         Width="1180" Height="780" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         Background="White" Foreground="{StaticResource Label}" FontFamily="Segoe UI" FontSize="13">
@@ -896,7 +896,7 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Stick…" Margin="12,0,0,0" Click="BtnCreateStick_Click"/>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Upgrade stick"/>
-                          <TextBlock Text="The tool, its settings, the keys and the ISO. Run Win10Upgrade.exe from the stick on each device." Style="{StaticResource Sub}"/>
+                          <TextBlock Text="The tool, its settings, the keys and the ISO. Run WindowsUpgradeTool.exe from the stick on each device." Style="{StaticResource Sub}"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>

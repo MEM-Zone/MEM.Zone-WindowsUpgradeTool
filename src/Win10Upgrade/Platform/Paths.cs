@@ -6,7 +6,7 @@ namespace Win10Upgrade.Platform
     internal static class Paths
     {
         public static readonly string WorkDir =
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Win10Upgrade");
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WindowsUpgradeTool");
 
         public static string Logs => Path.Combine(WorkDir, "Logs");
         public static string PostOobe => Path.Combine(WorkDir, "PostOOBE");
@@ -17,14 +17,14 @@ namespace Win10Upgrade.Platform
         public static string Result => Path.Combine(WorkDir, "result.json");
         public static string Readiness => Path.Combine(WorkDir, "readiness.json");
         public static string Esu => Path.Combine(WorkDir, "esu.dat");
-        public static string ExeCopy => Path.Combine(WorkDir, "Win10Upgrade.exe");
+        public static string ExeCopy => Path.Combine(WorkDir, "WindowsUpgradeTool.exe");
         public static string VerifiedCache => Path.Combine(WorkDir, "verified.txt");
         public static string Lock => Path.Combine(WorkDir, "upgrade.lock");
 
         /// <summary>Folder inside the media that holds packages.json and Packages\ (the post-install updates).</summary>
-        public const string MediaToolFolder = "Win10Upgrade";
-        public const string TaskName = "Win10Upgrade-Finish";
-        public const string ConfirmTaskName = "Win10Upgrade-Confirm";
+        public const string MediaToolFolder = "WindowsUpgradeTool";
+        public const string TaskName = "WindowsUpgradeTool-Finish";
+        public const string ConfirmTaskName = "WindowsUpgradeTool-Confirm";
 
         public static string System32 => Environment.SystemDirectory;
         public static string Dism => Path.Combine(System32, "dism.exe");

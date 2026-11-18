@@ -56,29 +56,29 @@ namespace Win10Upgrade.Core
     public static class CommandLine
     {
         public const string Usage =
-@"Win10Upgrade — upgrade Windows 10 devices to 22H2, then patch and activate KMS and ESU.
+@"Windows Upgrade Tool — upgrade Windows 10 devices to 22H2, then patch and activate KMS and ESU.
 Without arguments it opens the window; with a command the window opens with those values and runs it, unless /Silent.
 
 Usage:
-  Win10Upgrade check   /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>]
-  Win10Upgrade scan    /ISO <iso|folder> [/ProKey <key>]          Setup compatibility scan, no changes
-  Win10Upgrade upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/ReflectDrivers <folder>]
-                       [/Yes] [/NoRestart]
-  Win10Upgrade finish                                               Run pending post-upgrade steps now
-  Win10Upgrade cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
-  Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
-  Win10Upgrade go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
-  Win10Upgrade unlock                                               Allow the upgrade again after a failed, rolled-back or undone run
-  Win10Upgrade export-logs /Out <file.zip>                          Setup, SetupDiag and tool logs of this device in one .zip
-  Win10Upgrade share [/ISO <built iso>] [/Out <folder>] [/ShareName <name>]
-                                                                    Share a results folder, or with /ISO the deployment folder,
-                                                                    from this computer (default C:\Win10Upgrade as
-                                                                    Win10Upgrade$); devices report to its Results folder
-  Win10Upgrade stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
-  Win10Upgrade boot-stick /ISO <iso> /Drive <X> [/Yes]              Emergency only: erase the stick and make it boot Windows Setup
-  Win10Upgrade patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
-                         /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
-                         [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
+  WindowsUpgradeTool check   /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>]
+  WindowsUpgradeTool scan    /ISO <iso|folder> [/ProKey <key>]          Setup compatibility scan, no changes
+  WindowsUpgradeTool upgrade /ISO <iso|folder> [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings] [/ReflectDrivers <folder>]
+                             [/Yes] [/NoRestart]
+  WindowsUpgradeTool finish                                               Run pending post-upgrade steps now
+  WindowsUpgradeTool cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
+  WindowsUpgradeTool confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
+  WindowsUpgradeTool go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
+  WindowsUpgradeTool unlock                                               Allow the upgrade again after a failed, rolled-back or undone run
+  WindowsUpgradeTool export-logs /Out <file.zip>                          Setup, SetupDiag and tool logs of this device in one .zip
+  WindowsUpgradeTool share [/ISO <built iso>] [/Out <folder>] [/ShareName <name>]
+                                                                          Share a results folder, or with /ISO the deployment folder,
+                                                                          from this computer (default C:\WindowsUpgradeTool as
+                                                                          WindowsUpgradeTool$); devices report to its Results folder
+  WindowsUpgradeTool stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
+  WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/Yes]              Emergency only: erase the stick and make it boot Windows Setup
+  WindowsUpgradeTool patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
+                               /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
+                               [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
   /TempDrive      Drive letter for Setup's temporary files on low-space devices.

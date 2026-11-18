@@ -40,7 +40,7 @@ namespace Win10Upgrade.Core
                 case 0xC190020E:
                 case 0x80070070:
                     o.Title = "Not enough free disk space";
-                    o.Detail = "Run 'Win10Upgrade cleanup' or pass /TempDrive <letter>.";
+                    o.Detail = "Run 'WindowsUpgradeTool cleanup' or pass /TempDrive <letter>.";
                     return o;
                 case 0xC1900215:
                     o.Title = "More than one image matches";

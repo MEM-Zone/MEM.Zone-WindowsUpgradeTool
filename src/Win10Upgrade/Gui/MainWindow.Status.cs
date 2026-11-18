@@ -144,7 +144,7 @@ namespace Win10Upgrade.Gui
 
         private void BtnFinish_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Finish });
 
-        private void BtnShowLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "Win10Upgrade.log"));
+        private void BtnShowLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"));
 
         private void BtnExportLogs_Click(object sender, RoutedEventArgs e)
         {

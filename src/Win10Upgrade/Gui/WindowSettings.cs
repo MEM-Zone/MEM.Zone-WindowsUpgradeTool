@@ -6,12 +6,12 @@ using Win10Upgrade.Core;
 
 namespace Win10Upgrade.Gui
 {
-    /// <summary>The window's choices, remembered per user in %LocalAppData%\Win10Upgrade\settings.json. Keys are never saved.</summary>
+    /// <summary>The window's choices, remembered per user in %LocalAppData%\WindowsUpgradeTool\settings.json. Keys are never saved.</summary>
     [DataContract]
     internal sealed class WindowSettings
     {
         private static readonly string File =
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Win10Upgrade", "settings.json");
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUpgradeTool", "settings.json");
 
         [DataMember(Order = 1)] public string Page { get; set; }
         [DataMember(Order = 2)] public string Media { get; set; }

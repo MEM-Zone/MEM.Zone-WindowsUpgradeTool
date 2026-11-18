@@ -48,7 +48,7 @@ namespace Win10Upgrade
                 Console.Error.WriteLine(ex.Message);
                 return ExitCode.Error;
             }
-            log.Detail($"Win10Upgrade {Version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
+            log.Detail($"Windows Upgrade Tool {Version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
             // Ctrl+C cancels like the window's Cancel: stop what can stop, clean up, exit 4.
             Cancellation.Reset();
             Console.CancelKeyPress += (s, e) =>
@@ -157,9 +157,9 @@ namespace Win10Upgrade
         public static string LogFile(Options o)
         {
             if (o.Command == Command.PatchIso) return Path.Combine(Path.GetFullPath(o.Out), "patch-iso.log");
-            if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "Win10Upgrade.log");
+            if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool.log");
             Fs.EnsureSecureDir(Paths.WorkDir);
-            return Path.Combine(Paths.Logs, "Win10Upgrade.log");
+            return Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
         }
 
         private static string[] MaskedArgs(string[] args)

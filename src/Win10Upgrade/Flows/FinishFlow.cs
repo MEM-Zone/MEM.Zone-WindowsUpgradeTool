@@ -9,7 +9,7 @@ namespace Win10Upgrade.Flows
 {
     /// <summary>
     /// Post-upgrade stage, resumable: the scheduled task runs it at boot and hourly ('finish /Yes'), and
-    /// 'Win10Upgrade finish' runs it by hand. FinishPlanner picks each step; this class carries it out.
+    /// 'WindowsUpgradeTool finish' runs it by hand. FinishPlanner picks each step; this class carries it out.
     /// </summary>
     internal static class FinishFlow
     {
@@ -50,7 +50,7 @@ namespace Win10Upgrade.Flows
                 log.Info("No post-upgrade work is pending.");
                 return ExitCode.Ok;
             }
-            using (var mutex = new Mutex(false, @"Global\Win10Upgrade.Finish"))
+            using (var mutex = new Mutex(false, @"Global\WindowsUpgradeTool.Finish"))
             {
                 bool owned;
                 try { owned = mutex.WaitOne(0); }
@@ -245,10 +245,10 @@ namespace Win10Upgrade.Flows
         {
             state.RestartRequestedUtc = Json.UtcNow();
             Save(state);
-            if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'Win10Upgrade finish').");
+            if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
             else if (!interactive) Restarts.Unattended(state, "finish installing updates", log);
             else if (Ui.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
-            else log.Info("Restart when convenient; the task continues afterwards (or run 'Win10Upgrade finish').");
+            else log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
             return ExitCode.RestartRequired;
         }
 

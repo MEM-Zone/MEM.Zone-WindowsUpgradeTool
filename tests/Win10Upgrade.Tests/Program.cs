@@ -56,7 +56,7 @@ namespace Win10Upgrade.Tests
 
     public static class Tests
     {
-        private const string WorkDir = @"C:\ProgramData\Win10Upgrade";
+        private const string WorkDir = @"C:\ProgramData\WindowsUpgradeTool";
         private const string HomeKey = "ABCDE-FGHIJ-KLMNO-PQRST-VWXYZ";
 
         private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
@@ -68,8 +68,8 @@ namespace Win10Upgrade.Tests
             var args = SetupCommand.Upgrade(new SetupParameters { ImageIndex = 3, ProductKey = Keys.ProGvlk, WorkDir = WorkDir });
             Assert.Equal(
                 @"/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable /ImageIndex 3 /PKey W269N-WFGWX-YVC9B-4J6C9-T83GX " +
-                @"/BitLocker AlwaysSuspend /ShowOOBE None /Telemetry Disable /PostOOBE C:\ProgramData\Win10Upgrade\PostOOBE " +
-                @"/PostRollback C:\ProgramData\Win10Upgrade\Rollback /PostRollbackContext System /CopyLogs C:\ProgramData\Win10Upgrade\Logs\Setup",
+                @"/BitLocker AlwaysSuspend /ShowOOBE None /Telemetry Disable /PostOOBE C:\ProgramData\WindowsUpgradeTool\PostOOBE " +
+                @"/PostRollback C:\ProgramData\WindowsUpgradeTool\Rollback /PostRollbackContext System /CopyLogs C:\ProgramData\WindowsUpgradeTool\Logs\Setup",
                 args, "upgrade command");
         }
 
@@ -86,7 +86,7 @@ namespace Win10Upgrade.Tests
             var args = SetupCommand.ScanOnly(new SetupParameters { ImageIndex = 3, ProductKey = Keys.EnterpriseGvlk, WorkDir = WorkDir });
             Assert.Equal(
                 @"/Auto Upgrade /Quiet /Compat ScanOnly /NoReboot /DynamicUpdate Disable /ImageIndex 3 /PKey NPPR9-FWDCX-D2C8J-H872K-2YT43 " +
-                @"/Telemetry Disable /CopyLogs C:\ProgramData\Win10Upgrade\Logs\Setup",
+                @"/Telemetry Disable /CopyLogs C:\ProgramData\WindowsUpgradeTool\Logs\Setup",
                 args, "scan command");
         }
 
@@ -876,7 +876,7 @@ namespace Win10Upgrade.Tests
             Assert.True(DeploymentRules.BootStickProblem("USB", true, 16L * Thresholds.GiB) != null, "never the Windows disk");
             Assert.True(DeploymentRules.BootStickProblem("NVMe", false, 512L * Thresholds.GiB) != null, "never an internal disk");
             Assert.True(DeploymentRules.BootStickProblem("USB", false, 4L * Thresholds.GiB) != null, "too small to boot Windows from");
-            Assert.True(DeploymentRules.ShareNameProblem("Win10Upgrade$") == null, "hidden share");
+            Assert.True(DeploymentRules.ShareNameProblem("WindowsUpgradeTool$") == null, "hidden share");
             Assert.True(DeploymentRules.ShareNameProblem("a/b") != null, "slash");
             Assert.True(DeploymentRules.ShareNameProblem(" ") != null, "empty");
         }
@@ -903,14 +903,14 @@ namespace Win10Upgrade.Tests
 
         public static void FinishTaskXml()
         {
-            var xml = XDocument.Parse(TaskXml.FinishTask(@"C:\ProgramData\Win10Upgrade\Win10Upgrade.exe", new DateTime(2026, 11, 17, 10, 0, 0)));
+            var xml = XDocument.Parse(TaskXml.FinishTask(@"C:\ProgramData\WindowsUpgradeTool\WindowsUpgradeTool.exe", new DateTime(2026, 11, 17, 10, 0, 0)));
             XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
             Assert.Equal("finish /Yes", xml.Descendants(ns + "Arguments").Single().Value, "unattended arguments");
             Assert.Equal("S-1-5-18", xml.Descendants(ns + "UserId").Single().Value, "SYSTEM");
             Assert.Equal("2026-11-17T10:00:00", xml.Descendants(ns + "StartBoundary").Single().Value, "start");
             Assert.True(TaskXml.SetupCompleteCmd(@"C:\x.exe").Contains("\"C:\\x.exe\" register-finish"), "setupcomplete");
 
-            var confirm = XDocument.Parse(TaskXml.ConfirmTask(@"C:\ProgramData\Win10Upgrade\Win10Upgrade.exe"));
+            var confirm = XDocument.Parse(TaskXml.ConfirmTask(@"C:\ProgramData\WindowsUpgradeTool\WindowsUpgradeTool.exe"));
             Assert.Equal("confirm", confirm.Descendants(ns + "Arguments").Single().Value, "confirm arguments");
             Assert.Equal("S-1-5-32-544", confirm.Descendants(ns + "GroupId").Single().Value, "administrators only");
             Assert.Equal(1, confirm.Descendants(ns + "LogonTrigger").Count(), "at logon");

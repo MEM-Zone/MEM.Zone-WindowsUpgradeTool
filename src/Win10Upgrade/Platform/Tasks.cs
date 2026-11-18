@@ -32,7 +32,7 @@ namespace Win10Upgrade.Platform
         public static void Restart(Logger log, int delaySeconds, string reason)
         {
             log.Info($"Restarting in {delaySeconds} seconds: {reason}");
-            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"Win10Upgrade: {reason}\"", log);
+            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"Windows Upgrade Tool: {reason}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"Restart request failed ({r.Hex}).");
         }
     }

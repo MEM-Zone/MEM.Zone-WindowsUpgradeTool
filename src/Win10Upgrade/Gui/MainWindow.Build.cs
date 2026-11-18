@@ -197,7 +197,7 @@ namespace Win10Upgrade.Gui
             var arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
             if (!SheetWindow.Ask(this, "Download Microsoft's public Windows 10 22H2 image?",
                     $"A last resort when no stock ISO is at hand: build 19045.3803 (December 2023), {language} {arch}, about 4 GB. It is verified, then patched like any ISO. " +
-                    "For another language, run: Win10Upgrade patch-iso /FromMicrosoft /Language xx-xx /Out <folder>",
+                    "For another language, run: WindowsUpgradeTool patch-iso /FromMicrosoft /Language xx-xx /Out <folder>",
                     "Download and Build", glyph: Glyph("GlyphInfo")))
                 return;
             RunBuild(fromMicrosoft: true);
@@ -291,7 +291,7 @@ namespace Win10Upgrade.Gui
             TxtKitHeader.Text = "Deployment Folder · " + folder;
             var kit = new List<KeyValuePair<string, string>>
             {
-                new KeyValuePair<string, string>("Win10Upgrade.exe", File.Exists(Path.Combine(folder, "Win10Upgrade.exe")) ? "The tool. Devices run it from here." : "Missing: copy the tool here."),
+                new KeyValuePair<string, string>("WindowsUpgradeTool.exe", File.Exists(Path.Combine(folder, "WindowsUpgradeTool.exe")) ? "The tool. Devices run it from here." : "Missing: copy the tool here."),
                 new KeyValuePair<string, string>(Path.GetFileName(_readyIso), "Windows and the post-install updates"),
                 new KeyValuePair<string, string>("…iso" + PackageIndex.ManifestSuffix, "Settings: restarts, results location, the ISO's hash"),
             };
@@ -352,7 +352,7 @@ namespace Win10Upgrade.Gui
             var body = new StackPanel { Children = { SheetWindow.Group(list), SheetWindow.Note("Check and scan results are saved on the stick. Final upgrade results stay on each device, or go to the share the build names.") } };
             string letter = null;
             if (!SheetWindow.Ask(this, "Copy the deployment folder to a USB stick?",
-                    "On each device, run Win10Upgrade.exe from the stick. It mounts the ISO and upgrades in place; nothing boots from the stick, and it can be unplugged once Setup has staged.",
+                    "On each device, run WindowsUpgradeTool.exe from the stick. It mounts the ISO and upgrades in place; nothing boots from the stick, and it can be unplugged once Setup has staged.",
                     "Copy to Stick", body: body, validate: () =>
                     {
                         var chosen = choices.FirstOrDefault(c => c.IsChecked == true);

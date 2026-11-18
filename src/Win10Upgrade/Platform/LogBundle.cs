@@ -82,7 +82,7 @@ namespace Win10Upgrade.Platform
             }
             var shown = new List<KeyValuePair<string, string>>();
             foreach (var kind in new[] { new[] { "SetupDiag summary", "SetupDiagResults.xml" }, new[] { "setupact.log", "setupact.log" },
-                         new[] { "setuperr.log", "setuperr.log" }, new[] { "Tool log", "Win10Upgrade.log" } })
+                         new[] { "setuperr.log", "setuperr.log" }, new[] { "Tool log", "WindowsUpgradeTool.log" } })
             {
                 var newest = files.Where(f => f.Name.Equals(kind[1], StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
                 if (newest != null) shown.Add(new KeyValuePair<string, string>(kind[0], newest.FullName));

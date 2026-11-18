@@ -53,7 +53,7 @@ namespace Win10Upgrade.Flows
 
             bool rollbackPresent = ConfirmFlow.RollbackPresent;
             if (rollbackPresent)
-                log.Info("Windows.old is present: the rollback files stay until the upgrade is confirmed ('Win10Upgrade confirm' or the Status tab).");
+                log.Info("Windows.old is present: the rollback files stay until the upgrade is confirmed ('WindowsUpgradeTool confirm' or the Status tab).");
 
             var before = FixedVolumes();
             bool rebootRequired = false;

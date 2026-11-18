@@ -26,7 +26,7 @@ namespace Win10Upgrade.Platform
         {
             if (!UpgradeLock.Locks(result.Outcome) || File.Exists(Paths.Lock)) return;
             Json.WriteFile(Paths.Lock, new UpgradeLock { LockedUtc = Json.UtcNow(), Outcome = result.Outcome, Detail = result.Detail });
-            log.Warn("Upgrade locked on this device: fix the cause, then remove the lock (Status in the window, or 'Win10Upgrade unlock').");
+            log.Warn("Upgrade locked on this device: fix the cause, then remove the lock (Status in the window, or 'WindowsUpgradeTool unlock').");
         }
 
         public static bool Remove(Logger log)

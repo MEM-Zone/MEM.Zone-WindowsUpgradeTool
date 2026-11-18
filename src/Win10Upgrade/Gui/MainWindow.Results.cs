@@ -170,7 +170,7 @@ namespace Win10Upgrade.Gui
                 : "All Devices reads results from the new share; builds made afterwards point devices at it."));
             if (!SheetWindow.Ask(this, $"Share {(iso != null ? "the deployment folder" : "a results folder")} from {Environment.MachineName}?",
                     "Devices reach it by its network path and write their results back to it.", "Create Share", body: body,
-                    validate: () => DeploymentRules.ShareNameProblem(name.Text.Trim()) ?? (Path.IsPathRooted(folder.Text.Trim()) ? null : "Enter a full folder path, such as C:\\Win10Upgrade.")))
+                    validate: () => DeploymentRules.ShareNameProblem(name.Text.Trim()) ?? (Path.IsPathRooted(folder.Text.Trim()) ? null : "Enter a full folder path, such as C:\\WindowsUpgradeTool.")))
                 return;
             _pendingShare = $@"\\{Environment.MachineName}\{name.Text.Trim()}\Results";
             Start(new Options { Command = Command.Share, Iso = iso, Out = folder.Text.Trim(), ShareName = name.Text.Trim() });
@@ -308,7 +308,7 @@ namespace Win10Upgrade.Gui
             if (zip == null) return;
             try
             {
-                LogBundle.ExportFolder(folder, zip, new Logger(Path.Combine(Path.GetTempPath(), "Win10Upgrade-window.log")));
+                LogBundle.ExportFolder(folder, zip, new Logger(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log")));
                 ShowInExplorer(zip);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)

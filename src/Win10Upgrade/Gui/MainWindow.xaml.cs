@@ -84,7 +84,7 @@ namespace Win10Upgrade.Gui
             };
             try
             {
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Win10Upgrade;component/Gui/Theme.xaml") });
+                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/WindowsUpgradeTool;component/Gui/Theme.xaml") });
                 var window = new MainWindow(launch);
                 Ui.Sink = window;
                 app.Run(window);
@@ -102,7 +102,7 @@ namespace Win10Upgrade.Gui
         {
             _launch = launch;
             InitializeComponent();
-            Logo.Source = BitmapDecoder.Create(new Uri("pack://application:,,,/Win10Upgrade;component/Assets/MEM.Zone.ico"),
+            Logo.Source = BitmapDecoder.Create(new Uri("pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico"),
                 BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderByDescending(f => f.PixelWidth).First();
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
@@ -330,7 +330,7 @@ namespace Win10Upgrade.Gui
                 ShowBuildFacts(o);
                 ShowPage(Page.BuildRunning);
             }
-            log.Detail($"Win10Upgrade {Program.Version} {o.Command} (window) on {Environment.MachineName}");
+            log.Detail($"Windows Upgrade Tool {Program.Version} {o.Command} (window) on {Environment.MachineName}");
             try
             {
                 ExitCode = await Task.Run(() => Program.Execute(o, log));
@@ -466,7 +466,7 @@ namespace Win10Upgrade.Gui
             TglSteps.IsChecked = TglThisBuild.IsChecked = !open;
         }
 
-        private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "Win10Upgrade.log"));
+        private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"));
 
         private void BeginStep(string name)
         {

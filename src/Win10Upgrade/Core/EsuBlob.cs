@@ -26,12 +26,13 @@ namespace Win10Upgrade.Core
     }
 
     /// <summary>
-    /// Scrambles the ESU MAKs stored on the media (Win10Upgrade\esu.dat). ESU is cumulative, so the file holds Year 1 up to
+    /// Scrambles the ESU MAKs stored beside the ISO (<iso>.esu.dat). ESU is cumulative, so the file holds Year 1 up to
     /// the last year bought. The keys are compiled into the exe, so this hides the MAKs from browsing and pattern searches
     /// only; anyone with the media and the exe can recover them.
     /// </summary>
     public static class EsuBlob
     {
+        // Key-derivation labels, not names: they stay as they are so esu.dat files already written keep decrypting.
         private static readonly byte[] EncKey = Derive("Win10Upgrade/esu/enc/v2");
         private static readonly byte[] MacKey = Derive("Win10Upgrade/esu/mac/v2");
 
