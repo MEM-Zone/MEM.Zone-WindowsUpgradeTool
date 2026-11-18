@@ -9,6 +9,8 @@ namespace Win10Upgrade.Core
         public bool IgnoreWarnings { get; set; }
         public string WorkDir { get; set; }
         public string TempDrive { get; set; }
+        /// <summary>Folder with a third-party disk encryption driver (.inf) Setup must load in every phase.</summary>
+        public string ReflectDrivers { get; set; }
     }
 
     /// <summary>The two Setup command lines approved in the schema. Switches are parsed by the 22H2 setup.exe.</summary>
@@ -26,6 +28,7 @@ namespace Win10Upgrade.Core
             sb.Append(" /PostRollbackContext System");
             sb.Append(" /CopyLogs ").Append(Quote(Join(p.WorkDir, @"Logs\Setup")));
             if (!string.IsNullOrEmpty(p.TempDrive)) sb.Append(" /TempDrive ").Append(p.TempDrive.TrimEnd(':', '\\').ToUpperInvariant());
+            if (!string.IsNullOrEmpty(p.ReflectDrivers)) sb.Append(" /ReflectDrivers ").Append(Quote(p.ReflectDrivers));
             return sb.ToString();
         }
 

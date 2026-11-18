@@ -20,6 +20,16 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 8)] public string TargetEdition { get; set; }
         [DataMember(Order = 9)] public string ScanResult { get; set; }
         [DataMember(Order = 10)] public List<ReadinessCheck> Checks { get; set; } = new List<ReadinessCheck>();
+        /// <summary>When the scan in ScanResult ran; a later check keeps both, so "last scanned" survives.</summary>
+        [DataMember(Order = 11)] public string ScanUtc { get; set; }
+
+        /// <summary>A check doesn't scan: it carries the previous scan forward.</summary>
+        public void KeepScan(ReadinessResult previous)
+        {
+            if (ScanResult != null || previous?.ScanResult == null) return;
+            ScanResult = previous.ScanResult;
+            ScanUtc = previous.ScanUtc;
+        }
 
         public static ReadinessResult From(string computer, string command, PreflightReport report, DeviceFacts device, string scanResult) => new ReadinessResult
         {
@@ -32,6 +42,7 @@ namespace Win10Upgrade.Core
             SourceBuild = $"{device.Build}.{device.Ubr}",
             TargetEdition = report.Route?.TargetEdition,
             ScanResult = scanResult,
+            ScanUtc = scanResult == null ? null : Json.UtcNow(),
             Checks = report.Checks.Select(c => new ReadinessCheck { Id = c.Id, Severity = c.Severity.ToString(), Title = c.Title, Detail = c.Detail }).ToList(),
         };
     }
@@ -51,7 +62,11 @@ namespace Win10Upgrade.Core
         public string Status { get; set; }
         public string Detail { get; set; }
         public string Build { get; set; }
+        public string Lane { get; set; }
         public DateTime? UpdatedUtc { get; set; }
+        public string Label => StatusText.Label(Status);
+        public StatusGroup Group => StatusText.Group(Status);
+        public string Method => StatusText.Method(Lane);
         public string Updated => UpdatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "";
     }
 
@@ -64,7 +79,7 @@ namespace Win10Upgrade.Core
             var resultAt = Parse(result?.FinishedUtc);
             var readinessAt = Parse(readiness?.CheckedUtc);
             if (result != null && (readiness == null || (resultAt ?? DateTime.MinValue) >= (readinessAt ?? DateTime.MinValue)))
-                return new DeviceStatus { Computer = computer, Status = result.Outcome ?? "Unknown", Detail = result.Detail ?? "", Build = result.FinalBuild ?? "", UpdatedUtc = resultAt };
+                return new DeviceStatus { Computer = computer, Status = result.Outcome ?? "Unknown", Detail = result.Detail ?? "", Build = result.FinalBuild ?? "", Lane = result.Lane, UpdatedUtc = resultAt };
             if (readiness == null) return new DeviceStatus { Computer = computer, Status = "Unknown", Detail = "No readable result" };
 
             var stops = (readiness.Checks ?? new List<ReadinessCheck>()).Where(c => c?.Severity == nameof(Severity.Stop)).Select(c => c.Title).ToList();
@@ -75,6 +90,7 @@ namespace Win10Upgrade.Core
                 Status = readiness.Ready ? "Ready" : "Blocked",
                 Detail = detail,
                 Build = readiness.SourceBuild ?? "",
+                Lane = readiness.Lane,
                 UpdatedUtc = readinessAt,
             };
         }
@@ -82,7 +98,7 @@ namespace Win10Upgrade.Core
         public static string Summary(IList<DeviceStatus> devices) =>
             devices.Count == 0
                 ? "No results yet."
-                : $"{devices.Count} device(s): " + string.Join(", ", devices.GroupBy(d => d.Status).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
+                : $"{devices.Count} device(s): " + string.Join(", ", devices.GroupBy(d => d.Label).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
 
         private static DateTime? Parse(string utc)
         {

@@ -96,6 +96,10 @@ namespace Win10Upgrade.Core
         public bool HasBattery { get; set; }
         public bool OnAc { get; set; }
         public bool BitLockerOn { get; set; }
+        /// <summary>Antivirus registered with Security Center other than Microsoft Defender.</summary>
+        public List<string> ThirdPartyAntivirus { get; set; } = new List<string>();
+        /// <summary>A full-disk encryption product other than BitLocker, by display name; null when none is found.</summary>
+        public string ThirdPartyEncryption { get; set; }
         public long SystemFreeBytes { get; set; }
         public Win11Facts Win11 { get; set; }
 
@@ -153,6 +157,10 @@ namespace Win10Upgrade.Core
         public DateTime Today { get; set; } = DateTime.Today;
         /// <summary>'check' only: a missing Pro key is needed later, at the upgrade, so it warns instead of blocking.</summary>
         public bool CheckOnly { get; set; }
+        /// <summary>Left by a failed, rolled-back or undone upgrade; blocks until an operator removes it.</summary>
+        public UpgradeLock Lock { get; set; }
+        /// <summary>Folder with a third-party encryption driver, handed to Setup with /ReflectDrivers.</summary>
+        public string ReflectDrivers { get; set; }
 
         public bool TempDriveSelected => !string.IsNullOrEmpty(TempDrive);
     }

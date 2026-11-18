@@ -13,6 +13,8 @@ namespace Win10Upgrade.Core
         public string Title { get; set; }
         public DateTime LastUpdated { get; set; }
         public string Kb { get; set; }
+        /// <summary>The Products column, which alone tells a Setup Dynamic Update from a Safe OS one.</summary>
+        public string Products { get; set; }
 
         public override string ToString() => $"{Title} [{LastUpdated:yyyy-MM-dd}]";
     }
@@ -38,6 +40,7 @@ namespace Win10Upgrade.Core
                 var id = m.Groups["id"].Value;
                 var title = WebUtility.HtmlDecode(m.Groups["title"].Value).Trim();
                 var dateMatch = Regex.Match(html, Regex.Escape(id) + @"_C4_R\d+"">\s*(?<d>[0-9/]+)\s*</td>");
+                var products = Regex.Match(html, Regex.Escape(id) + @"_C2_R\d+"">\s*(?<p>[^<]*?)\s*</td>");
                 var kb = KbNumber.Match(title);
                 entries.Add(new CatalogEntry
                 {
@@ -47,6 +50,7 @@ namespace Win10Upgrade.Core
                         ? DateTime.ParseExact(dateMatch.Groups["d"].Value, "M/d/yyyy", CultureInfo.InvariantCulture)
                         : DateTime.MinValue,
                     Kb = kb.Success ? kb.Groups["kb"].Value : null,
+                    Products = products.Success ? WebUtility.HtmlDecode(products.Groups["p"].Value) : "",
                 });
             }
             return entries;
@@ -94,6 +98,20 @@ namespace Win10Upgrade.Core
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
                 RegexOptions.CultureInvariant);
             return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(e => e.LastUpdated).FirstOrDefault();
+        }
+
+        public static string DynamicUpdateQuery(string arch) => $"Dynamic Update for Windows 10 Version 22H2 for {arch}";
+
+        /// <summary>
+        /// Newest Setup or Safe OS Dynamic Update. Both share one title; Safe OS lists "Windows Safe OS Dynamic Update" among its
+        /// products. Microsoft: use the most recent published version of each, even when older than the cumulative update.
+        /// </summary>
+        public static CatalogEntry LatestDynamicUpdate(IEnumerable<CatalogEntry> entries, string arch, bool safeOs)
+        {
+            var pattern = new Regex(@"^\d{4}-\d{2} Dynamic Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
+                RegexOptions.CultureInvariant);
+            return entries.Where(e => pattern.IsMatch(e.Title) && (e.Products ?? "").Contains("Safe OS") == safeOs)
+                .OrderByDescending(e => e.LastUpdated).FirstOrDefault();
         }
 
         public static CatalogEntry LatestDotNet(IEnumerable<CatalogEntry> entries, string arch)

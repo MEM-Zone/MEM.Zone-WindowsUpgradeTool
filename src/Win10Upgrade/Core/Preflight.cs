@@ -13,6 +13,10 @@ namespace Win10Upgrade.Core
             if (d.IsAdmin) Add("admin", Severity.Pass, "Administrator rights");
             else Add("admin", Severity.Stop, "Not elevated", "Run from an elevated prompt.");
 
+            if (o.Lock != null)
+                Add("lock", Severity.Stop, "The upgrade is locked after an earlier run",
+                    $"{(UpgradeLock.Locks(o.Lock.Outcome) ? o.Lock.Outcome : "Failed")} on {o.Lock.LockedUtc}: {o.Lock.Detail} Fix the cause, then remove the lock.");
+
             bool osOk = false;
             if (!string.Equals(d.InstallationType, "Client", System.StringComparison.OrdinalIgnoreCase))
                 Add("os", Severity.Stop, "Not a Windows client OS", $"InstallationType is '{d.InstallationType}'.");
@@ -135,6 +139,19 @@ namespace Win10Upgrade.Core
 
             if (d.BitLockerOn && route.Lane == Lane.Iso)
                 Add("bitlocker", Severity.Info, "BitLocker is on", "Setup suspends it for the upgrade (/BitLocker AlwaysSuspend).");
+
+            // Microsoft: suspend third-party security for the upgrade, and give Setup a third-party encryption driver.
+            if (d.ThirdPartyAntivirus != null && d.ThirdPartyAntivirus.Count > 0 && route.Lane == Lane.Iso)
+                Add("antivirus", Severity.Warn, $"Third-party antivirus: {string.Join(", ", d.ThirdPartyAntivirus)}",
+                    "Microsoft recommends suspending or removing it during the upgrade; it's a common cause of rollbacks.");
+            if (!string.IsNullOrEmpty(d.ThirdPartyEncryption) && route.Lane == Lane.Iso)
+            {
+                if (string.IsNullOrEmpty(o.ReflectDrivers))
+                    Add("encryption", Severity.Warn, $"Disk encrypted by {d.ThirdPartyEncryption}",
+                        "Setup needs its encryption driver, or the device may not start during the upgrade. Get the driver from the vendor and pass its folder (/ReflectDrivers), or decrypt the disk first.");
+                else
+                    Add("encryption", Severity.Pass, $"{d.ThirdPartyEncryption} driver passed to Setup", o.ReflectDrivers);
+            }
 
             if (d.Win11 != null)
             {

@@ -538,7 +538,7 @@ namespace Win10Upgrade.Tests
 
             var damaged = Json.Deserialize<ReadinessResult>("{\"Ready\":true,\"CheckedUtc\":\"not a date\"}");
             Assert.Equal("Ready", FleetResults.Of("PC2", null, damaged).Status, "missing lists and bad dates don't break a line");
-            Assert.Equal("2 device(s): 1 Blocked, 1 Ready",
+            Assert.Equal("2 device(s): 1 Can't upgrade yet, 1 Ready to upgrade",
                 FleetResults.Summary(new[] { FleetResults.Of("PC1", null, Json.Deserialize<ReadinessResult>(Json.Serialize(ReadinessResult.From("PC1", "check", Evaluate(Device(), new MediaFacts { LoadError = "x" }), Device(), null)))), FleetResults.Of("PC2", null, damaged) }),
                 "summary");
         }
@@ -792,6 +792,102 @@ namespace Win10Upgrade.Tests
             Assert.Equal("2026-11-17T10:00:00Z", text, "format");
             Assert.Equal(Staged, FinishPlanner.ParseUtc(text).Value, "parse");
             Assert.Equal(DateTimeKind.Utc, FinishPlanner.ParseUtc(text).Value.Kind, "kind");
+        }
+
+        // ---- Upgrade lock, timeline, security checks ----
+
+        public static void UpgradeLockBlocksUntilRemoved()
+        {
+            var locked = new UpgradeLock { LockedUtc = "2026-11-16T11:46:05Z", Outcome = "RolledBack", Detail = "Setup rolled back." };
+            var report = Evaluate(Device(), Media(), new PreflightOptions { Lock = locked });
+            Assert.True(Has(report, "lock", Severity.Stop), "a lock stops check and upgrade");
+            Assert.Equal(CheckFix.RemoveLock, CheckFixes.For(report.Checks.Single(c => c.Id == "lock")), "the fix removes it");
+            Assert.True(!Has(Evaluate(Device(), Media()), "lock", Severity.Stop), "no lock, no stop");
+            Assert.True(UpgradeLock.Locks("Failed") && UpgradeLock.Locks("RolledBack") && UpgradeLock.Locks("WentBack"), "failures lock");
+            Assert.True(!UpgradeLock.Locks("Success") && !UpgradeLock.Locks("Partial"), "an upgraded device doesn't lock");
+        }
+
+        public static void TimelineSurvivesStateRoundTrip()
+        {
+            var state = new FinishState();
+            state.Note(TimelineEntry.Done, "Readiness checks passed");
+            state.Note(TimelineEntry.Failed, "A driver failed on first boot");
+            var back = Json.Deserialize<FinishState>(Json.Serialize(state));
+            Assert.Equal(2, back.Timeline.Count, "entries");
+            Assert.Equal(TimelineEntry.Failed, back.Timeline[1].Kind, "kind");
+            Assert.True(FinishPlanner.ParseUtc(back.Timeline[0].Utc).HasValue, "timestamp");
+            var old = Json.Deserialize<FinishState>("{\"Lane\":\"Iso\"}");
+            old.Note(TimelineEntry.Info, "state.json from before the timeline");
+            Assert.Equal(1, old.Timeline.Count, "an older state.json gains a timeline");
+        }
+
+        public static void ThirdPartySecurityWarns()
+        {
+            var d = Device();
+            d.ThirdPartyAntivirus = SecurityProducts.ThirdPartyAntivirus(new[] { "Windows Defender", "Microsoft Defender Antivirus", "Contoso AV", "Contoso AV" });
+            d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(new[] { "Spooler", "SGBOOTDRV" });
+            Assert.Equal(1, d.ThirdPartyAntivirus.Count, "Defender isn't third-party");
+            Assert.Equal("Sophos SafeGuard", d.ThirdPartyEncryption, "service names match case-insensitively");
+            Assert.True(SecurityProducts.EncryptionProduct(new[] { "Spooler" }) == null, "no product");
+            var report = Evaluate(d, Media());
+            Assert.True(Has(report, "antivirus", Severity.Warn), "antivirus warns");
+            Assert.True(Has(report, "encryption", Severity.Warn), "encryption warns");
+            Assert.Equal(CheckFix.ChooseDrivers, CheckFixes.For(report.Checks.Single(c => c.Id == "encryption")), "fix picks the driver folder");
+            Assert.True(Has(Evaluate(d, Media(), new PreflightOptions { ReflectDrivers = @"D:\Drivers" }), "encryption", Severity.Pass), "driver given");
+            var args = SetupCommand.Upgrade(new SetupParameters { ImageIndex = 1, ProductKey = Keys.ProGvlk, WorkDir = WorkDir, ReflectDrivers = @"D:\Enc Drivers" });
+            Assert.True(args.EndsWith(" /ReflectDrivers \"D:\\Enc Drivers\""), "reflect drivers: " + args);
+        }
+
+        // ---- Results, sticks and shares ----
+
+        public static void StatusWordsAndGroups()
+        {
+            Assert.Equal("Upgraded", StatusText.Label("Success"), "success");
+            Assert.Equal("Can't upgrade yet", StatusText.Label("Blocked"), "blocked");
+            Assert.Equal("Unknown", StatusText.Label("Garbage"), "anything else");
+            foreach (var attention in new[] { "Failed", "RolledBack", "WentBack", "Partial", "Blocked", "Unknown" })
+                Assert.Equal(StatusGroup.Attention, StatusText.Group(attention), attention);
+            Assert.Equal(StatusGroup.Other, StatusText.Group("InProgress"), "in progress waits");
+            Assert.Equal("Enablement package", StatusText.Method("Fast"), "fast lane");
+            var status = FleetResults.Of("PC1", new UpgradeResult { Outcome = "Success", Lane = "Iso", FinishedUtc = "2026-11-10T10:00:00Z" }, null);
+            Assert.Equal("Windows Setup", status.Method, "method from the result's lane");
+        }
+
+        public static void CheckKeepsTheLastScan()
+        {
+            var scan = ReadinessResult.From("PC1", "scan", Evaluate(Device(), Media()), Device(), "Passed: no issues");
+            Assert.True(scan.ScanUtc != null, "a scan is timed");
+            var check = ReadinessResult.From("PC1", "check", Evaluate(Device(), Media()), Device(), null);
+            check.KeepScan(Json.Deserialize<ReadinessResult>(Json.Serialize(scan)));
+            Assert.Equal("Passed: no issues", check.ScanResult, "scan carried");
+            Assert.Equal(scan.ScanUtc, check.ScanUtc, "its time too");
+            var rescan = ReadinessResult.From("PC1", "scan", Evaluate(Device(), Media()), Device(), "Failed: blocked");
+            rescan.KeepScan(scan);
+            Assert.Equal("Failed: blocked", rescan.ScanResult, "a new scan wins");
+        }
+
+        public static void StickAndShareRules()
+        {
+            long iso = 5_400_000_000;
+            Assert.True(DeploymentRules.UpgradeStickProblem("FAT32", 30L * Thresholds.GiB, iso, iso + 1000).Contains("exFAT"), "FAT32 can't hold the ISO");
+            Assert.True(DeploymentRules.UpgradeStickProblem("exFAT", 30L * Thresholds.GiB, iso, iso + 1000) == null, "exFAT is fine");
+            Assert.True(DeploymentRules.UpgradeStickProblem("NTFS", 2L * Thresholds.GiB, iso, iso).StartsWith("Needs"), "too small");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 16L * Thresholds.GiB) == null, "USB stick");
+            Assert.True(DeploymentRules.BootStickProblem("USB", true, 16L * Thresholds.GiB) != null, "never the Windows disk");
+            Assert.True(DeploymentRules.BootStickProblem("NVMe", false, 512L * Thresholds.GiB) != null, "never an internal disk");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 4L * Thresholds.GiB) != null, "too small to boot Windows from");
+            Assert.True(DeploymentRules.ShareNameProblem("Win10Upgrade$") == null, "hidden share");
+            Assert.True(DeploymentRules.ShareNameProblem("a/b") != null, "slash");
+            Assert.True(DeploymentRules.ShareNameProblem(" ") != null, "empty");
+        }
+
+        public static void CatalogDynamicUpdates()
+        {
+            var entries = CatalogParser.ParseSearch(Fixture("catalog-search-du.html"));
+            Assert.True(entries.All(e => e.Products != null), "products column read");
+            Assert.Equal("5067017", UpdatePicker.LatestDynamicUpdate(entries, "x64", safeOs: true).Kb, "newest Safe OS DU (2025-10)");
+            Assert.Equal("5062682", UpdatePicker.LatestDynamicUpdate(entries, "x64", safeOs: false).Kb, "newest Setup DU (2025-07)");
+            Assert.True(UpdatePicker.LatestDynamicUpdate(entries, "arm64", safeOs: false) == null, "no other architecture");
         }
 
         // ---- Contracts and task XML ----

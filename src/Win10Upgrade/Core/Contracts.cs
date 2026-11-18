@@ -15,6 +15,10 @@ namespace Win10Upgrade.Core
         public const string EsuPrep = "EsuPrep";
         public const string LatestLcu = "LatestLcu";
         public const string DotNet = "DotNet";
+        /// <summary>Setup Dynamic Update: newer Setup files and compatibility data, expanded into the media's \sources.</summary>
+        public const string SetupDu = "SetupDu";
+        /// <summary>Safe OS Dynamic Update: applied to WinRE, which Setup runs the SafeOS phase from.</summary>
+        public const string SafeOsDu = "SafeOsDu";
     }
 
     /// <summary>&lt;iso&gt;.manifest.json, written by patch-iso next to the ISO.</summary>
@@ -104,6 +108,8 @@ namespace Win10Upgrade.Core
         public List<PackageEntry> FindAll(string role) => Packages.Where(p => p.Role == role).ToList();
 
         public const string ManifestSuffix = ".manifest.json";
+        /// <summary>The scrambled ESU keys sit beside the ISO, never inside it: a copied ISO carries no keys.</summary>
+        public const string EsuSuffix = ".esu.dat";
     }
 
     public static class Staging
@@ -161,6 +167,9 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 17)] public string LastNoticeUtc { get; set; }
         /// <summary>Set by setupcomplete.cmd: Setup has finished the ISO upgrade, so the post-upgrade steps may start.</summary>
         [DataMember(Order = 18)] public bool SetupCompleted { get; set; }
+        [DataMember(Order = 19)] public List<TimelineEntry> Timeline { get; set; } = new List<TimelineEntry>();
+
+        public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 
         public bool IsDone(string step) => Done.Contains(step);
 
@@ -186,6 +195,37 @@ namespace Win10Upgrade.Core
         [DataMember(Order = 11)] public string SetupExitCode { get; set; }
         [DataMember(Order = 12)] public string StartedUtc { get; set; }
         [DataMember(Order = 13)] public string FinishedUtc { get; set; }
+        [DataMember(Order = 14)] public List<TimelineEntry> Timeline { get; set; } = new List<TimelineEntry>();
+    }
+
+    /// <summary>One line of "What happened": kept in state.json across restarts and copied into result.json.</summary>
+    [DataContract]
+    public sealed class TimelineEntry
+    {
+        public const string Done = "Done";
+        public const string Failed = "Failed";
+        public const string RolledBack = "RolledBack";
+        public const string Info = "Info";
+
+        [DataMember(Order = 1)] public string Utc { get; set; }
+        [DataMember(Order = 2)] public string Kind { get; set; }
+        [DataMember(Order = 3)] public string Text { get; set; }
+
+        public static TimelineEntry Now(string kind, string text) => new TimelineEntry { Utc = Json.UtcNow(), Kind = kind, Text = text };
+    }
+
+    /// <summary>
+    /// upgrade.lock in the work folder: written when an upgrade fails, rolls back or is undone, so a deployment that runs the
+    /// tool again doesn't fail the same way. Only an operator removes it (the window, or 'unlock').
+    /// </summary>
+    [DataContract]
+    public sealed class UpgradeLock
+    {
+        [DataMember(Order = 1)] public string LockedUtc { get; set; }
+        [DataMember(Order = 2)] public string Outcome { get; set; }
+        [DataMember(Order = 3)] public string Detail { get; set; }
+
+        public static bool Locks(string outcome) => outcome == "Failed" || outcome == "RolledBack" || outcome == "WentBack";
     }
 
     public static class Json

@@ -48,23 +48,8 @@ namespace Win10Upgrade.Platform
         public void Download(string url, string destination)
         {
             var partial = destination + ".partial";
-            var request = Create(url);
-            request.Timeout = 60000;
-            request.ReadWriteTimeout = 120000;
-            try
-            {
-                using (var response = (HttpWebResponse)request.GetResponse())
-                using (var input = response.GetResponseStream())
-                using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
-                    Fs.Pump(input, output, response.ContentLength, p => Ui.Progress("  " + Path.GetFileName(destination), p));
-            }
-            catch (OperationCanceledException)
-            {
-                // Finished downloads stay for the next build; a partial one goes.
-                Fs.DeleteFileIfExists(partial);
-                throw;
-            }
-            Ui.EndProgress();
+            // Finished downloads stay for the next build; Transfer removes a partial one on cancel or failure.
+            Transfer.Download(url, partial, "  " + Path.GetFileName(destination), _log);
             var expected = UpdatePicker.Sha1FromFileName(Path.GetFileName(destination));
             if (expected != null)
             {

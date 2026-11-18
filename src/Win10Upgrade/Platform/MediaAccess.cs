@@ -126,8 +126,9 @@ namespace Win10Upgrade.Platform
                 throw new ToolException($"The ISO is on a share and C: has {Text.Gb(free)} free; copying it locally needs {Text.Gb(needed)}.");
 
             log.Info($"Copying the ISO from the share to {target}");
-            Fs.CopyFile(iso, target, p => Ui.Progress("Copying ISO", p));
-            Ui.EndProgress();
+            Transfer.CopyFromShare(iso, target, "Copying ISO", log);
+            // BITS doesn't carry the source's timestamp; the reuse check above compares it.
+            File.SetLastWriteTimeUtc(target, source.LastWriteTimeUtc);
             return target;
         }
 
