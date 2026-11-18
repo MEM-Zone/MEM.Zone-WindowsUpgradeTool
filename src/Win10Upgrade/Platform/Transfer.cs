@@ -18,6 +18,7 @@ namespace Win10Upgrade.Platform
 
         public static void Download(string url, string target, string label, Logger log)
         {
+            Prepare(target);
             if (Try("Delivery Optimization", () => DeliveryOptimization.Download(url, target, label), target, log)) return;
             if (Try("BITS", () => Bits.Transfer(url, target, label), target, log)) return;
             log.Detail("Direct download: " + url);
@@ -26,10 +27,18 @@ namespace Win10Upgrade.Platform
 
         public static void CopyFromShare(string source, string target, string label, Logger log)
         {
+            Prepare(target);
             if (Try("BITS", () => Bits.Transfer(source, target, label), target, log)) return;
             log.Detail("Plain copy: " + source);
             Fs.CopyFile(source, target, p => Ui.Progress(label, p));
             Ui.EndProgress();
+        }
+
+        /// <summary>A stale file from an earlier attempt would make BITS and DO refuse or append.</summary>
+        private static void Prepare(string target)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            Fs.DeleteFileIfExists(target);
         }
 
         private static bool Try(string method, Action transfer, string target, Logger log)

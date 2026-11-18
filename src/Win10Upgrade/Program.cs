@@ -124,6 +124,15 @@ namespace Win10Upgrade
                     case Command.Unlock:
                         LockFile.Remove(log);
                         return ExitCode.Ok;
+                    case Command.Share:
+                        return DeployFlow.Share(o, log);
+                    case Command.Stick:
+                        return DeployFlow.Stick(o, log);
+                    case Command.BootStick:
+                        return DeployFlow.BootStick(o, log);
+                    case Command.ExportLogs:
+                        LogBundle.ExportThisDevice(Path.GetFullPath(o.Out), log);
+                        return ExitCode.Ok;
                     default:
                         return ExitCode.Usage;
                 }

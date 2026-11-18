@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs }
 
     public static class ExitCode
     {
@@ -25,6 +25,9 @@ namespace Win10Upgrade.Core
         public string TempDrive { get; set; }
         /// <summary>Folder with a third-party disk encryption driver for Setup (/ReflectDrivers).</summary>
         public string ReflectDrivers { get; set; }
+        /// <summary>Drive letter of the stick for stick and boot-stick.</summary>
+        public string Drive { get; set; }
+        public string ShareName { get; set; }
         public bool IgnoreWarnings { get; set; }
         public bool Yes { get; set; }
         public bool NoRestart { get; set; }
@@ -66,6 +69,12 @@ Usage:
   Win10Upgrade confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
   Win10Upgrade go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
   Win10Upgrade unlock                                               Allow the upgrade again after a failed, rolled-back or undone run
+  Win10Upgrade export-logs /Out <file.zip>                          Setup, SetupDiag and tool logs of this device in one .zip
+  Win10Upgrade share /ISO <built iso> [/Out <folder>] [/ShareName <name>]
+                                                                    Share the deployment folder from this computer (default
+                                                                    C:\Win10Upgrade as Win10Upgrade$); devices report to it
+  Win10Upgrade stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
+  Win10Upgrade boot-stick /ISO <iso> /Drive <X> [/Yes]              Emergency only: erase the stick and make it boot Windows Setup
   Win10Upgrade patch-iso /ISO <stock 22H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
                          /Out <folder> [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                          [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
@@ -122,6 +131,13 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         o.TempDrive = drive.ToUpperInvariant();
                         break;
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
+                    case "drive":
+                        if (!Value(args, ref i, out var letter)) return Missing(o, a);
+                        letter = letter.TrimEnd(':', '\\');
+                        if (letter.Length != 1 || !char.IsLetter(letter[0])) return Fail(o, "/Drive expects a drive letter, e.g. E.");
+                        o.Drive = letter.ToUpperInvariant();
+                        break;
+                    case "sharename": if (!Value(args, ref i, out var shareName)) return Missing(o, a); o.ShareName = shareName; break;
                     case "reflectdrivers": if (!Value(args, ref i, out var drivers)) return Missing(o, a); o.ReflectDrivers = drivers; break;
                     case "yes": case "y": o.Yes = true; break;
                     case "norestart": o.NoRestart = true; break;
@@ -176,12 +192,15 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
         public static string Validate(Options o)
         {
             bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
+                            || o.Command == Command.Share || o.Command == Command.Stick || o.Command == Command.BootStick
                             || (o.Command == Command.PatchIso && !o.FromMicrosoft);
             if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
                 return o.Command == Command.PatchIso ? "/ISO is required (or /FromMicrosoft as a last resort)." : "/ISO is required.";
             if (o.FromMicrosoft && !string.IsNullOrWhiteSpace(o.Iso)) return "Use either /ISO or /FromMicrosoft.";
             if (!o.FromMicrosoft && (o.Language != null || o.Arch != null)) return "/Language and /Arch need /FromMicrosoft.";
             if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required for patch-iso.";
+            if ((o.Command == Command.Stick || o.Command == Command.BootStick) && o.Drive == null) return "/Drive is required: the stick's letter.";
+            if (o.Command == Command.ExportLogs && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required: the .zip to write.";
             if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
             if (o.Editions != null && o.Editions.Count == 0) return "Keep at least one edition: Pro or Enterprise.";
@@ -203,6 +222,10 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "confirm": command = Command.Confirm; return true;
                 case "go-back": command = Command.GoBack; return true;
                 case "unlock": command = Command.Unlock; return true;
+                case "share": command = Command.Share; return true;
+                case "stick": command = Command.Stick; return true;
+                case "boot-stick": command = Command.BootStick; return true;
+                case "export-logs": command = Command.ExportLogs; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

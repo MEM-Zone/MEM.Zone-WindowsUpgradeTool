@@ -130,7 +130,7 @@ namespace Win10Upgrade.Gui
             LstActivity.ItemsSource = _activity;
             var year = Keys.EsuYearFor(DateTime.Today);
             TxtEsuHint.Text = $"ESU is cumulative: enter Year 1 and every later year bought. Year {year} is in effect now. " +
-                              "The keys are stored scrambled in the ISO; anyone with the ISO and this exe can recover them.";
+                              "The keys are saved scrambled beside the ISO (…iso.esu.dat), never inside it; anyone with that file and this exe can recover them.";
             LoadDevice();
             LoadTempDrives();
             ApplySettings();

@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Win10Upgrade.Core;
+using Win10Upgrade.Platform;
+
+namespace Win10Upgrade.Flows
+{
+    /// <summary>
+    /// share, stick and boot-stick: getting a built ISO to devices. A deployment folder is the tool, the ISO, its manifest
+    /// (settings and hash) and its ESU keys; devices run the tool from it and report to its Results folder.
+    /// </summary>
+    internal static class DeployFlow
+    {
+        public const string DefaultShareFolder = @"C:\Win10Upgrade";
+        public const string DefaultShareName = "Win10Upgrade$";
+
+        /// <summary>A share on this computer: Authenticated Users (which includes computer accounts) read; they write in Results\.</summary>
+        public static int Share(Options o, Logger log)
+        {
+            RequireAdmin();
+            var kit = Kit(o.Iso);
+            var name = o.ShareName ?? DefaultShareName;
+            var problem = DeploymentRules.ShareNameProblem(name);
+            if (problem != null) throw new ToolException(problem);
+            var folder = Path.GetFullPath(o.Out ?? DefaultShareFolder);
+            if (Fs.IsNetworkPath(folder)) throw new ToolException("The shared folder must be on this computer.");
+            var unc = $@"\\{Environment.MachineName}\{name}";
+            var results = Path.Combine(folder, "Results");
+
+            log.Step("Create the folder and its permissions");
+            Directory.CreateDirectory(results);
+            Secure(folder, results);
+
+            log.Step("Copy the deployment folder");
+            Copy(kit, folder, log);
+            // Devices run from the share and report to it, after restarts too.
+            var manifestPath = Path.Combine(folder, Path.GetFileName(o.Iso) + PackageIndex.ManifestSuffix);
+            var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+            manifest.ResultShare = unc + @"\Results";
+            Json.WriteFile(manifestPath, manifest);
+
+            log.Step("Share it");
+            var admins = Name(WellKnownSidType.BuiltinAdministratorsSid);
+            var users = Name(WellKnownSidType.AuthenticatedUserSid);
+            Proc.PowerShell($@"
+$name = {Proc.Ps(name)}; $path = {Proc.Ps(folder)}
+$existing = Get-SmbShare -Name $name -ErrorAction SilentlyContinue
+if ($existing) {{
+  if ($existing.Path.TrimEnd('\') -ne $path.TrimEnd('\')) {{ throw ""A share named $name already points to $($existing.Path)."" }}
+}} else {{
+  New-SmbShare -Name $name -Path $path -FullAccess {Proc.Ps(admins)} -ChangeAccess {Proc.Ps(users)} -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
+}}", log);
+            log.Success($"Shared as {unc}. Devices run {unc}\\Win10Upgrade.exe and report to {unc}\\Results.");
+            return ExitCode.Ok;
+        }
+
+        /// <summary>The deployment folder on a USB stick. Not bootable: the tool mounts the ISO from it.</summary>
+        public static int Stick(Options o, Logger log)
+        {
+            var kit = Kit(o.Iso);
+            var root = o.Drive + @":\";
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady) throw new ToolException($"{o.Drive}: isn't ready.");
+            if (drive.DriveType != DriveType.Removable) throw new ToolException($"{o.Drive}: isn't a removable drive.");
+            var sizes = kit.Select(f => new FileInfo(f).Length).ToList();
+            var problem = DeploymentRules.UpgradeStickProblem(drive.DriveFormat, drive.AvailableFreeSpace, sizes.Max(), sizes.Sum());
+            if (problem != null) throw new ToolException(problem);
+
+            log.Step("Copy the deployment folder");
+            Copy(kit, root, log);
+            Directory.CreateDirectory(Path.Combine(root, "Results"));
+            log.Success($"Upgrade stick ready on {o.Drive}:. On each device run {root}Win10Upgrade.exe; it isn't needed after Setup has staged.");
+            return ExitCode.Ok;
+        }
+
+        /// <summary>
+        /// Emergency only: a stick a PC boots to install Windows clean. FAT32 so UEFI with Secure Boot starts it, the image
+        /// split into .swm parts FAT32 can hold (Microsoft's documented layout). Windows only: no tool, keys or settings.
+        /// </summary>
+        public static int BootStick(Options o, Logger log)
+        {
+            RequireAdmin();
+            var iso = Path.GetFullPath(o.Iso);
+            if (!File.Exists(iso)) throw new ToolException("ISO not found: " + iso);
+
+            log.Step("Check the stick");
+            var disk = Proc.PowerShell($@"
+$d = Get-Partition -DriveLetter {o.Drive} | Get-Disk
+""NUMBER=$($d.Number)""
+""BUS=$($d.BusType)""
+""SYSTEM=$($d.IsSystem -or $d.IsBoot)""
+""SIZE=$($d.Size)""", log);
+            var number = Value(disk, "NUMBER");
+            var size = long.Parse(Value(disk, "SIZE"), System.Globalization.CultureInfo.InvariantCulture);
+            var problem = DeploymentRules.BootStickProblem(Value(disk, "BUS"), Value(disk, "SYSTEM") == "True", size);
+            if (problem != null) throw new ToolException(problem);
+            if (!o.Yes && !Ui.Confirm($"Erase everything on {o.Drive}: ({Text.Gb(size)}) and make it a bootable Windows stick?"))
+            {
+                log.Info("Cancelled.");
+                return ExitCode.Cancelled;
+            }
+
+            using (var mounted = MediaAccess.Mount(iso, log))
+            {
+                var image = MediaAccess.FindInstallImage(mounted.Root);
+                using (Cancellation.Block("the stick is being erased and formatted"))
+                {
+                    log.Step("Erase and format the stick");
+                    Proc.PowerShell($@"
+$n = {number}
+Clear-Disk -Number $n -RemoveData -RemoveOEM -Confirm:$false
+Initialize-Disk -Number $n -PartitionStyle MBR -ErrorAction SilentlyContinue
+$size = [Math]::Min((Get-Disk -Number $n).Size - 2MB, {DeploymentRules.BootPartitionMaxBytes})
+$p = New-Partition -DiskNumber $n -Size $size -IsActive -DriveLetter {o.Drive}
+Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Confirm:$false | Out-Null", log);
+                }
+
+                var root = o.Drive + @":\";
+                log.Step("Copy Windows to the stick");
+                CopyMedia(mounted.Root, root, image, log);
+
+                var imageSize = new FileInfo(image).Length;
+                if (imageSize > DeploymentRules.Fat32MaxFileBytes)
+                {
+                    log.Step("Split the Windows image");
+                    var r = Proc.Dism($"/Split-Image /ImageFile:\"{image}\" /SWMFile:\"{Path.Combine(root, @"sources\install.swm")}\" /FileSize:3800", log);
+                    if (r.ExitCode != 0) throw new ToolException($"DISM couldn't split the image ({r.Hex}): {r.Tail()}");
+                }
+                else Fs.CopyFile(image, Path.Combine(root, "sources", Path.GetFileName(image)), p => Ui.Progress("  " + Path.GetFileName(image), p));
+
+                log.Step("Make it bootable");
+                var bootsect = Path.Combine(mounted.Root, @"boot\bootsect.exe");
+                var boot = Proc.Run(bootsect, $"/nt60 {o.Drive}: /mbr", log);
+                if (boot.ExitCode != 0) log.Warn($"bootsect returned {boot.Hex}: legacy BIOS may not start the stick; UEFI does.");
+            }
+            log.Success($"Bootable stick ready on {o.Drive}:. For emergencies: a clean install doesn't keep apps, files or settings.");
+            return ExitCode.Ok;
+        }
+
+        /// <summary>The tool, the ISO, its manifest and keys. Only an ISO built by Build ISO has a manifest.</summary>
+        private static List<string> Kit(string isoPath)
+        {
+            var iso = Path.GetFullPath(isoPath);
+            if (!File.Exists(iso)) throw new ToolException("ISO not found: " + iso);
+            var manifest = iso + PackageIndex.ManifestSuffix;
+            if (!File.Exists(manifest)) throw new ToolException($"{Path.GetFileName(iso)} has no {PackageIndex.ManifestSuffix}: choose an ISO made by Build ISO.");
+            var kit = new List<string> { Paths.RunningExe, iso, manifest };
+            if (File.Exists(iso + PackageIndex.EsuSuffix)) kit.Add(iso + PackageIndex.EsuSuffix);
+            return kit;
+        }
+
+        private static void Copy(IEnumerable<string> files, string folder, Logger log)
+        {
+            foreach (var file in files)
+            {
+                var target = Path.Combine(folder, Path.GetFileName(file));
+                if (Fs.SamePath(file, target)) continue;
+                log.Info("Copying " + Path.GetFileName(file));
+                Fs.CopyFile(file, target, p => Ui.Progress("  " + Path.GetFileName(file), p));
+                Ui.EndProgress();
+            }
+        }
+
+        /// <summary>Everything but the Windows image and the tool's update folder: a clean install needs neither.</summary>
+        private static void CopyMedia(string source, string target, string image, Logger log)
+        {
+            var skip = new[] { image, Path.Combine(source, Paths.MediaToolFolder) };
+            var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories)
+                .Where(f => !skip.Any(s => f.StartsWith(s, StringComparison.OrdinalIgnoreCase))).ToList();
+            long total = files.Sum(f => new FileInfo(f).Length), done = 0;
+            foreach (var file in files)
+            {
+                Cancellation.ThrowIfRequested();
+                var to = Path.Combine(target, file.Substring(source.Length).TrimStart('\\'));
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                File.Copy(file, to, true);
+                File.SetAttributes(to, File.GetAttributes(to) & ~FileAttributes.ReadOnly);
+                done += new FileInfo(file).Length;
+                Ui.Progress("  Windows files", (int)(done * 100 / Math.Max(1, total)));
+            }
+            Ui.EndProgress();
+            log.Detail($"Copied {files.Count} files to {target}");
+        }
+
+        private static void Secure(string folder, string results)
+        {
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            var users = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+            const InheritanceFlags all = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+
+            var root = new DirectorySecurity();
+            root.SetAccessRuleProtection(true, false);
+            root.SetOwner(admins);
+            root.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, all, PropagationFlags.None, AccessControlType.Allow));
+            root.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, all, PropagationFlags.None, AccessControlType.Allow));
+            root.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, all, PropagationFlags.None, AccessControlType.Allow));
+            Directory.SetAccessControl(folder, root);
+
+            var write = Directory.GetAccessControl(results);
+            write.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, all, PropagationFlags.None, AccessControlType.Allow));
+            Directory.SetAccessControl(results, write);
+        }
+
+        /// <summary>Account names are localised ("Authentifizierte Benutzer"); New-SmbShare takes names, so translate the SID.</summary>
+        private static string Name(WellKnownSidType sid) => new SecurityIdentifier(sid, null).Translate(typeof(NTAccount)).Value;
+
+        private static void RequireAdmin()
+        {
+            if (!SystemProbe.IsAdmin()) throw new ToolException("This needs an elevated prompt.");
+        }
+
+        private static string Value(string output, string name)
+        {
+            var line = output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith(name + "=", StringComparison.Ordinal));
+            if (line == null) throw new ToolException($"Couldn't read the stick's {name.ToLowerInvariant()}.");
+            return line.Substring(name.Length + 1);
+        }
+    }
+}
