@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Win10Upgrade.Core
 {
-    public enum FinishAction { WaitForRestart, WaitForSetup, Fail, InstallBaseLcu, InstallEsuPrep, InstallLatestLcu, Activate }
+    public enum FinishAction { WaitForRestart, WaitForSetup, Fail, InstallBaseLcu, InstallEsuPrep, InstallLatestLcu, Activate, Complete }
 
     public sealed class FinishInputs
     {
@@ -15,16 +15,30 @@ namespace Win10Upgrade.Core
         public DateTime? RestartRequestedUtc { get; set; }
         /// <summary>ISO lane: setupcomplete.cmd has run. Always true on the other lanes.</summary>
         public bool SetupCompleted { get; set; } = true;
+        /// <summary>Windows' own setup flags are clear (SystemSetupInProgress and OOBEInProgress are 0).</summary>
+        public bool SetupIdle { get; set; } = true;
+        /// <summary>The running edition is the one the upgrade aimed for; a rolled-back Home-to-Pro upgrade keeps the build but not Pro.</summary>
+        public bool EditionMatches { get; set; } = true;
         public bool BaseLcuDone { get; set; }
+        public bool BaseLcuFailed { get; set; }
         public bool HasBaseLcuPackage { get; set; }
         public bool EsuRequested { get; set; }
         public bool EsuPrepInstalled { get; set; }
         public bool EsuPrepDone { get; set; }
+        public bool EsuPrepFailed { get; set; }
         public bool HasEsuPrepPackage { get; set; }
+        /// <summary>Installed, or failed to install: either way it has had its turn.</summary>
         public bool LatestLcuDone { get; set; }
+        public bool LatestLcuRetried { get; set; }
         public bool HasLatestLcuPackage { get; set; }
+        /// <summary>The UBR the newest LCU brings; 0 when unknown.</summary>
+        public int LatestLcuUbr { get; set; }
+        public bool WindowsActivated { get; set; }
+        public bool EsuActivated { get; set; }
+        /// <summary>Activation already ran in this run: don't loop on an activation that can't succeed yet.</summary>
+        public bool ActivationAttempted { get; set; }
         public Target Target { get; set; } = Target.Win10;
-        /// <summary>The build the upgrade lands on; 0 means the target's.</summary>
+        /// <summary>The build the chosen image brings; 0 for the target's default.</summary>
         public int TargetBuild { get; set; }
 
         public int ExpectedBuild => TargetBuild != 0 ? TargetBuild : Targets.Build(Target);
@@ -36,9 +50,18 @@ namespace Win10Upgrade.Core
         public string Reason { get; set; }
         /// <summary>Set when ESU can't be activated yet; Windows activation still proceeds.</summary>
         public string EsuBlockedReason { get; set; }
+        /// <summary>Complete: what's still missing, to retry hourly; null when there's nothing left to wait for.</summary>
+        public string Pending { get; set; }
+        /// <summary>Complete: done, but short of the newest cumulative update.</summary>
+        public string Shortfall { get; set; }
     }
 
-    /// <summary>Decides the next post-upgrade step from the device state. Restarts are detected from the last boot time.</summary>
+    /// <summary>
+    /// Decides the next post-upgrade step from the device state. Restarts are detected from the last boot time. Windows 10
+    /// follows Microsoft's ESU order: KB5066791 or later, then KB5072653 and a restart, then activation (Windows by KMS, ESU
+    /// by MAK), and only then the newest cumulative update, which is an ESU update and needs the ESU licence. Windows 11
+    /// has no ESU: the newest cumulative update when the image lacked it, and activation.
+    /// </summary>
     public static class FinishPlanner
     {
         public static FinishDecision Next(FinishInputs i)
@@ -53,7 +76,12 @@ namespace Win10Upgrade.Core
                     return new FinishDecision { Action = FinishAction.WaitForRestart, Reason = "The upgrade is staged; Setup finishes it after a restart." };
                 if (i.Build != i.ExpectedBuild)
                     return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr} after the restart: Setup rolled back or the upgrade was undone." };
-                return new FinishDecision { Action = FinishAction.WaitForSetup, Reason = "Setup is finishing the upgrade." };
+                // setupcomplete.cmd normally says Setup is done; when it didn't run, Windows' own setup flags do, so the
+                // stage can't wait forever.
+                if (!i.SetupIdle)
+                    return new FinishDecision { Action = FinishAction.WaitForSetup, Reason = "Setup is finishing the upgrade." };
+                if (!i.EditionMatches)
+                    return new FinishDecision { Action = FinishAction.Fail, Reason = "The device kept its old edition: Setup rolled back or the upgrade was undone." };
             }
 
             if (i.Build != i.ExpectedBuild)
@@ -68,35 +96,52 @@ namespace Win10Upgrade.Core
                 return new FinishDecision { Action = FinishAction.Fail, Reason = $"The device is on build {i.Build}.{i.Ubr}, not {i.ExpectedBuild}." };
             }
 
-            // Windows 11 has no ESU and no KB5066791 baseline: the newest LCU if the image lacked it, then activation.
-            bool esu = Targets.HasEsu(i.Target);
+            bool windows10 = Targets.HasEsu(i.Target);
+            bool esu = windows10 && i.EsuRequested;
             string esuBlocked = null;
-            if (esu && i.Ubr < Thresholds.EsuReadyUbr)
+            if (windows10 && i.Ubr < Thresholds.EsuReadyUbr)
             {
-                // The newest LCU supersedes KB5066791, which is only the fallback when the newest didn't install.
-                if (i.HasLatestLcuPackage && !i.LatestLcuDone)
-                    return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}; the newest cumulative update supersedes it." };
-                if (i.HasBaseLcuPackage && !i.BaseLcuDone)
+                // KB5066791 is public; the newer Windows 10 cumulative updates are ESU updates, so they come after ESU activation.
+                if (i.HasBaseLcuPackage && !i.BaseLcuDone && !i.BaseLcuFailed)
                     return new FinishDecision { Action = FinishAction.InstallBaseLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}." };
-                esuBlocked = i.BaseLcuDone || i.LatestLcuDone
-                    ? $"a cumulative update was installed but the build is still {i.Build}.{i.Ubr}; install updates via WSUS or Windows Update"
+                // Without ESU there's no licence to wait for: the newest one is the only other way up.
+                if (!esu && i.HasLatestLcuPackage && !i.LatestLcuDone)
+                    return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}; no ESU." };
+                esuBlocked = i.BaseLcuFailed ? $"KB{Thresholds.BaseLcuKb} didn't install; install it via WSUS or Windows Update"
+                    : i.BaseLcuDone || i.LatestLcuDone ? $"a cumulative update was installed but the build is still {i.Build}.{i.Ubr}; install updates via WSUS or Windows Update"
                     : $"waiting for KB{Thresholds.BaseLcuKb} or later from WSUS or Windows Update";
             }
 
-            if (esu && esuBlocked == null && i.EsuRequested && !i.EsuPrepInstalled && !i.EsuPrepDone)
+            if (esu && esuBlocked == null && !i.EsuPrepInstalled && !i.EsuPrepDone)
             {
-                if (i.HasEsuPrepPackage)
-                    return new FinishDecision { Action = FinishAction.InstallEsuPrep, Reason = $"KB{Thresholds.EsuPrepKb} missing." };
-                esuBlocked = $"waiting for KB{Thresholds.EsuPrepKb} from WSUS or Windows Update";
+                if (i.EsuPrepFailed) esuBlocked = $"KB{Thresholds.EsuPrepKb} didn't install; install it via WSUS or Windows Update";
+                else if (i.HasEsuPrepPackage) return new FinishDecision { Action = FinishAction.InstallEsuPrep, Reason = $"KB{Thresholds.EsuPrepKb} missing." };
+                else esuBlocked = $"waiting for KB{Thresholds.EsuPrepKb} from WSUS or Windows Update";
             }
 
-            if (esuBlocked == null && i.HasLatestLcuPackage && !i.LatestLcuDone)
-                return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = "Latest cumulative update staged." };
+            bool esuPossible = esu && esuBlocked == null;
+            if (!i.ActivationAttempted && (!i.WindowsActivated || (esuPossible && !i.EsuActivated)))
+                return new FinishDecision { Action = FinishAction.Activate, EsuBlockedReason = esu ? esuBlocked : null };
 
+            bool lcuAllowed = !esu || i.EsuActivated;
+            bool lcuShort = i.HasLatestLcuPackage && i.LatestLcuDone && i.LatestLcuUbr > 0 && i.Ubr < i.LatestLcuUbr;
+            if (lcuAllowed && i.HasLatestLcuPackage && !i.LatestLcuDone)
+                return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = "Newest cumulative update." };
+            // DISM can accept it and the restart still roll it back: the build is what shows it took. One more try.
+            if (lcuAllowed && lcuShort && !i.LatestLcuRetried)
+                return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"The newest cumulative update didn't take ({i.Build}.{i.Ubr}, expected {i.LatestLcuUbr}); trying once more." };
+
+            var pending = !i.WindowsActivated ? "Windows activation pending"
+                : esu && !i.EsuActivated ? esuBlocked ?? "ESU activation pending"
+                : null;
             return new FinishDecision
             {
-                Action = FinishAction.Activate,
-                EsuBlockedReason = esu && i.EsuRequested ? esuBlocked : null,
+                Action = FinishAction.Complete,
+                EsuBlockedReason = esu ? esuBlocked : null,
+                Pending = pending,
+                Shortfall = pending == null && lcuShort
+                    ? $"The newest cumulative update didn't install (still {i.Build}.{i.Ubr}); WSUS or Windows Update offers it."
+                    : null,
             };
         }
 

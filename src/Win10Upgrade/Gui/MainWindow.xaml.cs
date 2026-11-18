@@ -82,6 +82,14 @@ namespace Win10Upgrade.Gui
             // An exception on the UI thread must not end the process while Setup or DISM runs on the worker.
             app.DispatcherUnhandledException += (s, e) =>
             {
+                try
+                {
+                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"), $"{DateTime.Now:s} {e.Exception}{Environment.NewLine}");
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // Nowhere to write it; the message below still shows.
+                }
                 MessageBox.Show(e.Exception.Message, "Windows Upgrade Tool", MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
@@ -284,7 +292,7 @@ namespace Win10Upgrade.Gui
                     Start(new Options { Command = Command.Cleanup });
                     break;
                 case Command.PatchIso:
-                    RunBuild();
+                    RunBuild(_launch.FromMicrosoft);
                     break;
             }
         }
@@ -346,11 +354,12 @@ namespace Win10Upgrade.Gui
             }
             finally
             {
-                log.Detail("Log: " + log.File);
+                // The window comes back first: nothing after this may leave it busy.
                 _buildRunning = false;
                 CloseStep();
                 _clock.Stop();
                 SetBusy(false);
+                log.Detail("Log: " + log.File);
                 RefreshSteps();
                 ShowOutcome(o.Command, ExitCode);
                 AfterRun(o.Command, ExitCode);
@@ -360,7 +369,7 @@ namespace Win10Upgrade.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BtnCheck, BtnBuild, BtnNewBuild, BtnLastBuild })
+            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BtnCheck, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs, BtnDeviceExport })
                 element.IsEnabled = !busy;
             UpdateGate();
             RunCard.Visibility = Visibility.Visible;
@@ -384,11 +393,16 @@ namespace Win10Upgrade.Gui
                 case Core.ExitCode.RestartRequired:
                     glyph = "GlyphPassed"; title = Done(command); detail = "Restart the device to continue."; break;
                 case Core.ExitCode.Cancelled:
-                    glyph = "GlyphWarning"; title = "Cancelled"; detail = "Partial work was cleaned up; start again when ready."; break;
+                    glyph = "GlyphWarning"; title = "Stopped"; detail = "Nothing half-done was left behind; start again when ready."; break;
                 case Core.ExitCode.Blocked:
                     glyph = "GlyphAction"; title = "Blocked"; detail = _lastProblem ?? "Fix the problems shown, then try again."; break;
+                case Core.ExitCode.BiosPasswordNeeded:
+                    glyph = "GlyphLock"; title = "The firmware needs its setup password"; detail = _lastProblem ?? ""; break;
                 default:
-                    glyph = "GlyphProblem"; title = $"{CommandName(command)} didn't finish"; detail = _lastProblem ?? "See the details and the log."; break;
+                    glyph = "GlyphProblem";
+                    title = command == Command.Scan ? "The compatibility scan found problems" : $"{CommandName(command)} didn't finish";
+                    detail = _lastProblem ?? "See the details and the log.";
+                    break;
             }
             RunGlyph.Source = Glyph(glyph);
             TxtStep.Text = title;
@@ -413,6 +427,7 @@ namespace Win10Upgrade.Gui
                 case Command.Stick: return "Copying to the stick";
                 case Command.BootStick: return "Making the bootable stick";
                 case Command.ExportLogs: return "Exporting the logs";
+                case Command.PrepareWin11: return "Preparing for Windows 11";
                 default: return c.ToString();
             }
         }
@@ -434,6 +449,7 @@ namespace Win10Upgrade.Gui
                 case Command.Stick: return "Upgrade stick ready";
                 case Command.BootStick: return "Bootable stick ready";
                 case Command.ExportLogs: return "Logs exported";
+                case Command.PrepareWin11: return "Firmware changes made";
                 default: return "Done";
             }
         }
@@ -444,8 +460,10 @@ namespace Win10Upgrade.Gui
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Unlock) MarkChecksStale();
-            if (command == Command.PatchIso) ShowPage(exitCode == Core.ExitCode.Ok ? Page.BuildReady : Page.BuildSetup);
+            if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok) _readyIso = LastBuild();
+            if (command == Command.PatchIso) ShowPage(exitCode == Core.ExitCode.Ok && _readyIso != null ? Page.BuildReady : Page.BuildSetup);
             if (command == Command.Share && exitCode == Core.ExitCode.Ok) AfterShareCreated();
+            if (command == Command.PrepareWin11) AfterPrepareWin11(exitCode);
             if (_page == Page.Results) LoadResults();
             if (_page == Page.BuildReady) RefreshBuildReady();
         }
@@ -556,8 +574,8 @@ namespace Win10Upgrade.Gui
 
         private void AppendOutput(string line)
         {
-            // Keep the box light: a long DISM run writes thousands of lines.
-            if (TxtOutput.LineCount > 3000) TxtOutput.Text = string.Join("\n", TxtOutput.Text.Split('\n').Skip(1000));
+            // Keep the box light: a long DISM run writes thousands of lines. (LineCount is -1 while the box is hidden.)
+            if (TxtOutput.Text.Length > 400_000) TxtOutput.Text = TxtOutput.Text.Substring(TxtOutput.Text.IndexOf('\n', 100_000) + 1);
             TxtOutput.AppendText((TxtOutput.Text.Length > 0 ? "\n" : "") + $"{DateTime.Now:HH:mm:ss}  {line}");
             if (ChkFollow.IsChecked == true) TxtOutput.ScrollToEnd();
         }
@@ -684,16 +702,23 @@ namespace Win10Upgrade.Gui
 
         void IUiSink.Step(string name) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name)));
 
-        void IUiSink.Plan(IList<string> steps) => Dispatcher.BeginInvoke((Action)(() =>
+        void IUiSink.Plan(IList<string> steps)
         {
-            _plan = steps.ToList();
+            // A copy now: the flow keeps changing its list after this returns.
+            var copy = steps.ToList();
+            Dispatcher.BeginInvoke((Action)(() => ShowPlan(copy)));
+        }
+
+        private void ShowPlan(List<string> steps)
+        {
+            _plan = steps;
             _stepIndex = _stepName == null ? -1 : _plan.IndexOf(_stepName);
             // Steps that ran before the plan was known count as done.
             foreach (var earlier in _plan.Take(Math.Max(0, _stepIndex)).Where(s => !_stepTook.ContainsKey(s))) _stepTook[earlier] = TimeSpan.Zero;
             TxtStepDetail.Text = StepOf();
             ShowOverall();
             RefreshSteps();
-        }));
+        }
 
         void IUiSink.Output(string line) => Dispatcher.BeginInvoke((Action)(() => AppendOutput(line)));
 
@@ -716,9 +741,17 @@ namespace Win10Upgrade.Gui
             if (!Cancellation.Requested) TxtStepDetail.Text = StepOf();
         }));
 
-        bool IUiSink.Confirm(string question, string details) => Dispatcher.Invoke(() => details != null
-            ? ConfirmUpgrade(details)
-            : SheetWindow.Ask(this, question, null, "Continue", cancel: "Not Now"));
+        bool IUiSink.Confirm(string question, string details) => Dispatcher.Invoke(() =>
+            details == null
+                ? SheetWindow.Ask(this, question, null, question.StartsWith("Restart", StringComparison.Ordinal) ? "Restart" : "Continue",
+                    glyph: Glyph(question.StartsWith("Restart", StringComparison.Ordinal) ? "GlyphWarning" : "GlyphInfo"), cancel: "Not Now")
+            : question.StartsWith("Start the upgrade", StringComparison.Ordinal) ? ConfirmUpgrade(details)
+            : SheetWindow.Ask(this, question, null, "Continue", body: SheetWindow.Facts(Facts(details))));
+
+        /// <summary>A flow's "Label: value" lines.</summary>
+        private static List<KeyValuePair<string, string>> Facts(string details) =>
+            details.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.IndexOf(':') > 0)
+                .Select(l => new KeyValuePair<string, string>(l.Substring(0, l.IndexOf(':')), l.Substring(l.IndexOf(':') + 1).Trim())).ToList();
 
         string IUiSink.ReadSecret(string prompt) => throw new ToolException("Type the key in the window, then run again.");
 

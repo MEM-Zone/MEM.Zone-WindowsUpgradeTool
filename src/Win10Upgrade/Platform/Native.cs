@@ -80,10 +80,11 @@ namespace Win10Upgrade.Platform
         private static extern void WTSFreeMemory(IntPtr memory);
 
         /// <summary>Sessions with a signed-in user, connected or not (console, remote, switched-away).</summary>
+        /// <summary>Sessions with a signed-in user; null when Windows can't tell, which callers treat as someone signed in.</summary>
         public static List<int> SignedInSessions()
         {
             var sessions = new List<int>();
-            if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count)) return sessions;
+            if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count)) return null;
             try
             {
                 int size = Marshal.SizeOf(typeof(WtsSessionInfo));
@@ -91,7 +92,12 @@ namespace Win10Upgrade.Platform
                 {
                     var info = Marshal.PtrToStructure<WtsSessionInfo>(list + i * size);
                     if (info.SessionId == 0 || (info.State != WtsActive && info.State != WtsDisconnected)) continue;
-                    if (!WTSQuerySessionInformation(IntPtr.Zero, info.SessionId, WtsUserName, out var name, out _)) continue;
+                    // An active session whose user can't be read counts as signed in: never restart on a guess.
+                    if (!WTSQuerySessionInformation(IntPtr.Zero, info.SessionId, WtsUserName, out var name, out _))
+                    {
+                        sessions.Add(info.SessionId);
+                        continue;
+                    }
                     try
                     {
                         if (!string.IsNullOrEmpty(Marshal.PtrToStringUni(name))) sessions.Add(info.SessionId);

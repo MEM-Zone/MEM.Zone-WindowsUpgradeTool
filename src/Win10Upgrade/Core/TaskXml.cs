@@ -18,7 +18,7 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
       <Delay>PT2M</Delay>
     </BootTrigger>
     <TimeTrigger>
-      <StartBoundary>{startLocal:yyyy-MM-ddTHH:mm:ss}</StartBoundary>
+      <StartBoundary>{startLocal.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}</StartBoundary>
       <Enabled>true</Enabled>
       <Repetition>
         <Interval>PT1H</Interval>

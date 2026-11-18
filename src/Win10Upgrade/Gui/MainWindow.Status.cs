@@ -29,7 +29,16 @@ namespace Win10Upgrade.Gui
                 ShowStatusHero("GlyphWarning", "Status can't be read", ex.Message);
                 return;
             }
-            var locked = LockFile.Read();
+            UpgradeLock locked;
+            try
+            {
+                locked = LockFile.Read();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // The finish task may be writing it; the next refresh reads it.
+                locked = null;
+            }
             bool pending = state != null && !state.Terminal;
             bool rollback = ConfirmFlow.RollbackPresent;
 
@@ -38,7 +47,7 @@ namespace Win10Upgrade.Gui
                     state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "The post-upgrade steps run at startup and every hour."));
             else if (result?.Outcome == "Success")
                 ShowStatusHero("GlyphPassed", "Upgrade complete",
-                    $"Windows 10 {EditionName(result.TargetEdition)} 22H2 ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
+                    $"{Targets.ProductName(Targets.FromStored(result.Target), result.TargetEdition)} {Targets.Release(Targets.FromStored(result.Target))} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "Partial")
                 ShowStatusHero("GlyphWarning", "Upgraded, not finished", $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "RolledBack" || result?.Outcome == "Failed")

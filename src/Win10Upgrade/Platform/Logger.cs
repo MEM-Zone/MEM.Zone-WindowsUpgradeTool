@@ -42,7 +42,14 @@ namespace Win10Upgrade.Platform
         {
             lock (_gate)
             {
-                System.IO.File.AppendAllText(File, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
+                try
+                {
+                    System.IO.File.AppendAllText(File, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
+                }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
+                {
+                    // The log is a record, not the work: a full or vanished drive only loses lines; the window still shows them.
+                }
             }
             if (shown.HasValue) Ui.Message(shown.Value, message);
         }

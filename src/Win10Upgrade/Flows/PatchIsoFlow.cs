@@ -129,7 +129,6 @@ namespace Win10Upgrade.Flows
                          $"{images.Count - selected.Count} other index(es) stripped");
 
                 plan.Add("Download the updates");
-                log.Plan(plan);
                 log.Step("Download the updates");
                 var packages = UpdateResolver.Resolve(o, arch, updates, log, target);
                 var warnings = new List<string>();

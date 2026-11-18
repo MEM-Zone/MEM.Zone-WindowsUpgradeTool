@@ -17,6 +17,7 @@ namespace Win10Upgrade.Gui
         private string _media;
         /// <summary>The operator's target for this device: Windows 10 22H2 + ESU (the default) or Windows 11 26H2. Each keeps its own media.</summary>
         private bool _win11;
+        private PrereqFix _pendingFix;
         private string _mediaWin10;
         private string _mediaWin11;
         /// <summary>The last check passed and nothing it depends on changed since: Upgrade unlocks.</summary>
@@ -52,6 +53,7 @@ namespace Win10Upgrade.Gui
 
         private void PrefillDevice(Options o)
         {
+            if (o.Target != null) (o.Target == Target.Win11 ? SegWin11 : SegWin10).IsChecked = true;
             if (o.Iso != null) SetMedia(o.Iso);
             if (PwdProKey.IsEnabled && o.ProKey != null) PwdProKey.Password = o.ProKey;
             if (o.IgnoreWarnings) ChkIgnoreWarnings.IsChecked = true;
@@ -300,6 +302,8 @@ namespace Win10Upgrade.Gui
         private void RefreshReadiness(Command command, int exitCode)
         {
             if (command == Command.Check) _checkPassed = exitCode == Core.ExitCode.Ok;
+            // An upgrade ran: the device isn't what was checked any more.
+            if (command == Command.Upgrade) _checkPassed = false;
             _checksStale = command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled;
             ShowScan(ReadReadiness());
             RenderSummary();
@@ -318,7 +322,16 @@ namespace Win10Upgrade.Gui
 
         private void BtnUpgrade_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Upgrade, null);
 
-        private void BtnCleanup_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Cleanup });
+        private void BtnCleanup_Click(object sender, RoutedEventArgs e) => FreeUpSpace();
+
+        /// <summary>Windows' own cleanup and a component store repair: long, and it removes files, so it asks first.</summary>
+        private void FreeUpSpace()
+        {
+            if (SheetWindow.Ask(this, "Free up space on C:?",
+                    "Runs Disk Cleanup's safe set (temporary files, update leftovers, error reports), checks and repairs the Windows component store and cleans it up. It can take 30 minutes or more. The previous Windows, when one is kept, isn't touched.",
+                    "Free Up Space", glyph: Glyph("GlyphInfo")))
+                Start(new Options { Command = Command.Cleanup });
+        }
 
         private void BtnIso_Click(object sender, RoutedEventArgs e)
         {
@@ -336,7 +349,7 @@ namespace Win10Upgrade.Gui
         {
             switch ((sender as Button)?.Tag as CheckFix? ?? CheckFix.None)
             {
-                case CheckFix.FreeUpSpace: Start(new Options { Command = Command.Cleanup }); break;
+                case CheckFix.FreeUpSpace: FreeUpSpace(); break;
                 case CheckFix.Restart: RestartNow(); break;
                 case CheckFix.CheckAgain: RunDevice(Command.Check, null); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;
@@ -347,6 +360,9 @@ namespace Win10Upgrade.Gui
                     RowDrivers.Visibility = Visibility.Visible;
                     BtnReflectDrivers_Click(sender, e);
                     break;
+                case CheckFix.EnableTpm: PrepareWin11(PrereqFix.Tpm); break;
+                case CheckFix.EnableSecureBoot: PrepareWin11(PrereqFix.SecureBoot); break;
+                case CheckFix.ConvertToGpt: PrepareWin11(PrereqFix.Gpt | PrereqFix.SecureBoot); break;
             }
         }
 
@@ -393,9 +409,73 @@ namespace Win10Upgrade.Gui
                 TempDrive = SelectedTempDrive(),
                 IgnoreWarnings = ChkIgnoreWarnings.IsChecked == true,
                 ReflectDrivers = Optional(TxtReflectDrivers.Text),
+                Target = _win11 ? Target.Win11 : Target.Win10,
                 Yes = launch?.Yes == true,
                 NoRestart = launch?.NoRestart == true,
             });
+        }
+
+        /// <summary>
+        /// Windows 11 prerequisites through the device's firmware: each asks first; converting the disk is irreversible, so
+        /// its sheet is destructive and Cancel is the default. The flow asks nothing more (Yes) and doesn't restart by itself
+        /// (NoRestart): the window offers the restart when it's done.
+        /// </summary>
+        private void PrepareWin11(PrereqFix fix, string biosPassword = null)
+        {
+            if (biosPassword == null)
+            {
+                bool go = fix.HasFlag(PrereqFix.Gpt)
+                    ? SheetWindow.Ask(this, "Convert the disk to GPT and switch the firmware to UEFI?",
+                        "Files and apps stay. It can't be undone, and the device restarts. The tool first checks that this model's firmware can be switched to UEFI, because the device wouldn't start otherwise.",
+                        "Convert and Restart", SheetRole.Destructive, Glyph("GlyphWarning"), SheetWindow.Facts(new[]
+                        {
+                            new KeyValuePair<string, string>("1", "Check the disk can be converted (MBR2GPT /validate)"),
+                            new KeyValuePair<string, string>("2", "Suspend BitLocker for the restarts"),
+                            new KeyValuePair<string, string>("3", "Convert the system disk to GPT"),
+                            new KeyValuePair<string, string>("4", "Firmware: legacy support off, UEFI and Secure Boot on"),
+                            new KeyValuePair<string, string>("5", "Restart; check again afterwards"),
+                        }))
+                    : SheetWindow.Ask(this, fix == PrereqFix.Tpm ? "Turn on the TPM in the firmware?" : "Turn on Secure Boot in the firmware?",
+                        "The change takes effect at the next start; the firmware may ask for a key press to confirm it.",
+                        "Turn On", glyph: Glyph("GlyphInfo"));
+                if (!go) return;
+            }
+            _pendingFix = fix;
+            Start(new Options { Command = Command.PrepareWin11, Fix = fix, BiosPassword = biosPassword, Yes = true, NoRestart = true });
+        }
+
+        /// <summary>After prepare-win11: ask for the firmware's password when it needs one, or offer the restart.</summary>
+        private void AfterPrepareWin11(int exitCode)
+        {
+            var fix = _pendingFix;
+            _pendingFix = PrereqFix.None;
+            if (exitCode == Core.ExitCode.BiosPasswordNeeded)
+            {
+                var password = new PasswordBox { Style = (Style)FindResource("SecretField"), Width = 300 };
+                if (SheetWindow.Ask(this, "Enter the BIOS setup password",
+                        "The firmware asks for it before changing these settings. It's used once and never saved. Several wrong tries can lock the firmware until a restart.",
+                        "Continue", glyph: Glyph("GlyphLock"), body: SheetWindow.Group(SheetWindow.Field("Setup password", password, true)),
+                        validate: () => password.Password.Length == 0 ? "Enter the password." : null))
+                    PrepareWin11(fix, password.Password);
+                return;
+            }
+            if (exitCode != Core.ExitCode.Ok && exitCode != Core.ExitCode.RestartRequired) return;
+            if (SheetWindow.Ask(this, "Restart to finish",
+                    "The firmware changes take effect at the next start. Check this device again once Windows is back.",
+                    "Restart Now", glyph: Glyph("GlyphPassed"), cancel: "Restart Later"))
+                RestartFirmware();
+        }
+
+        private void RestartFirmware()
+        {
+            try
+            {
+                Tasks.Restart(new Logger(Program.LogFile(new Options { Command = Command.PrepareWin11 })), 15, "apply the firmware changes for Windows 11");
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Problem("The restart didn't start", ex.Message);
+            }
         }
 
         /// <summary>The upgrade sheet: what happens next, from the flow's "Label: value" lines, before anything changes.</summary>

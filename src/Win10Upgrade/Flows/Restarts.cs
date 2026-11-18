@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Win10Upgrade.Core;
 using Win10Upgrade.Platform;
@@ -17,7 +18,13 @@ namespace Win10Upgrade.Flows
             var title = Targets.Windows(Targets.FromStored(state.Target)) + " upgrade";
             var policy = state.NoRestart ? RestartPolicy.Never : state.UnattendedRestart;
             var users = Native.SignedInSessions();
-            if (RestartPolicy.AllowsNow(policy, users.Count > 0))
+            bool unknown = users == null;
+            if (unknown)
+            {
+                log.Warn("Couldn't tell whether anyone is signed in; treating the device as in use.");
+                users = new List<int>();
+            }
+            if (RestartPolicy.AllowsNow(policy, unknown || users.Count > 0))
             {
                 if (users.Count > 0) Native.Notify(users, title, $"This PC restarts in 2 minutes to {reason}. Save your work now.");
                 Tasks.Restart(log, users.Count > 0 ? 120 : 15, reason);

@@ -81,6 +81,22 @@ namespace Win10Upgrade.Platform
             }
         }
 
+        /// <summary>Windows' own setup flags are clear: Setup has handed the device over (SystemSetupInProgress, OOBEInProgress).</summary>
+        public static bool SetupIdle()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var setup = hklm.OpenSubKey(@"SYSTEM\Setup"))
+                return setup == null || (Convert.ToInt32(setup.GetValue("SystemSetupInProgress", 0)) == 0 && Convert.ToInt32(setup.GetValue("OOBEInProgress", 0)) == 0);
+        }
+
+        /// <summary>The running edition is <paramref name="editionId"/>; true when there's nothing to compare with.</summary>
+        public static bool EditionIs(string editionId)
+        {
+            if (string.IsNullOrEmpty(editionId)) return true;
+            ReadVersion(out var edition, out _, out _, out _);
+            return string.Equals(edition, editionId, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static int CurrentBuild(out int ubr)
         {
             ReadVersion(out _, out _, out var build, out ubr);

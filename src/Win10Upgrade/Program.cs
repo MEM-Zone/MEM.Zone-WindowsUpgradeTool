@@ -49,8 +49,6 @@ namespace Win10Upgrade
                 return ExitCode.Error;
             }
             log.Detail($"Windows Upgrade Tool {Version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
-            if (!o.Silent && Environment.UserInteractive && TargetNeedsConsole(o))
-                log.Info("Running in this console: the window doesn't offer a target choice yet, so /Target runs here.");
             // Ctrl+C cancels like the window's Cancel: stop what can stop, clean up, exit 4.
             Cancellation.Reset();
             Console.CancelKeyPress += (s, e) =>
@@ -82,7 +80,6 @@ namespace Win10Upgrade
         private static bool UsesWindow(Options o)
         {
             if (o.Silent || !Environment.UserInteractive) return false;
-            if (TargetNeedsConsole(o)) return false;
             switch (o.Command)
             {
                 case Command.Check:
@@ -99,12 +96,6 @@ namespace Win10Upgrade
             }
         }
 
-        /// <summary>
-        /// The window has no target choice yet and rebuilds the options from its own fields, which would turn /Target Win11
-        /// (or patch-iso's /Target check) back into the defaults: such runs stay in the console.
-        /// </summary>
-        private static bool TargetNeedsConsole(Options o) =>
-            o.Target == Target.Win11 || (o.Target != null && o.Command == Command.PatchIso);
 
         /// <summary>Runs one command; the window calls it on a worker thread.</summary>
         public static int Execute(Options o, Logger log)

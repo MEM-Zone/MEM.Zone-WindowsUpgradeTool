@@ -28,7 +28,8 @@ namespace Win10Upgrade.Flows
             var problem = DeploymentRules.ShareNameProblem(name);
             if (problem != null) throw new ToolException(problem);
             var folder = Path.GetFullPath(o.Out ?? DefaultShareFolder);
-            if (Fs.IsNetworkPath(folder)) throw new ToolException("The shared folder must be on this computer.");
+            var folderProblem = DeploymentRules.ShareFolderProblem(folder, EmptyOrOurs(folder));
+            if (folderProblem != null) throw new ToolException(folderProblem);
             var unc = $@"\\{Environment.MachineName}\{name}";
             var results = Path.Combine(folder, "Results");
 
@@ -143,6 +144,14 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
             }
             log.Success($"Bootable stick ready on {o.Drive}:. For emergencies: a clean install doesn't keep apps, files or settings.");
             return ExitCode.Ok;
+        }
+
+        /// <summary>New, empty, or a folder this tool shared before (it holds the tool or a Results folder and nothing foreign).</summary>
+        public static bool EmptyOrOurs(string folder)
+        {
+            if (!Directory.Exists(folder)) return true;
+            var entries = Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).ToList();
+            return entries.Count == 0 || entries.Contains("Results", StringComparer.OrdinalIgnoreCase) || entries.Contains("WindowsUpgradeTool.exe", StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>The tool, the ISO, its manifest and keys. Only an ISO built by Build ISO has a manifest.</summary>

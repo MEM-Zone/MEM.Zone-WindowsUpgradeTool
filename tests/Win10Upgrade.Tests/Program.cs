@@ -728,20 +728,52 @@ namespace Win10Upgrade.Tests
 
         public static void PlannerOrder()
         {
+            // Microsoft's ESU order: KB5066791, KB5072653 and a restart, activation, then the ESU-era cumulative update.
             var i = Inputs(ubr: 2006);
             i.EsuPrepInstalled = false;
             i.HasLatestLcuPackage = true;
-            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "the newest LCU, not the superseded KB5066791");
-            i.LatestLcuDone = true;
-            i.Ubr = 7000;
+            i.LatestLcuUbr = 7850;
+            Assert.Equal(FinishAction.InstallBaseLcu, FinishPlanner.Next(i).Action, "KB5066791 first: the newer ones are ESU updates");
+            i.BaseLcuDone = true;
+            i.Ubr = 6456;
             Assert.Equal(FinishAction.InstallEsuPrep, FinishPlanner.Next(i).Action, "then the prep package");
             i.EsuPrepDone = true;
-            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(i).Action, "then activation; KB5066791 never installs");
+            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(i).Action, "then activation, before the newest LCU");
+            i.WindowsActivated = true;
+            i.EsuActivated = true;
+            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "then the newest LCU, with the licence in place");
+            i.LatestLcuDone = true;
+            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "DISM said yes but the build didn't move: once more");
+            i.LatestLcuRetried = true;
+            var end = FinishPlanner.Next(i);
+            Assert.True(end.Action == FinishAction.Complete && end.Pending == null && end.Shortfall != null, "done, short of the newest: Partial");
+            i.Ubr = 7850;
+            end = FinishPlanner.Next(i);
+            Assert.True(end.Action == FinishAction.Complete && end.Pending == null && end.Shortfall == null, "done");
 
-            var fallback = Inputs(ubr: 2006);
-            fallback.HasLatestLcuPackage = true;
-            fallback.LatestLcuDone = true;
-            Assert.Equal(FinishAction.InstallBaseLcu, FinishPlanner.Next(fallback).Action, "newest didn't install: KB5066791"); 
+            var noEsuYet = Inputs(ubr: 6456);
+            noEsuYet.HasLatestLcuPackage = true;
+            noEsuYet.WindowsActivated = true;
+            noEsuYet.ActivationAttempted = true;
+            Assert.Equal(FinishAction.Complete, FinishPlanner.Next(noEsuYet).Action, "no ESU licence yet: the newest LCU waits");
+            Assert.True(FinishPlanner.Next(noEsuYet).Pending != null, "and it retries hourly");
+        }
+
+        public static void PlannerFailedPrerequisitesDontBlockActivation()
+        {
+            var i = Inputs(ubr: 2006);
+            i.BaseLcuFailed = true;
+            var d = FinishPlanner.Next(i);
+            Assert.Equal(FinishAction.Activate, d.Action, "KB5066791 failed: Windows still gets activated");
+            Assert.True(d.EsuBlockedReason.Contains("didn't install"), "ESU waits, saying why: " + d.EsuBlockedReason);
+            var prep = Inputs(ubr: 6456);
+            prep.EsuPrepInstalled = false;
+            prep.EsuPrepFailed = true;
+            Assert.Equal(FinishAction.Activate, FinishPlanner.Next(prep).Action, "KB5072653 failed: same");
+            prep.WindowsActivated = true;
+            prep.ActivationAttempted = true;
+            var after = FinishPlanner.Next(prep);
+            Assert.True(after.Action == FinishAction.Complete && after.Pending.Contains("KB5072653"), "pending, retried hourly, then Partial");
         }
 
         public static void PlannerWithoutPackages()
@@ -769,7 +801,12 @@ namespace Win10Upgrade.Tests
             Assert.Equal(FinishAction.WaitForRestart, FinishPlanner.Next(staged).Action, "staged, not restarted: may restart per policy");
             var finishing = Inputs(Lane.Iso, 19045, 2006);
             finishing.SetupCompleted = false;
-            Assert.Equal(FinishAction.WaitForSetup, FinishPlanner.Next(finishing).Action, "new Windows before setupcomplete: hands off");
+            finishing.SetupIdle = false;
+            Assert.Equal(FinishAction.WaitForSetup, FinishPlanner.Next(finishing).Action, "new Windows while Setup still runs: hands off");
+            finishing.SetupIdle = true;
+            Assert.Equal(FinishAction.InstallBaseLcu, FinishPlanner.Next(finishing).Action, "setupcomplete.cmd never ran but Setup is done: carry on");
+            finishing.EditionMatches = false;
+            Assert.Equal(FinishAction.Fail, FinishPlanner.Next(finishing).Action, "Home to Pro rolled back: same build, old edition");
             var rolledBack = Inputs(Lane.Iso, 19044, 2006);
             rolledBack.SetupCompleted = false;
             Assert.Equal(FinishAction.Fail, FinishPlanner.Next(rolledBack).Action, "restarted, old build: Setup rolled back");
@@ -1193,10 +1230,12 @@ namespace Win10Upgrade.Tests
         {
             var i = Win11Inputs();
             i.HasLatestLcuPackage = true;
-            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "the newest LCU the image lacked");
+            var first = FinishPlanner.Next(i);
+            Assert.True(first.Action == FinishAction.Activate && first.EsuBlockedReason == null, "activation first, nothing ESU");
+            i.WindowsActivated = true;
+            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(i).Action, "then the newest LCU the image lacked");
             i.LatestLcuDone = true;
-            var done = FinishPlanner.Next(i);
-            Assert.True(done.Action == FinishAction.Activate && done.EsuBlockedReason == null, "then activation, nothing ESU");
+            Assert.Equal(FinishAction.Complete, FinishPlanner.Next(i).Action, "done");
 
             var stale = Win11Inputs(ubr: 100);
             stale.HasBaseLcuPackage = true;
@@ -1209,7 +1248,8 @@ namespace Win10Upgrade.Tests
             Assert.Equal(FinishAction.Fail, FinishPlanner.Next(rolledBack).Action, "back on Windows 10 after the restart: rolled back");
             var landed = Win11Inputs(26300, 9457);
             landed.SetupCompleted = false;
-            Assert.Equal(FinishAction.WaitForSetup, FinishPlanner.Next(landed).Action, "on 26300 before setupcomplete");
+            landed.SetupIdle = false;
+            Assert.Equal(FinishAction.WaitForSetup, FinishPlanner.Next(landed).Action, "on 26300 while Setup still runs");
             var recorded = Win11Inputs(26200, 9457);
             recorded.TargetBuild = 26200;
             Assert.Equal(FinishAction.Activate, FinishPlanner.Next(recorded).Action, "the recorded image build wins over the target's");

@@ -505,7 +505,7 @@
                 </Grid>
               </Border>
               <TextBlock x:Name="TxtNoDevices" DockPanel.Dock="Top" Style="{StaticResource Sub}" Margin="14,12"/>
-              <ListBox x:Name="LstDevices" BorderThickness="0" Background="Transparent" AlternationCount="2" ItemContainerStyle="{StaticResource TableRow}"
+              <ListBox x:Name="LstDevices" TextSearch.TextPath="Computer" BorderThickness="0" Background="Transparent" AlternationCount="2" ItemContainerStyle="{StaticResource TableRow}"
                        ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="LstDevices_SelectionChanged"
                        MouseDoubleClick="LstDevices_MouseDoubleClick" KeyDown="LstDevices_KeyDown" AutomationProperties.Name="Devices">
                 <ListBox.ItemTemplate>

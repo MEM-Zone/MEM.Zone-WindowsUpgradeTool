@@ -62,6 +62,7 @@ namespace Win10Upgrade.Gui
 
         private void PrefillBuild(Options o)
         {
+            if (o.Target != null) (o.Target == Target.Win11 ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
             if (o.Iso != null) SetSourceIso(o.Iso);
             _out = o.Out ?? _out;
             if (o.Editions != null)
@@ -209,6 +210,7 @@ namespace Win10Upgrade.Gui
 
         private void RunBuild(bool fromMicrosoft = false)
         {
+            var cli = _launch?.Command == Command.PatchIso ? _launch : null;
             // Windows 11 has no ESU: the switch is hidden, and its keys are never written beside a Windows 11 ISO.
             bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
             bool folder = ChkMsuFolder.IsChecked == true;
@@ -224,8 +226,11 @@ namespace Win10Upgrade.Gui
                 NoCatalog = folder && ChkMsuOnly.IsChecked == true,
                 NoDotNet = ChkDotNet.IsChecked != true,
                 Esu = esu,
-                ResultShare = _settings.ResultsKind == KindShare ? ResultsRoot : null,
+                ResultShare = cli?.ResultShare ?? (_settings.ResultsKind == KindShare ? ResultsRoot : null),
                 Restarts = SelectedRestarts(),
+                Target = _buildWin11 ? Target.Win11 : Target.Win10,
+                Language = fromMicrosoft ? cli?.Language : null,
+                Arch = fromMicrosoft ? cli?.Arch : null,
             };
             if (!fromMicrosoft && (o.Iso == null || !File.Exists(o.Iso)))
             {

@@ -19,6 +19,25 @@ namespace Win10Upgrade.Core
             return null;
         }
 
+        /// <summary>
+        /// The share's folder gets its permissions replaced (and its contents inherit them): only a new folder, an empty one, or
+        /// one this tool shared before. Never a drive root or a Windows, program or profile folder.
+        /// </summary>
+        public static string ShareFolderProblem(string path, bool emptyOrOurs)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !System.IO.Path.IsPathRooted(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+                return "Enter a full folder path on this computer, such as C:\\WindowsUpgradeTool.";
+            var full = System.IO.Path.GetFullPath(path).TrimEnd('\\');
+            if (full.Length <= 2) return "A drive's root can't be the shared folder: its permissions would change for the whole drive.";
+            var parts = full.Substring(3).Split('\\');
+            var top = parts[0];
+            if (new[] { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Documents and Settings", "Recovery", "System Volume Information" }
+                    .Any(p => string.Equals(p, top, StringComparison.OrdinalIgnoreCase)))
+                return $"{full} is inside {top}: its permissions mustn't change. Choose a folder of its own, such as C:\\WindowsUpgradeTool.";
+            if (!emptyOrOurs) return $"{full} already holds other files, whose permissions would change. Choose a new or empty folder.";
+            return null;
+        }
+
         /// <summary>The upgrade stick holds the ISO as a file, so FAT32's 4 GB file limit rules it out.</summary>
         public static string UpgradeStickProblem(string fileSystem, long freeBytes, long largestFileBytes, long totalBytes)
         {

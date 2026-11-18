@@ -45,11 +45,13 @@ namespace Win10Upgrade.Flows
             state.Note(TimelineEntry.RolledBack, $"Rolled back to {build}.{ubr}");
             Json.WriteFile(Paths.State, state);
 
+            // Setup runs this after an operator's go-back too; the previous Windows doesn't know, the results location does.
+            bool wentBack = Results.SharedOutcome(state.ResultShare, state.ComputerName) == Results.WentBack;
             Results.Publish(new UpgradeResult
             {
                 ComputerName = state.ComputerName,
-                Outcome = "RolledBack",
-                Detail = detail,
+                Outcome = wentBack ? Results.WentBack : "RolledBack",
+                Detail = wentBack ? "An operator went back to the previous Windows." : detail,
                 Lane = state.Lane,
                 SourceEdition = state.SourceEdition,
                 SourceBuild = $"{state.SourceBuild}.{state.SourceUbr}",

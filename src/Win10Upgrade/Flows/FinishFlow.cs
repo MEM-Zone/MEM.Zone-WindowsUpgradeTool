@@ -24,6 +24,8 @@ namespace Win10Upgrade.Flows
             /// <summary>The newest LCU failed once; it's retried a single time after ESU is activated.</summary>
             public const string LatestLcuFailed = "LatestLcuFailed";
             public const string LatestLcuRetried = "LatestLcuRetried";
+            public const string BaseLcuFailed = "BaseLcuFailed";
+            public const string EsuPrepFailed = "EsuPrepFailed";
             public const string Esu = "Esu";
         }
 
@@ -38,6 +40,8 @@ namespace Win10Upgrade.Flows
             state.SetupCompleted = true;
             state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target))} is running");
             Json.WriteFile(Paths.State, state);
+            // Windows keeps the previous version only 10 days by default; a restart policy can wait longer than that.
+            if (state.Lane == nameof(Lane.Iso)) ExtendRollbackWindow(state, log);
             Tasks.RegisterFinish(log);
             if (state.Lane == nameof(Lane.Iso)) Tasks.RegisterConfirm(log);
             return ExitCode.Ok;
@@ -78,8 +82,10 @@ namespace Win10Upgrade.Flows
             {
                 return Steps(state, log, interactive, noRestart);
             }
-            catch (ToolException ex)
+            // WMI, a damaged esu.dat or anything else: still one attempt of 72, so the task can't run hourly forever.
+            catch (Exception ex) when (!(ex is OperationCanceledException))
             {
+                if (!(ex is ToolException)) log.Detail(ex.ToString());
                 state.LastError = ex.Message;
                 Save(state);
                 log.Error(ex.Message);
@@ -95,8 +101,10 @@ namespace Win10Upgrade.Flows
             var target = Targets.FromStored(state.Target);
             var packagesFile = Path.Combine(Paths.Packages, "packages.json");
             var packages = File.Exists(packagesFile) ? Json.ReadFile<PackageIndex>(packagesFile) : new PackageIndex();
+            var latest = packages.FindAll(PackageRoles.LatestLcu);
+            bool activationAttempted = false;
 
-            for (int round = 0; round < 8; round++)
+            for (int round = 0; round < 12; round++)
             {
                 var build = SystemProbe.CurrentBuild(out var ubr);
                 var decision = FinishPlanner.Next(new FinishInputs
@@ -108,14 +116,23 @@ namespace Win10Upgrade.Flows
                     StagedUtc = FinishPlanner.ParseUtc(state.StartedUtc) ?? DateTime.MinValue,
                     RestartRequestedUtc = FinishPlanner.ParseUtc(state.RestartRequestedUtc),
                     SetupCompleted = lane != Lane.Iso || state.SetupCompleted,
+                    SetupIdle = SystemProbe.SetupIdle(),
+                    EditionMatches = SystemProbe.EditionIs(state.TargetEdition),
                     BaseLcuDone = state.IsDone(Step.BaseLcu),
+                    BaseLcuFailed = state.IsDone(Step.BaseLcuFailed),
                     HasBaseLcuPackage = packages.Find(PackageRoles.BaseLcu) != null,
                     EsuRequested = state.EsuRequested,
                     EsuPrepInstalled = state.EsuRequested && Licensing.HotfixInstalled(Thresholds.EsuPrepKb),
                     EsuPrepDone = state.IsDone(Step.EsuPrep),
+                    EsuPrepFailed = state.IsDone(Step.EsuPrepFailed),
                     HasEsuPrepPackage = packages.Find(PackageRoles.EsuPrep) != null,
                     LatestLcuDone = state.IsDone(Step.LatestLcu) || state.IsDone(Step.LatestLcuFailed),
-                    HasLatestLcuPackage = packages.Find(PackageRoles.LatestLcu) != null,
+                    LatestLcuRetried = state.IsDone(Step.LatestLcuRetried),
+                    HasLatestLcuPackage = latest.Count > 0,
+                    LatestLcuUbr = latest.Select(e => e.Ubr).DefaultIfEmpty(0).Max(),
+                    WindowsActivated = Licensing.WindowsActivated(),
+                    EsuActivated = state.IsDone(Step.Esu),
+                    ActivationAttempted = activationAttempted,
                     Target = target,
                     TargetBuild = state.TargetBuild,
                 });
@@ -149,86 +166,97 @@ namespace Win10Upgrade.Flows
                         return Terminal(state, "Failed", decision.Reason, log);
 
                     case FinishAction.InstallBaseLcu:
-                        if (Install(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log)) return RequestRestart(state, log, interactive, noRestart);
+                        if (TryInstall(state, Step.BaseLcu, Step.BaseLcuFailed, packages.Find(PackageRoles.BaseLcu), log, out var baseRestart) && baseRestart)
+                            return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallEsuPrep:
-                        if (Install(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log)) return RequestRestart(state, log, interactive, noRestart);
+                        // Microsoft: KB5072653 is followed by a restart before ESU activation.
+                        if (TryInstall(state, Step.EsuPrep, Step.EsuPrepFailed, packages.Find(PackageRoles.EsuPrep), log, out _))
+                            return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallLatestLcu:
+                        if (state.IsDone(Step.LatestLcu) || state.IsDone(Step.LatestLcuFailed)) state.MarkDone(Step.LatestLcuRetried);
                         bool restart = false;
                         try
                         {
-                            foreach (var entry in packages.FindAll(PackageRoles.LatestLcu)) restart |= Install(state, null, entry, log);
+                            foreach (var entry in latest) restart |= Install(state, null, entry, log);
                             state.MarkDone(Step.LatestLcu);
                         }
                         catch (ToolException ex)
                         {
-                            // An ESU-era LCU may need the ESU licence. Never let it hold up KB5066791 (the fallback) or
-                            // activation: carry on and retry it once ESU is active (Windows 11: once Windows is activated).
-                            log.Warn(ex.Message + (Targets.HasEsu(target) ? " Carrying on; it's tried again after ESU activation." : " Carrying on; it's tried again after activation."));
+                            log.Warn(ex.Message + " Carrying on; the build after the next restart shows whether a retry is needed.");
                             state.MarkDone(Step.LatestLcuFailed);
                         }
                         Save(state);
                         if (restart) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
-                    default:
+                    case FinishAction.Activate:
                         if (lane == Lane.Iso) ExtendRollbackWindow(state, log);
-                        return Activate(state, decision.EsuBlockedReason, packages, log, interactive, noRestart);
+                        ActivateWindows(log);
+                        if (state.EsuRequested && Targets.HasEsu(target) && !state.IsDone(Step.Esu) && decision.EsuBlockedReason == null)
+                            ActivateEsu(state, log);
+                        activationAttempted = true;
+                        break;
+
+                    case FinishAction.Complete:
+                        if (lane == Lane.Iso) ExtendRollbackWindow(state, log);
+                        bool windowsActivated = Licensing.WindowsActivated();
+                        bool esuActivated = state.IsDone(Step.Esu);
+                        if (decision.Pending != null)
+                        {
+                            if (state.Attempts >= MaxAttempts)
+                                return Terminal(state, "Partial", "Retries exhausted: " + decision.Pending, log, windowsActivated, esuActivated);
+                            state.LastError = decision.Pending;
+                            Save(state);
+                            log.Warn($"Not finished yet ({decision.Pending}); the task retries hourly.");
+                            return ExitCode.Ok;
+                        }
+                        if (decision.Shortfall != null) return Terminal(state, "Partial", decision.Shortfall, log, windowsActivated, esuActivated);
+                        return Terminal(state, "Success", target == Target.Win11
+                                ? "Windows 11 26H2, Windows activated."
+                                : state.EsuRequested ? "22H2, Windows and ESU activated." : "22H2, Windows activated.", log,
+                            windowsActivated, esuActivated);
                 }
             }
             throw new ToolException("Post-upgrade steps didn't settle after several rounds; see the log.");
         }
 
-        private static int Activate(FinishState state, string esuBlockedReason, PackageIndex packages, Logger log, bool interactive, bool noRestart)
+        /// <summary>
+        /// False when it failed: the failure is recorded and the planner moves on, so an update that won't install doesn't
+        /// hold up Windows activation; the result says what's missing.
+        /// </summary>
+        private static bool TryInstall(FinishState state, string step, string failedStep, PackageEntry entry, Logger log, out bool restart)
         {
-            bool windowsActivated = ActivateWindows(log);
-            bool esuActivated = state.IsDone(Step.Esu);
-            if (state.EsuRequested && !esuActivated && esuBlockedReason == null)
-                esuActivated = ActivateEsu(state, log);
-
-            bool esuSatisfied = !state.EsuRequested || esuActivated;
-            if (windowsActivated && esuSatisfied && state.IsDone(Step.LatestLcuFailed) && !state.IsDone(Step.LatestLcuRetried))
+            restart = false;
+            try
             {
-                state.MarkDone(Step.LatestLcuRetried);
-                Save(state);
-                try
-                {
-                    bool restart = false;
-                    foreach (var entry in packages.FindAll(PackageRoles.LatestLcu)) restart |= Install(state, null, entry, log);
-                    state.MarkDone(Step.LatestLcu);
-                    Save(state);
-                    if (restart) return RequestRestart(state, log, interactive, noRestart);
-                }
-                catch (ToolException ex)
-                {
-                    log.Warn(ex.Message + " Leaving it to WSUS or Windows Update.");
-                }
+                restart = Install(state, step, entry, log);
+                return true;
             }
-            if (windowsActivated && esuSatisfied)
-                return Terminal(state, "Success", Targets.FromStored(state.Target) == Target.Win11
-                        ? "Windows 11 26H2, Windows activated."
-                        : state.EsuRequested ? "22H2, Windows and ESU activated." : "22H2, Windows activated.", log,
-                    windowsActivated, esuActivated);
-
-            var pending = esuBlockedReason ?? (!esuSatisfied ? "ESU activation pending" : "Windows activation pending");
-            if (state.Attempts >= MaxAttempts)
-                return Terminal(state, "Partial", "Retries exhausted: " + pending, log, windowsActivated, esuActivated);
-
-            state.LastError = pending;
-            Save(state);
-            log.Warn($"Not finished yet ({pending}); the task retries hourly.");
-            return ExitCode.Ok;
+            catch (ToolException ex)
+            {
+                log.Warn($"{entry.Title} didn't install: {ex.Message}");
+                state.MarkDone(failedStep);
+                state.Note(TimelineEntry.Failed, $"{entry.Title} didn't install");
+                Save(state);
+                return false;
+            }
         }
 
         private static void ExtendRollbackWindow(FinishState state, Logger log)
         {
             if (state.IsDone(Step.UninstallWindow)) return;
             var r = Proc.Dism("/Online /Set-OSUninstallWindow /Value:30", log);
-            if (r.ExitCode == 0) log.Info("Rollback window set to 30 days.");
-            else log.Warn($"Couldn't extend the rollback window ({r.Hex}).");
+            if (r.ExitCode != 0)
+            {
+                // Retried at the next run: only a success is final.
+                log.Warn($"Couldn't extend the rollback window yet ({r.Hex}).");
+                return;
+            }
+            log.Info("Rollback window set to 30 days.");
             state.MarkDone(Step.UninstallWindow);
             Save(state);
         }
@@ -304,12 +332,21 @@ namespace Win10Upgrade.Flows
                 if (Licensing.IsLicensed(key.ActivationId)) log.Success($"ESU Year {key.Year} activated.");
                 else allLicensed = false;
             }
-            var inEffect = keys.Last(k => k.Year <= Math.Max(1, Keys.EsuYearFor(DateTime.Today)));
+            // The year in effect is what protects the device: media with older years only isn't enough.
+            int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
+            if (keys.Max(k => k.Year) < yearNow)
+            {
+                log.Warn($"The media holds ESU keys up to Year {keys.Max(k => k.Year)}; Year {yearNow} is in effect. Build the ISO again with the Year {yearNow} key.");
+                return false;
+            }
+            var inEffect = keys.Last(k => k.Year <= yearNow);
             if (!Licensing.IsLicensed(inEffect.ActivationId)) return false;
             if (!allLicensed) log.Warn($"ESU Year {inEffect.Year} is active, but an earlier year didn't activate; see the log.");
 
             Licensing.ClearKeyFromRegistry();
             File.Delete(Paths.Esu);
+            // Setup copied the work folder into Windows.old with the previous Windows: that copy goes too.
+            Fs.DeleteFileIfExists(Path.Combine(Paths.SystemDriveRoot, "Windows.old", "ProgramData", Path.GetFileName(Paths.WorkDir), Path.GetFileName(Paths.Esu)));
             state.MarkDone(Step.Esu);
             Save(state);
             return true;

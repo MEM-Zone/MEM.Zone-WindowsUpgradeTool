@@ -596,6 +596,10 @@
             <Trigger Property="IsIndeterminate" Value="False">
               <Setter TargetName="Pulse" Property="Visibility" Value="Collapsed"/>
             </Trigger>
+            <!-- WPF stretches the indicator over the whole track while indeterminate: only the pulse shows then. -->
+            <Trigger Property="IsIndeterminate" Value="True">
+              <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
