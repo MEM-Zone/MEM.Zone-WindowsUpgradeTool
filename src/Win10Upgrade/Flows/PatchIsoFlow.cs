@@ -380,9 +380,10 @@ namespace Win10Upgrade.Flows
             log.Step("Update Setup");
             var setupDu = packages.Find(PackageRoles.SetupDu);
             var sources = Path.Combine(media, "sources");
+            if (!File.Exists(Path.Combine(sources, "setup.exe"))) throw new ToolException(@"The media has no sources\setup.exe.");
             var keep = target == Target.Win11 ? new[] { "setup.exe", "setuphost.exe" } : new[] { "setup.exe" };
             var kept = keep.Where(name => File.Exists(Path.Combine(sources, name))).ToList();
-            foreach (var name in keep.Except(kept)) log.Detail($"The media has no sources\\{name} to keep.");
+            foreach (var name in keep.Except(kept)) log.Warn($"The media has no sources\\{name}; the Setup Dynamic Update's copy is used.");
             foreach (var name in kept) File.Copy(Path.Combine(sources, name), Path.Combine(work, name), true);
             var r = Proc.Run(Path.Combine(Paths.System32, "expand.exe"), $"\"{Path.Combine(updates, setupDu.File)}\" -F:* \"{sources}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"Couldn't expand {setupDu.Title} ({r.Hex}): {r.Tail(2)}");
