@@ -131,8 +131,6 @@ namespace WindowsUpgradeTool.Flows
                 plan.Add("Download the updates");
                 log.Step("Download the updates");
                 var packages = UpdateResolver.Resolve(o, arch, updates, log, target);
-                var stackSource = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
-                var ssu = target == Target.Win10 && stackSource != null ? ExtractServicingStack(Path.Combine(updates, stackSource.File), work, log) : null;
                 var warnings = new List<string>();
                 var applied = new List<string>();
                 bool updateWinRe = packages.Find(PackageRoles.SafeOsDu) != null;
@@ -165,7 +163,7 @@ namespace WindowsUpgradeTool.Flows
                     var winre = updateWinRe ? UpdateWinRe(serviced, exportKey, packages, updates, work, mount, applied, warnings, log) : null;
                     // The first commit makes the export serviced: until then a failed build leaves it untouched and reusable.
                     for (int index = 1; index <= selected.Count; index++)
-                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, ssu, applied, warnings,
+                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, applied, warnings,
                             () => Invalidate(work, ExportMark), log);
                 }
 
@@ -174,13 +172,13 @@ namespace WindowsUpgradeTool.Flows
                 for (int index = 1; index <= selected.Count; index++)
                     Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
                 var servicedImages = MediaAccess.ReadImages(final, log);
-                foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
+                foreach (var entry in packages.Packages.Where(e => e.Role == PackageRoles.LatestLcu || e.Role == PackageRoles.BaseLcu))
                 {
                     foreach (var image in servicedImages.Where(i => applied.Contains($"{i.EditionId}:KB{entry.Kb}")))
                     {
                         // An LCU the support page didn't place: the image it went into now shows its level.
                         if (entry.Ubr == 0) entry.Ubr = image.SpBuild;
-                        // DISM's success isn't the last word, above all after a second pass: the image must be at the update's level.
+                        // DISM's success isn't the last word: the image must be at the update's level.
                         else if (image.SpBuild < entry.Ubr)
                             throw new ToolException($"{image.EditionId} is at {image.Build}.{image.SpBuild} after KB{entry.Kb}, which brings {image.Build}.{entry.Ubr}; the image isn't distributed.");
                     }
@@ -297,15 +295,18 @@ namespace WindowsUpgradeTool.Flows
         /// cumulative, servicing stack, Setup and Safe OS updates in the image, so the device installs it after the upgrade.
         /// </summary>
         private static void ServiceImage(string wim, int index, ImageInfo original, Target target, PackageIndex packages, string updates, string mount,
-            string winre, string ssu, List<string> applied, List<string> warnings, Action beforeCommit, Logger log)
+            string winre, List<string> applied, List<string> warnings, Action beforeCommit, Logger log)
         {
             // One part per DISM run: mount, the cumulative update(s), clean-up, the .NET files, save. A run that turns out
             // not to happen leaves the step short of its count, which is fine.
-            int lcus = packages.FindAll(PackageRoles.LatestLcu).Count(e => PatchNeeds.Lcu(e, original.SpBuild));
+            // Windows 10's updates after October 2025 are ESU updates, and Microsoft doesn't support ESU updates in offline servicing
+            // (they fail with 0x80073713): its images stop at KB5066791, the last public one, and devices install the newest
+            // online once ESU is activated.
+            var offlineLcus = target == Target.Win10 ? new List<PackageEntry>() : packages.FindAll(PackageRoles.LatestLcu);
+            int lcus = offlineLcus.Count(e => PatchNeeds.Lcu(e, original.SpBuild));
             bool baseLcu = lcus == 0 && target == Target.Win10 && PatchNeeds.BaseLcu(original.SpBuild);
             bool cleansUp = lcus > 0 || baseLcu || winre != null;
-            bool stackFirst = ssu != null && (lcus > 0 || baseLcu);
-            int parts = 1 + (stackFirst ? 1 : 0) + lcus + (baseLcu ? 1 : 0) + (cleansUp ? 1 : 0) + packages.FindAll(PackageRoles.DotNet).Count + 1;
+            int parts = 1 + lcus + (baseLcu ? 1 : 0) + (cleansUp ? 1 : 0) + packages.FindAll(PackageRoles.DotNet).Count + 1;
             log.Step("Service " + Targets.ProductName(target, original.EditionId), parts);
             log.Info($"  {original.EditionId} is at {original.Build}.{original.SpBuild}");
             Directory.CreateDirectory(mount);
@@ -314,19 +315,13 @@ namespace WindowsUpgradeTool.Flows
             try
             {
                 // Only what the image lacks, judged from its UBR; DISM has the last word on the rest. Superseded updates aren't
-                // applied: the newest LCU goes first, and KB5066791 (public, must apply) only when there's none. A failed update
-                // stops the build: Microsoft says not to distribute an image whose servicing failed, and a failed /Add-Package
-                // can leave pending operations in the mount.
-                if (stackFirst)
-                {
-                    // Never worse than without it: if the stack doesn't go in by itself, the cumulative update brings it.
-                    var r = Proc.Dism($"/Image:\"{mount}\" /Add-Package /PackagePath:\"{ssu}\"", log);
-                    log.Info(r.ExitCode == 0
-                        ? $"  added the servicing stack first: {Path.GetFileNameWithoutExtension(ssu)}"
-                        : $"  the servicing stack didn't go in by itself ({r.Hex}); the cumulative update brings it");
-                }
+                // applied: Windows 11's newest LCU, or Windows 10's KB5066791. A failed update stops the build: Microsoft says not
+                // to distribute an image whose servicing failed, and a failed /Add-Package can leave pending operations in the mount.
+                if (target == Target.Win10)
+                    foreach (var esu in packages.FindAll(PackageRoles.LatestLcu))
+                        log.Info($"  KB{esu.Kb} is an ESU update: it can't go into an image; devices install it once ESU is activated");
                 var latest = new List<PackageEntry>();
-                foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
+                foreach (var entry in offlineLcus)
                 {
                     if (PatchNeeds.Lcu(entry, original.SpBuild)) latest.Add(entry);
                     else log.Info($"  already at or past {original.Build}.{entry.Ubr}: {entry.Title}");
@@ -385,8 +380,9 @@ namespace WindowsUpgradeTool.Flows
         private static string UpdateWinRe(string wim, string exportKey, PackageIndex packages, string updates, string work, string mount,
             List<string> applied, List<string> warnings, Logger log)
         {
-            // The servicing stack comes with the cumulative update: the newest, else KB5066791.
-            var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
+            // The servicing stack comes with the cumulative update: Windows 10's KB5066791 (its newer ones are ESU updates, which
+            // can't be serviced offline), Windows 11's newest.
+            var lcu = packages.Find(PackageRoles.BaseLcu) ?? packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault();
             var safeOs = packages.Find(PackageRoles.SafeOsDu);
             var original = Path.Combine(work, "winre.wim");
             var updated = Path.Combine(work, "winre-updated.wim");
@@ -583,36 +579,6 @@ namespace WindowsUpgradeTool.Flows
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
         }
 
-        /// <summary>
-        /// The servicing stack inside a Windows 10 combined cumulative update (SSU-19041.*.cab), for the main images to get in
-        /// a DISM run of its own before the update. Added whole, the update can install its stack and then fail as "pending
-        /// updates to servicing components" after most of an hour, and needs a second pass. Microsoft's media page gets the
-        /// stack in by adding the whole update; this goes beyond it, so anything going wrong here means null: the update is
-        /// then added whole, with its one retry.
-        /// </summary>
-        private static string ExtractServicingStack(string msu, string work, Logger log)
-        {
-            try
-            {
-                var dir = Path.Combine(work, "ssu");
-                Fs.DeleteDirectoryIfExists(dir);
-                Directory.CreateDirectory(dir);
-                var r = Proc.Run(Path.Combine(Paths.System32, "expand.exe"), $"-F:SSU-*.cab \"{msu}\" \"{dir}\"", log);
-                var cab = Directory.GetFiles(dir, "SSU-*.cab").OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-                if (r.ExitCode == 0 && cab != null)
-                {
-                    log.Info($"Servicing stack {Path.GetFileNameWithoutExtension(cab)} found in {Path.GetFileName(msu)}; it goes into the images first.");
-                    return cab;
-                }
-                log.Info($"No separate servicing stack in {Path.GetFileName(msu)} ({r.Hex}); the update is added whole.");
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
-            {
-                log.Info($"Couldn't take the servicing stack out of {Path.GetFileName(msu)} ({ex.Message}); the update is added whole.");
-            }
-            return null;
-        }
-
         private static void ResetWorkFolder(string work, string mount, Logger log)
         {
             // /Cleanup-Mountpoints doesn't unmount images still mounted: both of this tool's mount folders are discarded first.
@@ -741,10 +707,12 @@ namespace WindowsUpgradeTool.Flows
 
             if (!o.NoDotNet)
             {
-                var dotNetRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+                // Windows 10's .NET updates after October 2025 are ESU updates too, which can't go into an image: the last public one.
+                var lastPublic = new DateTime(2025, 10, 1);
+                var dotNetRows = catalog.Search(UpdatePicker.DotNetQuery(lastPublic, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(lastPublic.AddMonths(-1), arch)));
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
-                else log.Warn("No .NET Framework cumulative update for this month or the last in the catalog; the image keeps its own.");
+                else log.Warn("No public .NET Framework cumulative update (September or October 2025) in the catalog; the image keeps its own.");
             }
 
             var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));
