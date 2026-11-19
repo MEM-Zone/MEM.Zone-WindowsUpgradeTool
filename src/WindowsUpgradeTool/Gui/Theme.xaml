@@ -282,6 +282,32 @@
     </Setter>
   </Style>
 
+  <!-- A step's circle (StepRow): filled to the running step's progress, spinning while it has none. -->
+  <Style x:Key="StepGlyph" TargetType="Image">
+    <Setter Property="Width" Value="16"/>
+    <Setter Property="Height" Value="16"/>
+    <Setter Property="Margin" Value="0,0,12,0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+    <Setter Property="RenderTransform">
+      <Setter.Value><RotateTransform/></Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Spinning}" Value="True">
+        <DataTrigger.EnterActions>
+          <BeginStoryboard x:Name="Spin">
+            <Storyboard>
+              <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:1" RepeatBehavior="Forever"/>
+            </Storyboard>
+          </BeginStoryboard>
+        </DataTrigger.EnterActions>
+        <DataTrigger.ExitActions>
+          <StopStoryboard BeginStoryboardName="Spin"/>
+        </DataTrigger.ExitActions>
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="Btn" TargetType="Button">
     <Setter Property="Background" Value="White"/>
     <Setter Property="BorderBrush" Value="{StaticResource ControlBorder}"/>

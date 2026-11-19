@@ -129,7 +129,9 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,16">
         <StackPanel>
           <DockPanel>
-            <Image x:Name="RunGlyph" Width="28" Height="28" Margin="0,0,14,0" VerticalAlignment="Top" DockPanel.Dock="Left"/>
+            <Image x:Name="RunGlyph" Width="28" Height="28" Margin="0,0,14,0" VerticalAlignment="Top" DockPanel.Dock="Left" RenderTransformOrigin="0.5,0.5">
+              <Image.RenderTransform><RotateTransform/></Image.RenderTransform>
+            </Image>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
               <TextBlock x:Name="TxtPercent" FontSize="17" FontWeight="SemiBold" Margin="12,2,14,0"/>
               <Button x:Name="BtnCancel" Style="{StaticResource Btn}" Content="Cancel" Click="BtnCancel_Click"/>
@@ -315,7 +317,7 @@
                     <DataTemplate>
                       <Border Style="{StaticResource Row}" MinHeight="40" Padding="14,6">
                         <DockPanel>
-                          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Glyph}" Style="{StaticResource StepGlyph}"/>
                           <TextBlock DockPanel.Dock="Right" Text="{Binding Took}" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
                           <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
@@ -860,7 +862,7 @@
                     <DataTemplate>
                       <Border Style="{StaticResource Row}" MinHeight="34" Padding="14,6">
                         <DockPanel>
-                          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Glyph}" Style="{StaticResource StepGlyph}"/>
                           <TextBlock DockPanel.Dock="Right" Text="{Binding Took}" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
                           <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>

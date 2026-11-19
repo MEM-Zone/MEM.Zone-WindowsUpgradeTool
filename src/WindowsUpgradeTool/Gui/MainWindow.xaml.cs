@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Platform;
@@ -40,15 +41,27 @@ namespace WindowsUpgradeTool.Gui
     internal sealed class StepRow : INotifyPropertyChanged
     {
         private string _took;
+        private ImageSource _glyph;
+        private bool _spinning;
         public string Name { get; set; }
-        public ImageSource Glyph { get; set; }
-        /// <summary>Notifies: the running step's time ticks with the clock.</summary>
+        /// <summary>Notifies, as do Took and Spinning: the running step's circle and time follow its progress and the clock.</summary>
+        public ImageSource Glyph
+        {
+            get => _glyph;
+            set { if (_glyph == value) return; _glyph = value; Changed(nameof(Glyph)); }
+        }
         public string Took
         {
             get => _took;
-            set { _took = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Took))); }
+            set { _took = value; Changed(nameof(Took)); }
+        }
+        public bool Spinning
+        {
+            get => _spinning;
+            set { if (_spinning == value) return; _spinning = value; Changed(nameof(Spinning)); }
         }
         public event PropertyChangedEventHandler PropertyChanged;
+        private void Changed(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         public FontWeight Weight { get; set; } = FontWeights.Normal;
         public Brush Brush { get; set; }
     }
@@ -76,6 +89,10 @@ namespace WindowsUpgradeTool.Gui
         private int _stepIndex = -1;
         private string _stepName;
         private DateTime _stepStarted;
+        /// <summary>The step a failed, blocked or stopped run ended in: its circle says so instead of a check.</summary>
+        private string _stoppedStep;
+        private bool _runSpinning;
+        private static readonly Dictionary<int, ImageSource> Rings = new Dictionary<int, ImageSource>();
         /// <summary>The furthest the current step got: DISM reports several 0–100% runs per step, the overall bar only moves forward.</summary>
         private int _stepPeak;
         /// <summary>The command running, or the last one that ran.</summary>
@@ -374,6 +391,7 @@ namespace WindowsUpgradeTool.Gui
             _stepName = null;
             _stepTook.Clear();
             _stepOrder.Clear();
+            _stoppedStep = null;
             _steps.Clear();
             TxtOutput.Clear();
             Cancellation.Reset();
@@ -399,10 +417,12 @@ namespace WindowsUpgradeTool.Gui
             {
                 // The window comes back first: nothing after this may leave it busy.
                 _buildRunning = false;
+                var lastStep = _stepName;
                 CloseStep();
                 _clock.Stop();
                 SetBusy(false);
                 log.Detail("Log: " + log.File);
+                _stoppedStep = ExitCode == Core.ExitCode.Ok || ExitCode == Core.ExitCode.RestartRequired ? null : lastStep;
                 RefreshSteps();
                 ShowOutcome(o.Command, ExitCode);
                 AfterRun(o.Command, ExitCode);
@@ -622,6 +642,7 @@ namespace WindowsUpgradeTool.Gui
         {
             bool plan = _busy && _plan != null && _stepIndex >= 0;
             PbInner.Visibility = Show(plan);
+            UpdateRings();
             if (!plan)
             {
                 TxtInner.Text = _busy ? _stepName ?? "Working…" : "";
@@ -637,6 +658,67 @@ namespace WindowsUpgradeTool.Gui
             PbInner.Value = overall;
         }
 
+        /// <summary>
+        /// The running step's circle, in its row and on the card: filled to the step's progress like the bar below it,
+        /// spinning while the step has none to report.
+        /// </summary>
+        private void UpdateRings()
+        {
+            if (!_busy)
+            {
+                SpinRunGlyph(false);
+                return;
+            }
+            bool spin = PbProgress.IsIndeterminate;
+            var glyph = spin ? Glyph("GlyphRunning") : Ring((int)PbProgress.Value);
+            RunGlyph.Source = glyph;
+            SpinRunGlyph(spin);
+            var running = _steps.FirstOrDefault(r => r.Name == _stepName);
+            if (running == null) return;
+            running.Glyph = glyph;
+            running.Spinning = spin;
+        }
+
+        private void SpinRunGlyph(bool spin)
+        {
+            if (spin == _runSpinning) return;
+            _runSpinning = spin;
+            var turn = spin ? new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever } : null;
+            ((RotateTransform)RunGlyph.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, turn);
+        }
+
+        /// <summary>A progress circle filled clockwise from the top, drawn like GlyphRunning; one per percent, kept.</summary>
+        private static ImageSource Ring(int percent)
+        {
+            percent = Math.Max(0, Math.Min(100, percent));
+            if (Rings.TryGetValue(percent, out var cached)) return cached;
+            var centre = new Point(12, 12);
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 24, 24))));
+            group.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromRgb(0xE5, 0xE5, 0xEA)), 3), new EllipseGeometry(centre, 9, 9)));
+            var accent = new Pen(new SolidColorBrush(Color.FromRgb(0x00, 0x63, 0xD1)), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            if (percent == 100) group.Children.Add(new GeometryDrawing(null, accent, new EllipseGeometry(centre, 9, 9)));
+            else if (percent > 0)
+            {
+                var angle = percent * 3.6 * Math.PI / 180;
+                var figure = new PathFigure { StartPoint = new Point(12, 3) };
+                figure.Segments.Add(new ArcSegment(new Point(12 + 9 * Math.Sin(angle), 12 - 9 * Math.Cos(angle)), new Size(9, 9), 0, percent > 50,
+                    SweepDirection.Clockwise, true));
+                group.Children.Add(new GeometryDrawing(null, accent, new PathGeometry(new[] { figure })));
+            }
+            var ring = new DrawingImage(group);
+            ring.Freeze();
+            Rings[percent] = ring;
+            return ring;
+        }
+
+        /// <summary>The circle of the step a run ended in when it didn't succeed, as the card's glyph says it.</summary>
+        private string StoppedGlyph() =>
+            ExitCode == Core.ExitCode.Cancelled ? "GlyphWarning"
+            : ExitCode == Core.ExitCode.Blocked || ExitCode == Core.ExitCode.FirmwareSetupNeeded ? "GlyphAction"
+            : ExitCode == Core.ExitCode.BiosPasswordNeeded ? "GlyphLock"
+            : "GlyphProblem";
+
         private void RefreshSteps()
         {
             _steps.Clear();
@@ -647,16 +729,19 @@ namespace WindowsUpgradeTool.Gui
             foreach (var name in names)
             {
                 bool current = _busy && name == _stepName;
+                bool stopped = !_busy && name == _stoppedStep;
                 bool done = _stepTook.ContainsKey(name) && !current;
                 _steps.Add(new StepRow
                 {
                     Name = name,
-                    Glyph = Glyph(current ? "GlyphRunning" : done ? "GlyphPassed" : "GlyphWaiting"),
-                    Took = done ? Clock(_stepTook[name]) : current ? Clock(DateTime.Now - _stepStarted) : "",
-                    Weight = current ? FontWeights.SemiBold : FontWeights.Normal,
+                    Glyph = Glyph(current ? "GlyphRunning" : stopped ? StoppedGlyph() : done ? "GlyphPassed" : "GlyphWaiting"),
+                    // A step the plan arrived after ran unseen: no time.
+                    Took = done ? (_stepTook[name] > TimeSpan.Zero ? Clock(_stepTook[name]) : "") : current ? Clock(DateTime.Now - _stepStarted) : "",
+                    Weight = current || stopped ? FontWeights.SemiBold : FontWeights.Normal,
                     Brush = done || current ? label : secondary,
                 });
             }
+            UpdateRings();
         }
 
         private void AppendOutput(string line)
@@ -854,6 +939,7 @@ namespace WindowsUpgradeTool.Gui
             // A counted step's bar carries on into its next part.
             if (!_busy || _parts != null) return;
             ResetStepBar();
+            UpdateRings();
             if (!Cancellation.Requested) TxtStepDetail.Text = StepOf();
         }));
 
