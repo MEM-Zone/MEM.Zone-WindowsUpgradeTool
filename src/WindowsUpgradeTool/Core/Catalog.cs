@@ -97,12 +97,23 @@ namespace WindowsUpgradeTool.Core
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
                 RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+            return UpdatePicker.Newest(entries.Where(e => pattern.IsMatch(e.Title)));
         }
 
         /// <summary>"2026-11" from a title that starts with its release month; "" otherwise. Sorts newest first as text.</summary>
         public static string TitleMonth(CatalogEntry e) =>
             e.Title != null && e.Title.Length >= 7 && char.IsDigit(e.Title[0]) && e.Title[4] == '-' ? e.Title.Substring(0, 7) : "";
+
+        /// <summary>
+        /// Newest by the month in the title, then by KB: Patch Tuesday's update and an out-of-band one share a month, and the
+        /// later release has the higher KB. LastUpdated comes last, because it moves whenever Microsoft re-publishes an entry.
+        /// </summary>
+        internal static CatalogEntry Newest(IEnumerable<CatalogEntry> entries) =>
+            entries.OrderByDescending(TitleMonth).ThenByDescending(KbNumber).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+
+        /// <summary>The KB as a number, so KB10000000 sorts after KB5000000; 0 when there's none.</summary>
+        public static long KbNumber(CatalogEntry e) =>
+            long.TryParse(e?.Kb, NumberStyles.None, CultureInfo.InvariantCulture, out var kb) ? kb : 0;
 
         public static string DynamicUpdateQuery(string arch) => $"Dynamic Update for Windows 10 Version 22H2 for {arch}";
 
@@ -114,15 +125,14 @@ namespace WindowsUpgradeTool.Core
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Dynamic Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
                 RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            return entries.Where(e => pattern.IsMatch(e.Title) && (e.Products ?? "").Contains("Safe OS") == safeOs)
-                .OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+            return UpdatePicker.Newest(entries.Where(e => pattern.IsMatch(e.Title) && (e.Products ?? "").Contains("Safe OS") == safeOs));
         }
 
         public static CatalogEntry LatestDotNet(IEnumerable<CatalogEntry> entries, string arch)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for \.NET Framework 3\.5, 4\.8 and 4\.8\.1 for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @" \(KB\d+\)$",
                 RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+            return UpdatePicker.Newest(entries.Where(e => pattern.IsMatch(e.Title)));
         }
 
         /// <summary>A specific KB for Windows 10 22H2 on this architecture, never the "Dynamic" variant.</summary>
@@ -291,12 +301,16 @@ namespace WindowsUpgradeTool.Core
             @"^\d{4}-\d{2} Cumulative Update for " + Product(version) + " for " + Regex.Escape(arch) +
             @"-based Systems \(KB\d+\)(?: \((?<build>\d{5})\.(?<ubr>\d+)\))?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-        /// <summary>Monthly or out-of-band LCU, newest build first; excludes Preview, Dynamic and .NET titles.</summary>
+        /// <summary>
+        /// Monthly or out-of-band LCU, newest build first, then the higher KB (titles of the older form name no build);
+        /// excludes Preview, Dynamic and .NET titles.
+        /// </summary>
         public static CatalogEntry LatestLcu(IEnumerable<CatalogEntry> entries, string arch, string version = Version)
         {
             var pattern = LcuTitle(arch, version);
             return entries.Where(e => pattern.IsMatch(e.Title))
                 .OrderByDescending(e => Ubr(e, arch, version))
+                .ThenByDescending(UpdatePicker.KbNumber)
                 .ThenByDescending(e => e.LastUpdated)
                 .FirstOrDefault();
         }
@@ -316,7 +330,7 @@ namespace WindowsUpgradeTool.Core
         {
             var pattern = new Regex(@"^\d{4}-\d{2} " + (safeOs ? "Safe OS" : "Setup") + " Dynamic Update for " + Product(version) + " for " +
                                     Regex.Escape(arch) + @"-based Systems \(KB\d+\)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+            return UpdatePicker.Newest(entries.Where(e => pattern.IsMatch(e.Title)));
         }
 
         /// <summary>Selected by title, not KB: the .NET title ends "for x64", without "-based Systems".</summary>
@@ -324,7 +338,7 @@ namespace WindowsUpgradeTool.Core
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Cumulative Update for \.NET Framework 3\.5 and 4\.8\.1 for " + Product(version) + " for " +
                                     Regex.Escape(arch) + @" \(KB\d+\)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            return entries.Where(e => pattern.IsMatch(e.Title)).OrderByDescending(UpdatePicker.TitleMonth).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+            return UpdatePicker.Newest(entries.Where(e => pattern.IsMatch(e.Title)));
         }
     }
 }

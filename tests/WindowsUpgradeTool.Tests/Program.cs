@@ -1058,6 +1058,51 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(UpdatePicker.LatestDynamicUpdate(entries, "arm64", safeOs: false) == null, "no other architecture");
         }
 
+        /// <summary>A Catalog row whose title ends with its KB; LastUpdated as yyyy-MM-dd.</summary>
+        private static CatalogEntry Row(string title, string kb, string updated, string products = "") => new CatalogEntry
+        {
+            Title = $"{title} (KB{kb})",
+            Kb = kb,
+            LastUpdated = DateTime.ParseExact(updated, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            Products = products,
+        };
+
+        public static void CatalogSameMonthGoesToTheHigherKb()
+        {
+            // Patch Tuesday's update re-published after the out-of-band one: its LastUpdated is later, but the out-of-band one is newer.
+            const string lcu = "2025-10 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems";
+            Assert.Equal("5070773", UpdatePicker.LatestLcu(new[] { Row(lcu, "5066791", "2025-11-04"), Row(lcu, "5070773", "2025-10-20") }, "x64").Kb, "LCU");
+            const string du = "2025-10 Dynamic Update for Windows 10 Version 22H2 for x64-based Systems";
+            var dus = new[]
+            {
+                Row(du, "5067017", "2025-11-04", "Windows Safe OS Dynamic Update"), Row(du, "5070500", "2025-10-21", "Windows Safe OS Dynamic Update"),
+                Row(du, "5067018", "2025-11-04", "Windows 10 GDR-DU"), Row(du, "5070501", "2025-10-21", "Windows 10 GDR-DU"),
+            };
+            Assert.Equal("5070500", UpdatePicker.LatestDynamicUpdate(dus, "x64", safeOs: true).Kb, "Safe OS DU");
+            Assert.Equal("5070501", UpdatePicker.LatestDynamicUpdate(dus, "x64", safeOs: false).Kb, "Setup DU");
+            const string dotNet = "2025-10 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64";
+            Assert.Equal("5070600", UpdatePicker.LatestDotNet(new[] { Row(dotNet, "5066131", "2025-11-04"), Row(dotNet, "5070600", "2025-10-22") }, "x64").Kb, ".NET");
+            // Compared as numbers: as text, "5999999" would beat "10000001".
+            Assert.Equal("10000001", UpdatePicker.LatestLcu(new[] { Row(lcu, "5999999", "2025-11-04"), Row(lcu, "10000001", "2025-10-20") }, "x64").Kb, "an eight-digit KB");
+            // A month still outranks the KB.
+            const string september = "2025-09 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems";
+            Assert.Equal("5066791", UpdatePicker.LatestLcu(new[] { Row(lcu, "5066791", "2025-10-14"), Row(september, "5070000", "2025-11-04") }, "x64").Kb, "the newer month");
+        }
+
+        public static void CatalogWin11SameMonthGoesToTheHigherKb()
+        {
+            // The older title form names no build, so the LCU picker's UBR ties at 0 there.
+            const string lcu = "2025-10 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems";
+            Assert.Equal("5070773", Win11UpdatePicker.LatestLcu(new[] { Row(lcu, "5066835", "2025-11-04"), Row(lcu, "5070773", "2025-10-20") }, "x64", "24H2").Kb, "LCU");
+            const string safeOs = "2026-11 Safe OS Dynamic Update for Windows 11, version 26H2 for x64-based Systems";
+            const string setup = "2026-11 Setup Dynamic Update for Windows 11, version 26H2 for x64-based Systems";
+            var dus = new[] { Row(safeOs, "5132060", "2026-12-01"), Row(safeOs, "5134500", "2026-11-20"), Row(setup, "5132059", "2026-12-01"), Row(setup, "5134501", "2026-11-20") };
+            Assert.Equal("5134500", Win11UpdatePicker.LatestDynamicUpdate(dus, "x64", safeOs: true).Kb, "Safe OS DU");
+            Assert.Equal("5134501", Win11UpdatePicker.LatestDynamicUpdate(dus, "x64", safeOs: false).Kb, "Setup DU");
+            const string dotNet = "2026-11 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11, version 26H2 for x64";
+            Assert.Equal("5134600", Win11UpdatePicker.LatestDotNet(new[] { Row(dotNet, "5127694", "2026-12-01"), Row(dotNet, "5134600", "2026-11-21") }, "x64").Kb, ".NET");
+        }
+
         // ---- Contracts and task XML ----
 
         public static void ManifestRoundTrip()
