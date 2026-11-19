@@ -29,22 +29,46 @@ namespace WindowsUpgradeTool.Flows
                 preflightOptions.TempDriveFreeBytes = drive.IsReady ? drive.AvailableFreeSpace : 0;
                 preflightOptions.TempDriveRemovable = drive.DriveType == DriveType.Removable;
             }
-            if (o.Command == Command.Check) return Evaluate(o, preflightOptions, log);
-
-            // One scan or upgrade at a time: two would race for the same work folder and Setup.
-            using (var mutex = new System.Threading.Mutex(false, @"Global\WindowsUpgradeTool.Upgrade"))
+            // One check, scan or upgrade at a time: two would race for the same work folder and Setup, and a check that mounted
+            // the ISO dismounts it at its end, under a Setup that started from it meanwhile.
+            var mutex = TakeLock();
+            if (mutex == null)
             {
-                bool owned;
-                try { owned = mutex.WaitOne(0); }
-                catch (System.Threading.AbandonedMutexException) { owned = true; }
-                if (!owned)
-                {
-                    log.Error("Another scan or upgrade is running on this device.");
-                    return ExitCode.Blocked;
-                }
+                log.Error("Another check, scan or upgrade is running on this device. Wait for it to end, then try again.");
+                return ExitCode.Blocked;
+            }
+            using (mutex)
+            {
                 try { return Evaluate(o, preflightOptions, log); }
                 finally { mutex.ReleaseMutex(); }
             }
+        }
+
+        /// <summary>
+        /// The run lock, or null when another check, scan or upgrade holds it. One that a SYSTEM run (a deployment) created
+        /// denies an administrator access, and it only exists while that run does: held too.
+        /// </summary>
+        private static System.Threading.Mutex TakeLock()
+        {
+            System.Threading.Mutex mutex;
+            try
+            {
+                mutex = new System.Threading.Mutex(false, @"Global\WindowsUpgradeTool.Upgrade");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+            try
+            {
+                if (mutex.WaitOne(0)) return mutex;
+            }
+            catch (System.Threading.AbandonedMutexException)
+            {
+                return mutex;
+            }
+            mutex.Dispose();
+            return null;
         }
 
         /// <summary>state.json of an upgrade whose post-upgrade stage hasn't ended, described; null when there's none.</summary>
