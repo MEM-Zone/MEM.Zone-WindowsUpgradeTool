@@ -166,7 +166,7 @@ namespace WindowsUpgradeTool.Flows
             var args = SetupCommand.ScanOnly(p);
             log.Step("Compatibility scan");
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
-            WinSetup.Report(outcome, log);
+            WinSetup.Report(outcome, o.TempDrive, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
             media.KeepCopy = outcome.CompatPassed;
             Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
@@ -228,7 +228,7 @@ namespace WindowsUpgradeTool.Flows
                     outcome.Title = "Setup reported success but staged nothing";
                     outcome.Detail = @"It wrote no log under $WINDOWS.~BT\Sources\Panther during this run; see the Setup logs.";
                 }
-                WinSetup.Report(outcome, log);
+                WinSetup.Report(outcome, o.TempDrive, log);
                 if (!outcome.Success)
                 {
                     var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex, pfo.Target);

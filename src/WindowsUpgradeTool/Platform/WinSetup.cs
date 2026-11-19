@@ -58,11 +58,12 @@ namespace WindowsUpgradeTool.Platform
                 return key?.GetValue("SetupProgress") is int value ? value : (int?)null;
         }
 
-        public static List<CompatBlock> ReadCompatBlocks(Logger log)
+        /// <summary>Hard blocks from the newest CompatData_*.xml, read from the $WINDOWS.~BT Setup used (the /TempDrive drive's, or C:'s).</summary>
+        public static List<CompatBlock> ReadCompatBlocks(string tempDrive, Logger log)
         {
-            var panther = Path.Combine(Paths.WindowsBt, @"Sources\Panther");
-            if (!Directory.Exists(panther)) return new List<CompatBlock>();
-            var latest = new DirectoryInfo(panther).GetFiles("CompatData_*.xml").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+            var latest = PantherFolders(tempDrive).Where(Directory.Exists)
+                .SelectMany(p => new DirectoryInfo(p).GetFiles("CompatData_*.xml"))
+                .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
             if (latest == null) return new List<CompatBlock>();
             try
             {
@@ -75,13 +76,14 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        public static void Report(SetupOutcome outcome, Logger log)
+        public static void Report(SetupOutcome outcome, string tempDrive, Logger log)
         {
             if (outcome.Success || outcome.CompatPassed) log.Success(outcome.ToString());
             else log.Error(outcome.ToString());
             if (!outcome.ShowCompatBlocks) return;
-            var blocks = ReadCompatBlocks(log);
-            if (blocks.Count == 0) log.Warn(@"No hard blocks listed; see C:\$WINDOWS.~BT\Sources\Panther\CompatData_*.xml.");
+            var blocks = ReadCompatBlocks(tempDrive, log);
+            if (blocks.Count == 0)
+                log.Warn("No hard blocks listed; see " + string.Join(" or ", PantherFolders(tempDrive).Select(p => p + @"\CompatData_*.xml")) + ".");
             foreach (var block in blocks) log.Warn("  " + block);
         }
     }
