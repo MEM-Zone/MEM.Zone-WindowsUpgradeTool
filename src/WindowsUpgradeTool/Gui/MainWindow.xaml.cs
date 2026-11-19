@@ -148,7 +148,7 @@ namespace WindowsUpgradeTool.Gui
             // The finish task works in the background: keep Status current while it's on screen.
             _statusTimer.Tick += (s, e) =>
             {
-                if (!_busy && _page == Page.Status) RefreshStatus();
+                if (!_busy && _page == Page.Device) RefreshStatus();
             };
             _statusTimer.Start();
             Loaded += (s, e) =>
@@ -216,7 +216,6 @@ namespace WindowsUpgradeTool.Gui
         {
             if (!IsLoaded) return;
             if (sender == NavDevice && _page != Page.Device) ShowPage(Page.Device);
-            else if (sender == NavStatus && _page != Page.Status) ShowPage(Page.Status);
             else if (sender == NavResults && _page != Page.Results && _page != Page.ResultsSetup && _page != Page.DeviceDetail)
                 ShowPage(ResultsConfigured ? Page.Results : Page.ResultsSetup);
             else if (sender == NavBuild && _page != Page.BuildSetup && _page != Page.BuildRunning && _page != Page.BuildReady)
@@ -225,24 +224,24 @@ namespace WindowsUpgradeTool.Gui
 
         private void ShowPage(Page page)
         {
+            // Status is part of This Device: an older setting or the confirm task still asks for it by name.
+            if (page == Page.Status) page = Page.Device;
             _page = page;
-            var nav = page == Page.Device ? NavDevice : page == Page.Status ? NavStatus
+            var nav = page == Page.Device ? NavDevice
                 : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults : NavBuild;
             if (nav.IsChecked != true) nav.IsChecked = true;
 
             PageDevice.Visibility = Show(page == Page.Device);
-            PageStatus.Visibility = Show(page == Page.Status);
             PageResultsSetup.Visibility = Show(page == Page.ResultsSetup);
             PageResults.Visibility = Show(page == Page.Results);
             PageBuildSetup.Visibility = Show(page == Page.BuildSetup);
             PageBuildRunning.Visibility = Show(page == Page.BuildRunning);
             PageBuildReady.Visibility = Show(page == Page.BuildReady);
 
-            TxtTitle.Text = page == Page.Device ? "This Device" : page == Page.Status ? "Status"
+            TxtTitle.Text = page == Page.Device ? "This Device"
                 : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : "Build ISO";
             BoxTarget.Visibility = BtnMore.Visibility = Show(page == Page.Device);
-            BtnExportLogs.Visibility = Show(page == Page.Status);
-            BtnShowLog.Visibility = Show(page == Page.Status || page == Page.Device);
+            BtnShowLog.Visibility = Show(page == Page.Device);
             BoxSearch.Visibility = BtnResultsRefresh.Visibility = Show(page == Page.Results);
             BtnNewBuild.Visibility = Show(page == Page.BuildReady);
             BtnLastBuild.Visibility = Show(page == Page.BuildSetup && LastBuild() != null);
@@ -251,7 +250,7 @@ namespace WindowsUpgradeTool.Gui
             // Every page's default button sits in its main card now.
             Footer.Visibility = Visibility.Collapsed;
 
-            if (page == Page.Status) RefreshStatus();
+            if (page == Page.Device) RefreshStatus();
             if (page == Page.Results) LoadResults();
             if (page == Page.ResultsSetup) PrepareResultsSetup();
             if (page == Page.BuildSetup) RefreshBuildSetup();
@@ -302,7 +301,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 case Command.Confirm:
                     // The confirm task: show the rollback, but leave the decision to the operator.
-                    _page = Page.Status;
+                    _page = Page.Device;
                     return;
                 case Command.PatchIso:
                     _page = Page.BuildSetup;
@@ -411,7 +410,7 @@ namespace WindowsUpgradeTool.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BoxBuildTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs })
+            foreach (var element in new UIElement[] { PageDevice, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BoxBuildTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild })
                 element.IsEnabled = !busy;
             UpdateGate();
             RunCard.Visibility = Visibility.Visible;

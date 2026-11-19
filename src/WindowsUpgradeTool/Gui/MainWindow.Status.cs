@@ -12,7 +12,10 @@ using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
 {
-    /// <summary>Status: how this device's upgrade went, what an operator can still do about it, and its logs.</summary>
+    /// <summary>
+    /// This device's upgrade, on This Device: how it went, what an operator can still do about it, and its logs. Upgrading
+    /// again hides while an upgrade runs or is locked.
+    /// </summary>
     internal partial class MainWindow
     {
         private void RefreshStatus()
@@ -27,6 +30,8 @@ namespace WindowsUpgradeTool.Gui
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
             {
                 ShowStatusHero("GlyphWarning", "Status can't be read", ex.Message);
+                PnlStatus.Visibility = Visibility.Visible;
+                PnlUpgrade.Visibility = Visibility.Visible;
                 return;
             }
             UpgradeLock locked;
@@ -72,6 +77,13 @@ namespace WindowsUpgradeTool.Gui
             var facts = Facts(state, result);
             LstDetails.ItemsSource = facts;
             SecDetails.Visibility = Show(facts.Count > 0);
+
+            bool story = pending || locked != null || rollback || result != null;
+            // The upgrade just staged here keeps its card: it holds the restart countdown.
+            bool canUpgrade = (!pending && locked == null) || _restartReason != null;
+            PnlStatus.Visibility = Show(story);
+            PnlUpgrade.Visibility = Show(canUpgrade);
+            TxtUpgradeHeader.Visibility = Show(story && canUpgrade);
 
             bool failed = locked != null || result?.Outcome == "Failed" || result?.Outcome == "RolledBack";
             SecLogs.Visibility = Show(failed);

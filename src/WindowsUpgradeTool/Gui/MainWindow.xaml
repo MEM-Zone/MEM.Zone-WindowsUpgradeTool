@@ -52,12 +52,6 @@
               <TextBlock Text="This Device" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="NavStatus" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Status">
-            <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavTile}" Background="#1E8E3E"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconActivity}"/></Border>
-              <TextBlock Text="Status" VerticalAlignment="Center"/>
-            </StackPanel>
-          </RadioButton>
           <TextBlock Text="Tools" Style="{StaticResource SidebarHeader}"/>
           <RadioButton x:Name="NavResults" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="All Devices">
             <DockPanel Width="182">
@@ -100,7 +94,6 @@
                 <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11 26H2" Checked="Target_Checked"/>
               </StackPanel>
             </Border>
-            <Button x:Name="BtnExportLogs" Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnExportLogs_Click"/>
             <Button x:Name="BtnShowLog" Style="{StaticResource Btn}" Content="Show Log" Margin="10,0,0,0" Click="BtnShowLog_Click"/>
             <Button x:Name="BtnMore" Style="{StaticResource Btn}" MinWidth="32" Width="32" Padding="0" Margin="10,0,0,0" Click="BtnMore_Click"
                     AutomationProperties.Name="More actions" ToolTip="More actions">
@@ -205,6 +198,82 @@
         <!-- This Device -->
         <ScrollViewer x:Name="PageDevice" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="32,20,32,24">
+            <!-- This device's upgrade: shown once there is one; Upgrade below hides while it runs or is locked -->
+            <StackPanel x:Name="PnlStatus" Visibility="Collapsed">
+            <Border Style="{StaticResource Group}" Padding="20">
+              <DockPanel>
+                <Image x:Name="ImgStatus" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <Button x:Name="BtnFinish" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Continue Now" Margin="12,0,0,0" Click="BtnFinish_Click"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtStatusTitle" Style="{StaticResource Title1}"/>
+                  <TextBlock x:Name="TxtStatusSub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <StackPanel x:Name="SecLock">
+              <TextBlock Text="Upgrade Lock" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}" Padding="18,14">
+                <DockPanel>
+                  <Image Source="{StaticResource GlyphLock}" Width="22" Height="22" Margin="0,0,14,0" VerticalAlignment="Top"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Remove Lock and Try Again…" Margin="12,0,0,0" Click="BtnRemoveLock_Click"/>
+                  <StackPanel>
+                    <TextBlock Text="The upgrade is locked so it doesn't start again by itself and fail the same way. Fix the cause, then remove the lock to try again." TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtLockSub" Style="{StaticResource Sub}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecRollback">
+              <TextBlock Text="Previous Version of Windows" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}" Padding="18,16">
+                <StackPanel>
+                  <TextBlock TextWrapping="Wrap" Text="The previous version is kept in C:\Windows.old, so you can still go back. When the device works as expected, remove the rollback to free the space. After that, going back is no longer possible."/>
+                  <DockPanel Margin="0,14,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button Style="{StaticResource BtnDestructive}" Content="Go Back…" Click="BtnGoBack_Click"/>
+                      <Button Style="{StaticResource BtnDestructive}" Content="Remove Rollback Now…" Margin="10,0,0,0" Click="BtnConfirm_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtRollbackSub" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecTimeline">
+              <TextBlock Text="What Happened" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <ItemsControl x:Name="LstTimeline" Margin="0,-1,0,0" ItemTemplate="{StaticResource TimelineRow}"/>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecDetails">
+              <TextBlock Text="Details" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <ItemsControl x:Name="LstDetails" Margin="0,-1,0,0" ItemTemplate="{StaticResource FactRow}"/>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="SecLogs">
+              <DockPanel Margin="4,22,0,6">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                  <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <ComboBox x:Name="CmbLogs" Width="190" Height="26" VerticalContentAlignment="Center" SelectionChanged="CmbLogs_SelectionChanged"
+                            DisplayMemberPath="Key" AutomationProperties.Name="Log to show"/>
+                  <Button Style="{StaticResource Btn}" Content="Open" Margin="10,0,0,0" Click="BtnOpenLogFile_Click"/>
+                </StackPanel>
+                <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              </DockPanel>
+              <Border Style="{StaticResource Group}" Padding="10">
+                <TextBox x:Name="TxtLog" Style="{StaticResource LogBox}" Height="200" BorderThickness="0" AutomationProperties.Name="Log"/>
+              </Border>
+              <TextBlock Text="Export Logs saves Setup, SetupDiag and tool logs in one .zip." Style="{StaticResource Sub}" Margin="4,8,0,0"/>
+            </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="PnlUpgrade">
+            <TextBlock x:Name="TxtUpgradeHeader" Text="Upgrade" Style="{StaticResource SectionHeader}" Visibility="Collapsed"/>
             <Border x:Name="HeroDevice" Style="{StaticResource Group}" Padding="24">
               <DockPanel>
                 <Border x:Name="HeroTile" Width="64" Height="64" CornerRadius="15" Background="{StaticResource Accent}" Margin="0,0,20,0" VerticalAlignment="Top">
@@ -377,81 +446,6 @@
                 </StackPanel>
               </StackPanel>
             </Border>
-          </StackPanel>
-        </ScrollViewer>
-
-        <!-- Status of this device -->
-        <ScrollViewer x:Name="PageStatus" VerticalScrollBarVisibility="Auto">
-          <StackPanel Margin="32,20,32,24">
-            <Border Style="{StaticResource Group}" Padding="20">
-              <DockPanel>
-                <Image x:Name="ImgStatus" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center"/>
-                <Button x:Name="BtnFinish" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Continue Now" Margin="12,0,0,0" Click="BtnFinish_Click"/>
-                <StackPanel VerticalAlignment="Center">
-                  <TextBlock x:Name="TxtStatusTitle" Style="{StaticResource Title1}"/>
-                  <TextBlock x:Name="TxtStatusSub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
-                </StackPanel>
-              </DockPanel>
-            </Border>
-
-            <StackPanel x:Name="SecLock">
-              <TextBlock Text="Upgrade Lock" Style="{StaticResource SectionHeader}"/>
-              <Border Style="{StaticResource Group}" Padding="18,14">
-                <DockPanel>
-                  <Image Source="{StaticResource GlyphLock}" Width="22" Height="22" Margin="0,0,14,0" VerticalAlignment="Top"/>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Remove Lock and Try Again…" Margin="12,0,0,0" Click="BtnRemoveLock_Click"/>
-                  <StackPanel>
-                    <TextBlock Text="The upgrade is locked so it doesn't start again by itself and fail the same way. Fix the cause, then remove the lock to try again." TextWrapping="Wrap"/>
-                    <TextBlock x:Name="TxtLockSub" Style="{StaticResource Sub}" Margin="0,4,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </StackPanel>
-
-            <StackPanel x:Name="SecRollback">
-              <TextBlock Text="Previous Version of Windows" Style="{StaticResource SectionHeader}"/>
-              <Border Style="{StaticResource Group}" Padding="18,16">
-                <StackPanel>
-                  <TextBlock TextWrapping="Wrap" Text="The previous version is kept in C:\Windows.old, so you can still go back. When the device works as expected, remove the rollback to free the space. After that, going back is no longer possible."/>
-                  <DockPanel Margin="0,14,0,0">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                      <Button Style="{StaticResource BtnDestructive}" Content="Go Back…" Click="BtnGoBack_Click"/>
-                      <Button Style="{StaticResource BtnDestructive}" Content="Remove Rollback Now…" Margin="10,0,0,0" Click="BtnConfirm_Click"/>
-                    </StackPanel>
-                    <TextBlock x:Name="TxtRollbackSub" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
-                  </DockPanel>
-                </StackPanel>
-              </Border>
-            </StackPanel>
-
-            <StackPanel x:Name="SecTimeline">
-              <TextBlock Text="What Happened" Style="{StaticResource SectionHeader}"/>
-              <Border Style="{StaticResource Group}">
-                <ItemsControl x:Name="LstTimeline" Margin="0,-1,0,0" ItemTemplate="{StaticResource TimelineRow}"/>
-              </Border>
-            </StackPanel>
-
-            <StackPanel x:Name="SecDetails">
-              <TextBlock Text="Details" Style="{StaticResource SectionHeader}"/>
-              <Border Style="{StaticResource Group}">
-                <ItemsControl x:Name="LstDetails" Margin="0,-1,0,0" ItemTemplate="{StaticResource FactRow}"/>
-              </Border>
-            </StackPanel>
-
-            <StackPanel x:Name="SecLogs">
-              <DockPanel Margin="4,22,0,6">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                  <ComboBox x:Name="CmbLogs" Width="190" Height="26" VerticalContentAlignment="Center" SelectionChanged="CmbLogs_SelectionChanged"
-                            DisplayMemberPath="Key" AutomationProperties.Name="Log to show"/>
-                  <Button Style="{StaticResource Btn}" Content="Open" Margin="10,0,0,0" Click="BtnOpenLogFile_Click"/>
-                </StackPanel>
-                <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
-              </DockPanel>
-              <Border Style="{StaticResource Group}" Padding="10">
-                <TextBox x:Name="TxtLog" Style="{StaticResource LogBox}" Height="200" BorderThickness="0" AutomationProperties.Name="Log"/>
-              </Border>
-              <TextBlock Text="Export Logs saves Setup, SetupDiag and tool logs in one .zip." Style="{StaticResource Sub}" Margin="4,8,0,0"/>
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
