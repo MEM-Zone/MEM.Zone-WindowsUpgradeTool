@@ -737,15 +737,23 @@ namespace WindowsUpgradeTool.Gui
 
         void IUiSink.Output(string line) => Dispatcher.BeginInvoke((Action)(() => AppendOutput(line)));
 
-        void IUiSink.Progress(string label, int percent) => Dispatcher.BeginInvoke((Action)(() =>
+        void IUiSink.Progress(string label, int? percent) => Dispatcher.BeginInvoke((Action)(() =>
         {
             if (!_busy) return;
-            percent = Math.Max(0, Math.Min(100, percent));
-            PbProgress.IsIndeterminate = false;
-            PbProgress.Value = percent;
-            TxtPercent.Text = percent + "%";
+            if (percent == null)
+            {
+                PbProgress.IsIndeterminate = true;
+                TxtPercent.Text = "";
+            }
+            else
+            {
+                var value = Math.Max(0, Math.Min(100, percent.Value));
+                PbProgress.IsIndeterminate = false;
+                PbProgress.Value = value;
+                TxtPercent.Text = value + "%";
+                _stepPeak = Math.Max(_stepPeak, value);
+            }
             if (!Cancellation.Requested) TxtStepDetail.Text = _stepIndex >= 0 ? $"{StepOf()} · {label.Trim()}" : label.Trim();
-            _stepPeak = Math.Max(_stepPeak, percent);
             ShowOverall();
         }));
 

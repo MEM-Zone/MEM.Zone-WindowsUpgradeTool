@@ -14,7 +14,8 @@ namespace WindowsUpgradeTool.Platform
         void Message(MessageLevel level, string text);
         /// <summary>The start of a named step; the window times each one.</summary>
         void Step(string name);
-        void Progress(string label, int percent);
+        /// <param name="percent">Null: still working, with nothing left to measure.</param>
+        void Progress(string label, int? percent);
         void EndProgress();
         /// <param name="details">"Label: value" lines summarising what happens next, or null.</param>
         bool Confirm(string question, string details);
@@ -33,7 +34,7 @@ namespace WindowsUpgradeTool.Platform
         public static bool Interactive => Sink.Interactive;
         public static void Message(MessageLevel level, string text) => Sink.Message(level, text);
         public static void Step(string name) => Sink.Step(name);
-        public static void Progress(string label, int percent) => Sink.Progress(label, percent);
+        public static void Progress(string label, int? percent) => Sink.Progress(label, percent);
         public static void EndProgress() => Sink.EndProgress();
         public static bool Confirm(string question) => Sink.Confirm(question, null);
         public static bool Confirm(string question, string details) => Sink.Confirm(question, details);
@@ -90,12 +91,13 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        public void Progress(string label, int percent)
+        public void Progress(string label, int? percent)
         {
             if (!Interactive) return;
             lock (_gate)
             {
-                Console.Write("\r" + (label + " " + Math.Max(0, Math.Min(100, percent)) + "%").PadRight(60));
+                var text = percent == null ? label + " …" : label + " " + Math.Max(0, Math.Min(100, percent.Value)) + "%";
+                Console.Write("\r" + text.PadRight(60));
                 _progressOpen = true;
             }
         }

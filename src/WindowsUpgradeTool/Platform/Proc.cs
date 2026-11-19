@@ -48,7 +48,9 @@ namespace WindowsUpgradeTool.Platform
                     if (e.Data == null) return;
                     if (progressLabel != null && DismProgress.Parse(e.Data) is int percent)
                     {
-                        Ui.Progress(progressLabel, percent);
+                        // DISM draws a full bar when it has staged a package, then keeps working, sometimes for many minutes:
+                        // while it runs, a full bar means nothing left to measure, not done.
+                        Ui.Progress(progressLabel, percent < 100 ? percent : (int?)null);
                         progressShown = true;
                         return;
                     }
