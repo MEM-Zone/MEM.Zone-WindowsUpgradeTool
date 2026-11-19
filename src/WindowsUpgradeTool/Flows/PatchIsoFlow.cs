@@ -131,6 +131,8 @@ namespace WindowsUpgradeTool.Flows
                 plan.Add("Download the updates");
                 log.Step("Download the updates");
                 var packages = UpdateResolver.Resolve(o, arch, updates, log, target);
+                var stackSource = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
+                var ssu = target == Target.Win10 && stackSource != null ? ExtractServicingStack(Path.Combine(updates, stackSource.File), work, log) : null;
                 var warnings = new List<string>();
                 var applied = new List<string>();
                 bool updateWinRe = packages.Find(PackageRoles.SafeOsDu) != null;
@@ -163,7 +165,7 @@ namespace WindowsUpgradeTool.Flows
                     var winre = updateWinRe ? UpdateWinRe(serviced, exportKey, packages, updates, work, mount, applied, warnings, log) : null;
                     // The first commit makes the export serviced: until then a failed build leaves it untouched and reusable.
                     for (int index = 1; index <= selected.Count; index++)
-                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, applied, warnings,
+                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, ssu, applied, warnings,
                             () => Invalidate(work, ExportMark), log);
                 }
 
@@ -295,14 +297,15 @@ namespace WindowsUpgradeTool.Flows
         /// cumulative, servicing stack, Setup and Safe OS updates in the image, so the device installs it after the upgrade.
         /// </summary>
         private static void ServiceImage(string wim, int index, ImageInfo original, Target target, PackageIndex packages, string updates, string mount,
-            string winre, List<string> applied, List<string> warnings, Action beforeCommit, Logger log)
+            string winre, string ssu, List<string> applied, List<string> warnings, Action beforeCommit, Logger log)
         {
             // One part per DISM run: mount, the cumulative update(s), clean-up, the .NET files, save. A run that turns out
             // not to happen leaves the step short of its count, which is fine.
             int lcus = packages.FindAll(PackageRoles.LatestLcu).Count(e => PatchNeeds.Lcu(e, original.SpBuild));
             bool baseLcu = lcus == 0 && target == Target.Win10 && PatchNeeds.BaseLcu(original.SpBuild);
             bool cleansUp = lcus > 0 || baseLcu || winre != null;
-            int parts = 1 + lcus + (baseLcu ? 1 : 0) + (cleansUp ? 1 : 0) + packages.FindAll(PackageRoles.DotNet).Count + 1;
+            bool stackFirst = ssu != null && (lcus > 0 || baseLcu);
+            int parts = 1 + (stackFirst ? 1 : 0) + lcus + (baseLcu ? 1 : 0) + (cleansUp ? 1 : 0) + packages.FindAll(PackageRoles.DotNet).Count + 1;
             log.Step("Service " + Targets.ProductName(target, original.EditionId), parts);
             log.Info($"  {original.EditionId} is at {original.Build}.{original.SpBuild}");
             Directory.CreateDirectory(mount);
@@ -314,6 +317,14 @@ namespace WindowsUpgradeTool.Flows
                 // applied: the newest LCU goes first, and KB5066791 (public, must apply) only when there's none. A failed update
                 // stops the build: Microsoft says not to distribute an image whose servicing failed, and a failed /Add-Package
                 // can leave pending operations in the mount.
+                if (stackFirst)
+                {
+                    // Never worse than without it: if the stack doesn't go in by itself, the cumulative update brings it.
+                    var r = Proc.Dism($"/Image:\"{mount}\" /Add-Package /PackagePath:\"{ssu}\"", log);
+                    log.Info(r.ExitCode == 0
+                        ? $"  added the servicing stack first: {Path.GetFileNameWithoutExtension(ssu)}"
+                        : $"  the servicing stack didn't go in by itself ({r.Hex}); the cumulative update brings it");
+                }
                 var latest = new List<PackageEntry>();
                 foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
                 {
@@ -570,6 +581,36 @@ namespace WindowsUpgradeTool.Flows
                 r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             }
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
+        }
+
+        /// <summary>
+        /// The servicing stack inside a Windows 10 combined cumulative update (SSU-19041.*.cab), for the main images to get in
+        /// a DISM run of its own before the update. Added whole, the update can install its stack and then fail as "pending
+        /// updates to servicing components" after most of an hour, and needs a second pass. Microsoft's media page gets the
+        /// stack in by adding the whole update; this goes beyond it, so anything going wrong here means null: the update is
+        /// then added whole, with its one retry.
+        /// </summary>
+        private static string ExtractServicingStack(string msu, string work, Logger log)
+        {
+            try
+            {
+                var dir = Path.Combine(work, "ssu");
+                Fs.DeleteDirectoryIfExists(dir);
+                Directory.CreateDirectory(dir);
+                var r = Proc.Run(Path.Combine(Paths.System32, "expand.exe"), $"-F:SSU-*.cab \"{msu}\" \"{dir}\"", log);
+                var cab = Directory.GetFiles(dir, "SSU-*.cab").OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+                if (r.ExitCode == 0 && cab != null)
+                {
+                    log.Info($"Servicing stack {Path.GetFileNameWithoutExtension(cab)} found in {Path.GetFileName(msu)}; it goes into the images first.");
+                    return cab;
+                }
+                log.Info($"No separate servicing stack in {Path.GetFileName(msu)} ({r.Hex}); the update is added whole.");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
+            {
+                log.Info($"Couldn't take the servicing stack out of {Path.GetFileName(msu)} ({ex.Message}); the update is added whole.");
+            }
+            return null;
         }
 
         private static void ResetWorkFolder(string work, string mount, Logger log)
