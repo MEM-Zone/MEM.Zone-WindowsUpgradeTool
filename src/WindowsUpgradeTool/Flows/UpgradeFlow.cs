@@ -27,7 +27,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 var drive = new DriveInfo(o.TempDrive + @":\");
                 preflightOptions.TempDriveFreeBytes = drive.IsReady ? drive.AvailableFreeSpace : 0;
-                preflightOptions.TempDriveRemovable = drive.DriveType == DriveType.Removable;
+                preflightOptions.TempDriveType = drive.DriveType;
             }
             // One check, scan or upgrade at a time: two would race for the same work folder and Setup, and a check that mounted
             // the ISO dismounts it at its end, under a Setup that started from it meanwhile.

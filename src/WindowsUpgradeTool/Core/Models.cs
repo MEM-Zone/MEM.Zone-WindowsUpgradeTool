@@ -185,8 +185,8 @@ namespace WindowsUpgradeTool.Core
         public string ReflectDrivers { get; set; }
         /// <summary>An earlier upgrade on this device hasn't finished (state.json not terminal); null when none.</summary>
         public string InProgress { get; set; }
-        /// <summary>The temp drive is removable: Setup keeps $WINDOWS.~BT there across restarts.</summary>
-        public bool TempDriveRemovable { get; set; }
+        /// <summary>What Windows reports the temp drive as: Setup keeps $WINDOWS.~BT there across restarts, so only Fixed will do.</summary>
+        public System.IO.DriveType TempDriveType { get; set; }
         /// <summary>The operator's choice for this device; the media must match it.</summary>
         public Target Target { get; set; } = Target.Win10;
 

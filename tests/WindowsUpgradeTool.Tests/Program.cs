@@ -289,9 +289,11 @@ namespace WindowsUpgradeTool.Tests
             var low = Device();
             low.SystemFreeBytes = 15 * Thresholds.GiB;
             Assert.True(Has(Evaluate(low, Media()), "disk", Severity.Stop), "15 GB is short for the ISO lane");
-            var withTemp = new PreflightOptions { TempDrive = "D", TempDriveFreeBytes = 64 * Thresholds.GiB };
+            var withTemp = new PreflightOptions { TempDrive = "D", TempDriveFreeBytes = 64 * Thresholds.GiB, TempDriveType = DriveType.Fixed };
             Assert.True(!Has(Evaluate(low, Media(), withTemp), "disk", Severity.Stop), "temp drive lowers the C: need");
-            Assert.True(Has(Evaluate(low, Media(), new PreflightOptions { TempDrive = "D", TempDriveFreeBytes = Thresholds.GiB }), "tempdrive", Severity.Stop), "small temp drive");
+            Assert.True(!Evaluate(low, Media(), withTemp).Checks.Any(c => c.Id == "tempdrive"), "a fixed temp drive with room passes");
+            var small = Evaluate(low, Media(), new PreflightOptions { TempDrive = "D", TempDriveFreeBytes = Thresholds.GiB, TempDriveType = DriveType.Fixed });
+            Assert.True(small.Checks.Any(c => c.Id == "tempdrive" && c.Severity == Severity.Stop && c.Title.Contains("free")), "small temp drive");
 
             var battery = Device();
             battery.HasBattery = true;
@@ -1007,8 +1009,14 @@ namespace WindowsUpgradeTool.Tests
         {
             Assert.True(Has(Evaluate(Device(), Media(), new PreflightOptions { InProgress = "Started 2026-11-18 (Iso lane)." }), "inprogress", Severity.Stop),
                 "an unfinished upgrade stops a second one");
-            Assert.True(Has(Evaluate(Device(), Media(), new PreflightOptions { TempDrive = "E", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveRemovable = true }),
+            Assert.True(Has(Evaluate(Device(), Media(), new PreflightOptions { TempDrive = "E", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveType = DriveType.Removable }),
                 "tempdrive", Severity.Stop), "Setup's files can't live on a removable drive");
+            var network = Evaluate(Device(), Media(), new PreflightOptions { TempDrive = "Z", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveType = DriveType.Network })
+                .Checks.Single(c => c.Id == "tempdrive");
+            Assert.True(network.Severity == Severity.Stop && network.Detail.Contains("network drive"), "a network drive isn't local: " + network.Detail);
+            var unseen = Evaluate(Device(), Media(), new PreflightOptions { TempDrive = "Z", TempDriveType = DriveType.NoRootDirectory })
+                .Checks.Single(c => c.Id == "tempdrive");
+            Assert.True(unseen.Severity == Severity.Stop && unseen.Detail.Contains("can see"), "a letter this run can't see: " + unseen.Detail);
             var x86 = Device(build: 19045, ubr: 6456);
             x86.Architecture = "x86";
             Assert.True(Has(Evaluate(x86, Media()), "arch", Severity.Stop), "x64 media on an x86 device, whatever the lane");

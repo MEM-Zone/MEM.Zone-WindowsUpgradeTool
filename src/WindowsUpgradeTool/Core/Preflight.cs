@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace WindowsUpgradeTool.Core
@@ -156,9 +157,12 @@ namespace WindowsUpgradeTool.Core
             else
                 Add("disk", Severity.Pass, $"Free space on C: {Text.Gb(d.SystemFreeBytes)}");
 
-            if (o.TempDriveSelected && o.TempDriveRemovable)
+            if (o.TempDriveSelected && o.TempDriveType == DriveType.Removable)
                 Add("tempdrive", Severity.Stop, $"Temp drive {o.TempDrive}: is removable",
                     "Setup keeps its files there across restarts; a removable drive can be unplugged or get another letter. Choose a fixed drive.");
+            else if (o.TempDriveSelected && o.TempDriveType != DriveType.Fixed)
+                Add("tempdrive", Severity.Stop, $"Temp drive {o.TempDrive}: isn't a local disk",
+                    $"It's {DriveKind(o.TempDriveType)}. Setup keeps its files there across restarts, so it needs a fixed disk in this device. Choose a fixed drive.");
             else if (o.TempDriveSelected && o.TempDriveFreeBytes < Thresholds.TempDriveMinFreeBytes)
                 Add("tempdrive", Severity.Stop, $"Temp drive {o.TempDrive}: has {Text.Gb(o.TempDriveFreeBytes)} free",
                     $"{Text.Gb(Thresholds.TempDriveMinFreeBytes)} needed, or the drive isn't ready.");
@@ -228,6 +232,18 @@ namespace WindowsUpgradeTool.Core
                     "The device won't get this year's security updates. Build the ISO again with the current year's key.");
             else
                 add("esu", Severity.Pass, $"ESU keys on media (Year 1–{m.EsuYears})", "Installed and activated after the upgrade, Year 1 first.");
+        }
+
+        private static string DriveKind(DriveType type)
+        {
+            switch (type)
+            {
+                case DriveType.Network: return "a network drive";
+                case DriveType.CDRom: return "a CD/DVD drive";
+                case DriveType.Ram: return "a RAM disk";
+                case DriveType.NoRootDirectory: return "not a drive this run can see (an elevated run doesn't see a user's mapped network drives)";
+                default: return "a drive of unknown type";
+            }
         }
 
         private static bool IsRetailOrOem(string channel) =>
