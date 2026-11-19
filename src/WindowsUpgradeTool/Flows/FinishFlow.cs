@@ -27,6 +27,7 @@ namespace WindowsUpgradeTool.Flows
             /// <summary>The newest LCU failed once; it's retried a single time after ESU is activated.</summary>
             public const string LatestLcuRetried = "LatestLcuRetried";
             public const string Esu = "Esu";
+            public const string LatestDotNet = "LatestDotNet";
         }
 
         /// <summary>
@@ -198,9 +199,10 @@ namespace WindowsUpgradeTool.Flows
             var packagesFile = Path.Combine(Paths.Packages, "packages.json");
             var packages = File.Exists(packagesFile) ? Json.ReadFile<PackageIndex>(packagesFile) : new PackageIndex();
             var latest = packages.FindAll(PackageRoles.LatestLcu);
+            var latestDotNet = packages.FindAll(PackageRoles.LatestDotNet);
             bool activationAttempted = false;
             // This run's failures: the planner moves past them now, and the next hourly run tries them again.
-            bool baseFailed = false, prepFailed = false, latestFailed = false;
+            bool baseFailed = false, prepFailed = false, latestFailed = false, dotNetFailed = false;
 
             for (int round = 0; round < 12; round++)
             {
@@ -229,6 +231,9 @@ namespace WindowsUpgradeTool.Flows
                     LatestLcuRetried = state.IsDone(Step.LatestLcuRetried),
                     HasLatestLcuPackage = latest.Count > 0,
                     LatestLcuUbr = latest.Select(e => e.Ubr).DefaultIfEmpty(0).Max(),
+                    HasLatestDotNetPackage = latestDotNet.Count > 0,
+                    LatestDotNetDone = state.IsDone(Step.LatestDotNet),
+                    LatestDotNetFailed = dotNetFailed,
                     WindowsActivated = Licensing.WindowsActivated(),
                     EsuActivated = state.IsDone(Step.Esu),
                     ActivationAttempted = activationAttempted,
@@ -294,6 +299,23 @@ namespace WindowsUpgradeTool.Flows
                         }
                         Save(state);
                         if (restart) return RequestRestart(state, log, interactive, noRestart);
+                        break;
+
+                    case FinishAction.InstallLatestDotNet:
+                        // One file per .NET version (4.8, 4.8.1): the one this Windows doesn't have reports that it doesn't apply.
+                        bool dotNetRestart = false;
+                        try
+                        {
+                            foreach (var entry in latestDotNet) dotNetRestart |= Install(state, null, entry, log) == PackageResult.RestartRequired;
+                            state.MarkDone(Step.LatestDotNet);
+                        }
+                        catch (ToolException ex)
+                        {
+                            log.Warn(ex.Message + " Carrying on; the next hourly run tries again.");
+                            dotNetFailed = true;
+                        }
+                        Save(state);
+                        if (dotNetRestart) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.Activate:

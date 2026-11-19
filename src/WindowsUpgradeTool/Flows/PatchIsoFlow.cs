@@ -501,7 +501,7 @@ namespace WindowsUpgradeTool.Flows
             var packageDir = Path.Combine(toolDir, "Packages");
             Directory.CreateDirectory(packageDir);
             var onMedia = new PackageIndex();
-            foreach (var role in new[] { PackageRoles.Enablement, PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu, PackageRoles.Checkpoint })
+            foreach (var role in new[] { PackageRoles.Enablement, PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu, PackageRoles.Checkpoint, PackageRoles.LatestDotNet })
             {
                 foreach (var entry in packages.FindAll(role))
                 {
@@ -713,6 +713,10 @@ namespace WindowsUpgradeTool.Flows
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
                 else log.Warn("No public .NET Framework cumulative update (September or October 2025) in the catalog; the image keeps its own.");
+                // The newest one goes beside the image, for devices to install once ESU is activated.
+                var newestRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+                var newest = UpdatePicker.LatestDotNet(newestRows, arch);
+                if (newest != null && newest.Kb != dotNet?.Kb) Add(index, catalog, PackageRoles.LatestDotNet, newest, updates, log);
             }
 
             var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));

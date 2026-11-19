@@ -15,6 +15,8 @@ namespace WindowsUpgradeTool.Core
         public const string EsuPrep = "EsuPrep";
         public const string LatestLcu = "LatestLcu";
         public const string DotNet = "DotNet";
+        /// <summary>Windows 10's newest .NET Framework update, an ESU update: never in the image; devices install it after ESU activation.</summary>
+        public const string LatestDotNet = "LatestDotNet";
         /// <summary>Setup Dynamic Update: newer Setup files and compatibility data, expanded into the media's \sources.</summary>
         public const string SetupDu = "SetupDu";
         /// <summary>Safe OS Dynamic Update: applied to WinRE, which Setup runs the SafeOS phase from.</summary>
@@ -128,22 +130,25 @@ namespace WindowsUpgradeTool.Core
             int deviceUbr, bool esuRequested, Func<string, bool> kbInstalled) =>
             Select(media, lane, image, manifest, deviceUbr, esuRequested, kbInstalled, Target.Win10);
 
-        /// <summary>Windows 11 has no base LCU or ESU preparation; an LCU's checkpoints travel with it.</summary>
+        /// <summary>
+        /// Windows 11 has no base LCU or ESU preparation; an LCU's checkpoints travel with it. Windows 10's newest cumulative
+        /// and .NET updates are ESU updates: staged only for a device getting ESU, which installs them once ESU is activated.
+        /// </summary>
         public static List<PackageEntry> Select(PackageIndex media, Lane lane, ImageInfo image, MediaManifest manifest,
             int deviceUbr, bool esuRequested, Func<string, bool> kbInstalled, Target target)
         {
             bool iso = lane == Lane.Iso && image != null;
             int ubr = iso ? image.SpBuild : deviceUbr;
             var selected = new List<PackageEntry>();
-            foreach (var role in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu })
+            foreach (var role in new[] { PackageRoles.BaseLcu, PackageRoles.EsuPrep, PackageRoles.LatestLcu, PackageRoles.LatestDotNet })
             {
                 if (target == Target.Win11 && role != PackageRoles.LatestLcu) continue;
+                if (target == Target.Win10 && role != PackageRoles.BaseLcu && !esuRequested) continue;
                 foreach (var entry in media.FindAll(role))
                 {
                     if (iso && manifest != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
                     if (role == PackageRoles.BaseLcu && !PatchNeeds.BaseLcu(ubr)) continue;
                     if (role == PackageRoles.LatestLcu && !PatchNeeds.Lcu(entry, ubr)) continue;
-                    if (role == PackageRoles.EsuPrep && !esuRequested) continue;
                     if (!iso && role != PackageRoles.BaseLcu && kbInstalled(entry.Kb)) continue;
                     selected.Add(entry);
                 }

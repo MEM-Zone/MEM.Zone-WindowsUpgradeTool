@@ -503,10 +503,16 @@ namespace WindowsUpgradeTool.Tests
 
             Assert.Equal("5072653,5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 6600, true, none)), "past KB5066791: no base");
             Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 7000, true, kb => kb == "5072653")), "up to date: nothing copied");
-            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 6600, false, none)), "no ESU: no prep package");
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 6600, false, none)), "no ESU: no prep package, no ESU update");
+            Assert.Equal("5066791", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 2006, false, none)), "no ESU: only the public baseline");
             media.Packages[3].Ubr = 0;
-            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, none)), "unknown level: staged, DISM decides");
-            Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, kb => kb == "5136493")), "unknown level but installed");
+            Func<string, bool> prepIn = kb => kb == "5072653";
+            Assert.Equal("5136493", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, true, prepIn)), "unknown level: staged, DISM decides");
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, true, kb => prepIn(kb) || kb == "5136493")), "unknown level but installed");
+            media.Packages.Add(new PackageEntry { Role = PackageRoles.LatestDotNet, Kb = "5135000", File = "ndp48" });
+            media.Packages.Add(new PackageEntry { Role = PackageRoles.LatestDotNet, Kb = "5135000", File = "ndp481" });
+            Assert.Equal("5135000,5135000", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, true, kb => prepIn(kb) || kb == "5136493")), "newest .NET: both files, for ESU");
+            Assert.Equal("", Kbs(Staging.Select(media, Lane.FinishOnly, null, null, 9000, false, none)), "newest .NET: not without ESU");
         }
 
         public static void CheckFixesMatchPreflightIds()
@@ -803,6 +809,25 @@ namespace WindowsUpgradeTool.Tests
             noEsuYet.ActivationAttempted = true;
             Assert.Equal(FinishAction.Complete, FinishPlanner.Next(noEsuYet).Action, "no ESU licence yet: the newest LCU waits");
             Assert.True(FinishPlanner.Next(noEsuYet).Pending != null, "and it retries hourly");
+            noEsuYet.HasLatestDotNetPackage = true;
+            Assert.Equal(FinishAction.Complete, FinishPlanner.Next(noEsuYet).Action, "the newest .NET waits for ESU too");
+            noEsuYet.EsuActivated = true;
+            Assert.Equal(FinishAction.InstallLatestLcu, FinishPlanner.Next(noEsuYet).Action, "ESU activated: the newest LCU first");
+            noEsuYet.LatestLcuDone = true;
+            noEsuYet.Ubr = 7850;
+            noEsuYet.LatestLcuUbr = 7850;
+            Assert.Equal(FinishAction.InstallLatestDotNet, FinishPlanner.Next(noEsuYet).Action, "then the newest .NET");
+            noEsuYet.LatestDotNetFailed = true;
+            Assert.True(FinishPlanner.Next(noEsuYet).Pending.Contains(".NET"), "a failed .NET update is retried hourly");
+
+            var withoutEsu = Inputs(ubr: 6456);
+            withoutEsu.EsuRequested = false;
+            withoutEsu.HasLatestLcuPackage = true;
+            withoutEsu.HasLatestDotNetPackage = true;
+            withoutEsu.WindowsActivated = true;
+            withoutEsu.ActivationAttempted = true;
+            var stops = FinishPlanner.Next(withoutEsu);
+            Assert.True(stops.Action == FinishAction.Complete && stops.Pending == null, "no ESU: Windows 10 stops at KB5066791, no ESU updates");
         }
 
         public static void PlannerFailedPrerequisitesDontBlockActivation()

@@ -139,7 +139,7 @@ namespace WindowsUpgradeTool.Core
             var present = new HashSet<string>(index.Packages.Select(p => p.Role));
             // Checkpoints belong to the cumulative update they came with: never pair the Catalog's LCU with a folder's checkpoints.
             if (present.Contains(PackageRoles.LatestLcu)) present.Add(PackageRoles.Checkpoint);
-            return found.Packages.Where(e => !present.Contains(e.Role) && !(noDotNet && e.Role == PackageRoles.DotNet)).ToList();
+            return found.Packages.Where(e => !present.Contains(e.Role) && !(noDotNet && (e.Role == PackageRoles.DotNet || e.Role == PackageRoles.LatestDotNet))).ToList();
         }
 
         /// <summary>

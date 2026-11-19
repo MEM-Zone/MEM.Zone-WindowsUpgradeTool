@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum FinishAction { WaitForRestart, WaitForSetup, Fail, InstallBaseLcu, InstallEsuPrep, InstallLatestLcu, Activate, Complete }
+    public enum FinishAction { WaitForRestart, WaitForSetup, Fail, InstallBaseLcu, InstallEsuPrep, InstallLatestLcu, InstallLatestDotNet, Activate, Complete }
 
     public sealed class FinishInputs
     {
@@ -36,6 +36,11 @@ namespace WindowsUpgradeTool.Core
         public bool HasLatestLcuPackage { get; set; }
         /// <summary>The UBR the newest LCU brings; 0 when unknown.</summary>
         public int LatestLcuUbr { get; set; }
+        /// <summary>Windows 10's newest .NET Framework update, an ESU update like the newest LCU.</summary>
+        public bool HasLatestDotNetPackage { get; set; }
+        public bool LatestDotNetDone { get; set; }
+        /// <summary>This run only, like <see cref="BaseLcuFailed"/>.</summary>
+        public bool LatestDotNetFailed { get; set; }
         public bool WindowsActivated { get; set; }
         public bool EsuActivated { get; set; }
         /// <summary>Activation already ran in this run: don't loop on an activation that can't succeed yet.</summary>
@@ -62,8 +67,9 @@ namespace WindowsUpgradeTool.Core
     /// <summary>
     /// Decides the next post-upgrade step from the device state. Restarts are detected from the last boot time. Windows 10
     /// follows Microsoft's ESU order: KB5066791 or later, then KB5072653 and a restart, then activation (Windows by KMS, ESU
-    /// by MAK), and only then the newest cumulative update, which is an ESU update and needs the ESU licence. Windows 11
-    /// has no ESU: the newest cumulative update when the image lacked it, and activation.
+    /// by MAK), and only after a successful ESU activation the newest cumulative and .NET updates, which are ESU updates and
+    /// fail without the licence. Without ESU, Windows 10 stops at KB5066791. Windows 11 has no ESU: the newest cumulative
+    /// update when the image lacked it, and activation.
     /// </summary>
     public static class FinishPlanner
     {
@@ -107,9 +113,6 @@ namespace WindowsUpgradeTool.Core
                 // KB5066791 is public; the newer Windows 10 cumulative updates are ESU updates, so they come after ESU activation.
                 if (i.HasBaseLcuPackage && !i.BaseLcuDone && !i.BaseLcuFailed)
                     return new FinishDecision { Action = FinishAction.InstallBaseLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}." };
-                // Without ESU there's no licence to wait for: the newest one is the only other way up.
-                if (!esu && i.HasLatestLcuPackage && !i.LatestLcuDone && !i.LatestLcuFailed)
-                    return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"Below KB{Thresholds.BaseLcuKb}; no ESU." };
                 esuBlocked = i.BaseLcuFailed ? $"KB{Thresholds.BaseLcuKb} didn't install; install it via WSUS or Windows Update"
                     : i.BaseLcuDone || i.LatestLcuDone ? $"a cumulative update was installed but the build is still {i.Build}.{i.Ubr}; install updates via WSUS or Windows Update"
                     : $"waiting for KB{Thresholds.BaseLcuKb} or later from WSUS or Windows Update";
@@ -126,19 +129,23 @@ namespace WindowsUpgradeTool.Core
             if (!i.ActivationAttempted && (!i.WindowsActivated || (esuPossible && !i.EsuActivated)))
                 return new FinishDecision { Action = FinishAction.Activate, EsuBlockedReason = esu ? esuBlocked : null };
 
-            bool lcuAllowed = !esu || i.EsuActivated;
+            // Windows 10's newest updates are ESU updates: only after a successful ESU activation, never without ESU.
+            bool newestAllowed = !windows10 || (esu && i.EsuActivated);
             bool lcuShort = i.HasLatestLcuPackage && i.LatestLcuDone && i.LatestLcuUbr > 0 && i.Ubr < i.LatestLcuUbr;
-            if (lcuAllowed && i.HasLatestLcuPackage && !i.LatestLcuDone && !i.LatestLcuFailed)
+            if (newestAllowed && i.HasLatestLcuPackage && !i.LatestLcuDone && !i.LatestLcuFailed)
                 return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = "Newest cumulative update." };
             // DISM can accept it and the restart still roll it back: the build is what shows it took. One more try.
-            if (lcuAllowed && lcuShort && !i.LatestLcuRetried && !i.LatestLcuFailed)
+            if (newestAllowed && lcuShort && !i.LatestLcuRetried && !i.LatestLcuFailed)
                 return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"The newest cumulative update didn't take ({i.Build}.{i.Ubr}, expected {i.LatestLcuUbr}); trying once more." };
+            if (newestAllowed && i.HasLatestDotNetPackage && !i.LatestDotNetDone && !i.LatestDotNetFailed)
+                return new FinishDecision { Action = FinishAction.InstallLatestDotNet, Reason = "Newest .NET Framework update." };
 
             // A failed install is retried at the next hourly run: it may have been a moment's problem.
             var pending = !i.WindowsActivated ? "Windows activation pending"
                 : esu && !i.EsuActivated ? esuBlocked ?? "ESU activation pending"
                 : i.BaseLcuFailed ? $"KB{Thresholds.BaseLcuKb} didn't install"
                 : i.LatestLcuFailed ? "the newest cumulative update didn't install"
+                : i.LatestDotNetFailed ? "the newest .NET Framework update didn't install"
                 : null;
             return new FinishDecision
             {
