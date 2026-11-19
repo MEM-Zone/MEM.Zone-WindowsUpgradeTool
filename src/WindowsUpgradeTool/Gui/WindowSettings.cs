@@ -36,6 +36,8 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Build ISO's Windows version and the stock ISO chosen for each.</summary>
         [DataMember(Order = 18)] public string BuildTarget { get; set; }
         [DataMember(Order = 19)] public string SourceIsoWin11 { get; set; }
+        /// <summary>The details' output height the operator dragged to; 0: the default.</summary>
+        [DataMember(Order = 20)] public double OutputHeight { get; set; }
 
         public static WindowSettings Load()
         {

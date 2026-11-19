@@ -7,6 +7,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WindowsUpgradeTool.Core;
@@ -126,6 +128,7 @@ namespace WindowsUpgradeTool.Gui
             InitializeComponent();
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
+            if (_settings.OutputHeight >= OutputMinHeight) TxtOutput.Height = _settings.OutputHeight;
             InitDevice();
             InitBuild();
             InitResults();
@@ -164,12 +167,35 @@ namespace WindowsUpgradeTool.Gui
             base.OnClosing(e);
         }
 
+        private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e) => FitRunCard();
+
         /// <summary>
-        /// The progress card never takes more than about half the column: the page below keeps room and scrolls, and the
-        /// card's own details scroll inside it.
+        /// The progress card takes about half the column, so the page below keeps room and scrolls; with its details open it
+        /// may take most of it, so a taller output shows instead of scrolling inside the card.
         /// </summary>
-        private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e) =>
-            RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * 0.55);
+        private void FitRunCard() => RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * (TglDetails.IsChecked == true ? 0.9 : 0.55));
+
+        private const double OutputDefaultHeight = 170;
+        private const double OutputMinHeight = 120;
+
+        /// <summary>The output's height, kept for the next start; never taller than the column can show.</summary>
+        private void ResizeOutput(double height)
+        {
+            var max = Math.Max(OutputMinHeight, MainColumn.ActualHeight - 160);
+            TxtOutput.Height = Math.Max(OutputMinHeight, Math.Min(max, height));
+            _settings.OutputHeight = TxtOutput.Height;
+        }
+
+        private void GripOutput_DragDelta(object sender, DragDeltaEventArgs e) => ResizeOutput(TxtOutput.Height + e.VerticalChange);
+
+        private void GripOutput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Down && e.Key != Key.Up) return;
+            ResizeOutput(TxtOutput.Height + (e.Key == Key.Down ? 24 : -24));
+            e.Handled = true;
+        }
+
+        private void GripOutput_DoubleClick(object sender, MouseButtonEventArgs e) => ResizeOutput(OutputDefaultHeight);
 
         /// <summary>WPF doesn't keep a window on screen: on a small display the window shrinks and its pages scroll.</summary>
         private void FitScreen()
@@ -520,6 +546,7 @@ namespace WindowsUpgradeTool.Gui
             bool open = TglDetails.IsChecked == true;
             PnlDetails.Visibility = Show(open);
             TglDetails.Content = open ? "Hide Details" : "Show Details";
+            FitRunCard();
             // As in the mockup: the build's own lists fold away while the output is open.
             TglSteps.IsChecked = TglThisBuild.IsChecked = !open;
         }

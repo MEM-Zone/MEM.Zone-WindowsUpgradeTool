@@ -155,6 +155,31 @@
                 <TextBlock Text="Steps, messages and DISM output · newest at the bottom" Style="{StaticResource Sub}"/>
               </DockPanel>
               <TextBox x:Name="TxtOutput" Style="{StaticResource LogBox}" Height="170" Margin="0,6,0,0" AutomationProperties.Name="Output"/>
+              <!-- Drag down for a taller output (arrow keys too); double-click goes back to the default height. -->
+              <Thumb x:Name="GripOutput" Height="12" Cursor="SizeNS" Focusable="True" FocusVisualStyle="{x:Null}" ToolTip="Drag to resize the output"
+                     AutomationProperties.Name="Resize output" DragDelta="GripOutput_DragDelta" KeyDown="GripOutput_KeyDown"
+                     MouseDoubleClick="GripOutput_DoubleClick">
+                <Thumb.Template>
+                  <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent">
+                      <Rectangle x:Name="Bar" Width="36" Height="4" RadiusX="2" RadiusY="2" Fill="{StaticResource Secondary}" Opacity="0.45"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Bar" Property="Opacity" Value="0.8"/>
+                      </Trigger>
+                      <Trigger Property="IsDragging" Value="True">
+                        <Setter TargetName="Bar" Property="Opacity" Value="1"/>
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter TargetName="Bar" Property="Fill" Value="{StaticResource Accent}"/>
+                        <Setter TargetName="Bar" Property="Opacity" Value="1"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
             </StackPanel>
           </Border>
         </StackPanel>
