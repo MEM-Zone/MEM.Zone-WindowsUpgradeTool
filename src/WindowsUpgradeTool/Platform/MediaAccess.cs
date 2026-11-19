@@ -247,7 +247,7 @@ for ($i = 0; $i -lt 40 -and -not $letter; $i++) {{
 $p = {Proc.Ps(imagePath)}
 Get-WindowsImage -ImagePath $p | ForEach-Object {{
   $d = Get-WindowsImage -ImagePath $p -Index $_.ImageIndex
-  ""IMG|$($d.ImageIndex)|$($d.EditionId)|$($d.Architecture)|$($d.Version)|$($d.SPBuild)|$(($d.Languages) -join ',')""
+  ""IMG|$($d.ImageIndex)|$($d.EditionId)|$($d.Architecture)|$($d.Version)|$($d.SPBuild)|$(($d.Languages) -join ',')|$($d.DefaultLanguageIndex)""
 }}";
             var images = Parsers.ParseImageLines(Proc.PowerShell(script, log));
             foreach (var image in images) log.Detail("Image " + image);

@@ -391,6 +391,10 @@ namespace WindowsUpgradeTool.Tests
             var more = Parsers.ParseImageLines("IMG|1|Professional|x64|10.0.19045|6575|de-DE,en-US (Default)\nIMG|2|Professional|x64|10.0.19045|6575|de-DE,en-US\n");
             Assert.Equal("en-US", more[0].DefaultLanguage, "marked, not first");
             Assert.True(more[1].DefaultLanguage == null, "several, none marked: unknown");
+            var indexed = Parsers.ParseImageLines("IMG|1|Professional|x64|10.0.19045|6575|de-DE,en-US|1\nIMG|2|Professional|x64|10.0.19045|6575|de-DE,en-US (Default)|\nIMG|3|Professional|x64|10.0.19045|6575|de-DE,en-US|7\n");
+            Assert.Equal("en-US", indexed[0].DefaultLanguage, "DefaultLanguageIndex");
+            Assert.Equal("en-US", indexed[1].DefaultLanguage, "empty index: the marker");
+            Assert.True(indexed[2].DefaultLanguage == null, "an index outside the list isn't trusted");
             Assert.Equal("x86", Parsers.NormalizeArchitecture("0"), "x86");
         }
 

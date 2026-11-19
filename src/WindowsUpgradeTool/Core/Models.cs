@@ -54,7 +54,7 @@ namespace WindowsUpgradeTool.Core
         public int Build { get; set; }
         public int SpBuild { get; set; }
         public List<string> Languages { get; set; } = new List<string>();
-        /// <summary>The language DISM marks "(Default)", or the only one; null when several are listed and none is marked.</summary>
+        /// <summary>The language DISM names the default (by index or "(Default)"), or the only one; null when DISM doesn't say.</summary>
         public string DefaultLanguage { get; set; }
 
         public override string ToString() =>

@@ -35,8 +35,10 @@ namespace WindowsUpgradeTool.Core
     public static class Parsers
     {
         /// <summary>
-        /// Lines written by the Get-WindowsImage script: IMG|index|editionId|architecture|version|spBuild|lang1,lang2.
-        /// Architecture comes as the enum name or its number depending on the Dism module version.
+        /// Lines written by the Get-WindowsImage script: IMG|index|editionId|architecture|version|spBuild|lang1,lang2|defaultLanguageIndex.
+        /// Architecture comes as the enum name or its number depending on the Dism module version. The default language
+        /// index can be empty (unverified that every Dism module has DefaultLanguageIndex); then a language marked
+        /// "(Default)" counts, or the only one.
         /// </summary>
         public static List<ImageInfo> ParseImageLines(string output)
         {
@@ -49,7 +51,9 @@ namespace WindowsUpgradeTool.Core
                 if (f.Length < 7) throw new FormatException("Malformed image line: " + line);
                 var listed = f[6].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
                 string Plain(string language) => language.Replace("(Default)", "").Trim();
-                var marked = listed.FirstOrDefault(l => l.Contains("(Default)"));
+                var marked = f.Length > 7 && int.TryParse(f[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 && index < listed.Count
+                    ? listed[index]
+                    : listed.FirstOrDefault(l => l.Contains("(Default)"));
                 images.Add(new ImageInfo
                 {
                     Index = int.Parse(f[1], CultureInfo.InvariantCulture),
