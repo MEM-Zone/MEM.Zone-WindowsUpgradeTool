@@ -75,6 +75,14 @@ namespace WindowsUpgradeTool.Core
             }
         }
 
+        /// <summary>
+        /// Windows' own architecture from the process environment, null when it's missing. Under WOW64 (this exe runs as
+        /// emulated x86 on Windows 10 on ARM) the native one is in PROCESSOR_ARCHITEW6432; a native process has it in
+        /// PROCESSOR_ARCHITECTURE.
+        /// </summary>
+        public static string OsArchitecture(string processorArchitecture, string processorArchitew6432) =>
+            NormalizeArchitecture(string.IsNullOrWhiteSpace(processorArchitew6432) ? processorArchitecture : processorArchitew6432);
+
         /// <summary>"10.0.19045" or "10.0.19045.2006" → 19045.</summary>
         public static int BuildFromVersion(string version)
         {

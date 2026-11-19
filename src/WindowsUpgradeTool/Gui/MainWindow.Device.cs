@@ -83,7 +83,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 SystemProbe.ReadVersion(out var edition, out _, out var build, out var ubr);
                 var language = new CultureInfo(Native.GetSystemDefaultUILanguage());
-                var arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
+                var arch = SystemProbe.Architecture();
                 TxtDeviceName.Text = Environment.MachineName;
                 TxtDeviceOs.Text = $"Windows 10 {EditionName(edition)} {build}.{ubr} · {arch} · {language.DisplayName}";
                 TxtFree.Text = Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";

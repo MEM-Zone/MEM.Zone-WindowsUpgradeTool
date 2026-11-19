@@ -24,7 +24,7 @@ namespace WindowsUpgradeTool.Platform
             d.InstallationType = installationType;
             d.Build = build;
             d.Ubr = ubr;
-            d.Is64Bit = Environment.Is64BitOperatingSystem;
+            d.Architecture = Architecture();
             d.UiLanguage = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
             d.LicenseChannel = Licensing.WindowsChannel(log);
 
@@ -59,8 +59,21 @@ namespace WindowsUpgradeTool.Platform
                 ServiceController.GetServices().Concat(ServiceController.GetDevices()).Select(s => s.ServiceName).ToList());
             var system = new DriveInfo(Paths.SystemDriveRoot);
             d.SystemFreeBytes = system.AvailableFreeSpace;
-            d.Win11 = Win11(log, system.TotalSize, d.Is64Bit);
+            d.Win11 = Win11(log, system.TotalSize, Environment.Is64BitOperatingSystem);
             return d;
+        }
+
+        /// <summary>
+        /// x86, x64 or arm64. Not Environment.Is64BitOperatingSystem: on Windows 10 on ARM this exe runs as emulated x86 and
+        /// that reports 64-bit, which reads as x64 and lets x64 media through.
+        /// </summary>
+        public static string Architecture()
+        {
+            var arch = Parsers.OsArchitecture(Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"),
+                Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432"));
+            if (string.IsNullOrWhiteSpace(arch))
+                throw new ToolException("Windows' architecture is unknown: PROCESSOR_ARCHITECTURE is missing from this process's environment. Run the tool from a normal command prompt or session.");
+            return arch;
         }
 
         /// <summary>The Windows 11 requirements alone, for prepare-win11.</summary>

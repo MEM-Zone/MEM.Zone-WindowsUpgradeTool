@@ -101,7 +101,8 @@ namespace WindowsUpgradeTool.Core
         public string EditionId { get; set; }
         public int Build { get; set; }
         public int Ubr { get; set; }
-        public bool Is64Bit { get; set; }
+        /// <summary>Windows' architecture as image architectures are named: x86, x64 or arm64.</summary>
+        public string Architecture { get; set; }
         public string UiLanguage { get; set; }
         public string LicenseChannel { get; set; }
         public string KmsHost { get; set; }
@@ -120,8 +121,6 @@ namespace WindowsUpgradeTool.Core
         public string ThirdPartyEncryption { get; set; }
         public long SystemFreeBytes { get; set; }
         public Win11Facts Win11 { get; set; }
-
-        public string Architecture => Is64Bit ? "x64" : "x86";
     }
 
     public sealed class MediaFacts

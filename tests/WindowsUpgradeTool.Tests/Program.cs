@@ -103,7 +103,7 @@ namespace WindowsUpgradeTool.Tests
         private static DeviceFacts Device(string edition = "Professional", int build = 19044, int ubr = 2006) => new DeviceFacts
         {
             ComputerName = "PC1", IsAdmin = true, InstallationType = "Client", EditionId = edition, Build = build, Ubr = ubr,
-            Is64Bit = true, UiLanguage = "en-US", LicenseChannel = "Volume:GVLK", KmsHost = "kms.contoso.com:1688", KmsReachable = true,
+            Architecture = "x64", UiLanguage = "en-US", LicenseChannel = "Volume:GVLK", KmsHost = "kms.contoso.com:1688", KmsReachable = true,
             EsuEndpointReachable = true, SystemFreeBytes = 50 * Thresholds.GiB,
             Win11 = new Win11Facts { Is64Bit = true, TpmMajorVersion = 0 },
         };
@@ -249,8 +249,25 @@ namespace WindowsUpgradeTool.Tests
         public static void PreflightImageArchitecture()
         {
             var d = Device();
-            d.Is64Bit = false;
+            d.Architecture = "x86";
             Assert.True(Has(Evaluate(d, Media()), "image", Severity.Stop), "x86 device, x64 media");
+
+            var arm = Device();
+            arm.Architecture = "arm64";
+            Assert.True(Has(Evaluate(arm, Media()), "image", Severity.Stop), "ARM64 device, x64 media (ISO lane)");
+            var armFinish = Device(build: 19045, ubr: 6456);
+            armFinish.Architecture = "arm64";
+            Assert.True(Has(Evaluate(armFinish, Media()), "arch", Severity.Stop), "ARM64 device, x64 media (finish lane)");
+        }
+
+        public static void OsArchitectureFromTheEnvironment()
+        {
+            Assert.Equal("arm64", Parsers.OsArchitecture("x86", "ARM64"), "emulated x86 process on Windows 10 on ARM");
+            Assert.Equal("x64", Parsers.OsArchitecture("x86", "AMD64"), "32-bit process on x64 Windows");
+            Assert.Equal("x64", Parsers.OsArchitecture("AMD64", null), "64-bit process on x64 Windows");
+            Assert.Equal("arm64", Parsers.OsArchitecture("ARM64", ""), "native process on ARM64 Windows");
+            Assert.Equal("x86", Parsers.OsArchitecture("x86", null), "32-bit Windows");
+            Assert.True(Parsers.OsArchitecture(null, null) == null, "missing environment stays unknown");
         }
 
         public static void PreflightResourceGates()
@@ -970,7 +987,7 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(Has(Evaluate(Device(), Media(), new PreflightOptions { TempDrive = "E", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveRemovable = true }),
                 "tempdrive", Severity.Stop), "Setup's files can't live on a removable drive");
             var x86 = Device(build: 19045, ubr: 6456);
-            x86.Is64Bit = false;
+            x86.Architecture = "x86";
             Assert.True(Has(Evaluate(x86, Media()), "arch", Severity.Stop), "x64 media on an x86 device, whatever the lane");
             Assert.True(!Has(Evaluate(Device(build: 19045, ubr: 6456), Media()), "arch", Severity.Stop), "matching architecture");
         }
