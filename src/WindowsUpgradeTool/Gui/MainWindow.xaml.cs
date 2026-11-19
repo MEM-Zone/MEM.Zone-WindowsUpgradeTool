@@ -234,14 +234,12 @@ namespace WindowsUpgradeTool.Gui
             PageStatus.Visibility = Show(page == Page.Status);
             PageResultsSetup.Visibility = Show(page == Page.ResultsSetup);
             PageResults.Visibility = Show(page == Page.Results);
-            PageDeviceDetail.Visibility = Show(page == Page.DeviceDetail);
             PageBuildSetup.Visibility = Show(page == Page.BuildSetup);
             PageBuildRunning.Visibility = Show(page == Page.BuildRunning);
             PageBuildReady.Visibility = Show(page == Page.BuildReady);
 
             TxtTitle.Text = page == Page.Device ? "This Device" : page == Page.Status ? "Status"
-                : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : page == Page.DeviceDetail ? _detailComputer : "Build ISO";
-            BtnBack.Visibility = TagReadOnly.Visibility = BtnDeviceExport.Visibility = Show(page == Page.DeviceDetail);
+                : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : "Build ISO";
             BoxTarget.Visibility = BtnMore.Visibility = Show(page == Page.Device);
             BtnExportLogs.Visibility = Show(page == Page.Status);
             BtnShowLog.Visibility = Show(page == Page.Status || page == Page.Device);
@@ -418,7 +416,7 @@ namespace WindowsUpgradeTool.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs, BtnDeviceExport })
+            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs })
                 element.IsEnabled = !busy;
             UpdateGate();
             RunCard.Visibility = Visibility.Visible;

@@ -23,6 +23,7 @@ namespace WindowsUpgradeTool.Gui
         public string Build => Status.Build;
         public string Method => Status.Method;
         public string Updated { get; set; }
+        public string Summary => string.Join(" · ", new[] { Label, Build }.Where(p => !string.IsNullOrEmpty(p)));
     }
 
     /// <summary>
@@ -230,7 +231,7 @@ namespace WindowsUpgradeTool.Gui
             LstDevices.ItemsSource = shown;
             TxtNoDevices.Text = _devices.Count == 0 ? "No device has reported yet." : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
-            TxtResultsHint.Text = "Double-click a device for its timeline and logs";
+            TxtResultsHint.Text = shown.Count > 0 ? "Select a device to see what happened" : "";
             if (shown.Count > 0) LstDevices.SelectedIndex = 0;
             ShowSelected();
         }
@@ -262,36 +263,15 @@ namespace WindowsUpgradeTool.Gui
 
         private void LstDevices_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowSelected();
 
+        /// <summary>The selected device's timeline, facts and logs show beside the list: one click, no page to go back from.</summary>
         private void ShowSelected()
         {
-            var row = LstDevices.SelectedItem as DeviceRow;
-            PnlSelected.Visibility = Show(row != null);
-            if (row == null) return;
-            var d = row.Status;
-            ImgSelected.Source = row.Glyph;
-            TxtSelTitle.Text = $"{d.Computer}: {d.Label.ToLowerInvariant()}";
-            TxtSelDetail.Text = d.Detail;
-            TxtSelSub.Text = string.Join(" · ", new[] { d.Build, d.Method, Ago(d.UpdatedUtc) }.Where(p => !string.IsNullOrEmpty(p)));
-        }
-
-        private void LstDevices_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        {
             if (LstDevices.SelectedItem is DeviceRow row) OpenDevice(row.Computer);
-        }
-
-        private void LstDevices_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter && LstDevices.SelectedItem is DeviceRow row) OpenDevice(row.Computer);
-        }
-
-        private void BtnOpenDevice_Click(object sender, RoutedEventArgs e)
-        {
-            if (LstDevices.SelectedItem is DeviceRow row) OpenDevice(row.Computer);
-        }
-
-        private void BtnSelectedExport_Click(object sender, RoutedEventArgs e)
-        {
-            if (LstDevices.SelectedItem is DeviceRow row) ExportDevice(row.Computer);
+            else
+            {
+                _detailComputer = null;
+                PnlDeviceDetail.Visibility = Visibility.Collapsed;
+            }
         }
 
         /// <summary>Only a folder directly under the results location, whatever the files say.</summary>
@@ -332,6 +312,7 @@ namespace WindowsUpgradeTool.Gui
             var status = FleetResults.Of(computer, result, readiness);
 
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
+            TxtDetailComputer.Text = computer;
             TxtDetailTitle.Text = DetailTitle(status.Status);
             TxtDetailSub.Text = string.Join(" · ", new[]
             {
@@ -365,7 +346,8 @@ namespace WindowsUpgradeTool.Gui
             TxtDetailFrom.Text = "From " + folder;
             FillLogs(CmbDetailLogs, new[] { folder });
             if (CmbDetailLogs.Items.Count == 0) TxtDetailLog.Text = "This device hasn't copied any logs here.";
-            ShowPage(Page.DeviceDetail);
+            PnlDeviceDetail.Visibility = Visibility.Visible;
+            PnlDeviceDetail.ScrollToTop();
         }
 
         private static string DetailTitle(string status)
@@ -409,6 +391,5 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnDeviceExport_Click(object sender, RoutedEventArgs e) => ExportDevice(_detailComputer);
 
-        private void BtnBack_Click(object sender, RoutedEventArgs e) => ShowPage(Page.Results);
     }
 }
