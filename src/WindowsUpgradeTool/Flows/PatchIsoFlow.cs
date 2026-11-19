@@ -42,6 +42,8 @@ namespace WindowsUpgradeTool.Flows
 
             var outDir = Path.GetFullPath(o.Out);
             Directory.CreateDirectory(outDir);
+            // Before the build folder is touched, and held to the very end: a second build would share it and the downloads.
+            using var buildLock = LockOutputFolder(outDir);
             var free = new DriveInfo(Path.GetPathRoot(outDir)).AvailableFreeSpace;
             if (free < WorkFreeBytes) throw new ToolException($"{outDir} has {Text.Gb(free)} free; patch-iso needs {Text.Gb(WorkFreeBytes)}.");
 
@@ -274,6 +276,10 @@ namespace WindowsUpgradeTool.Flows
                     try
                     {
                         if (KeepCheckpointsOnly(work)) log.Info("The finished copy, export and recovery environment are kept: the next build starts from them.");
+                    }
+                    catch (ToolException ex)
+                    {
+                        log.Warn(ex.Message);
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
@@ -579,6 +585,24 @@ namespace WindowsUpgradeTool.Flows
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
         }
 
+        /// <summary>
+        /// A file in the output folder, open with no sharing for the whole build: another build into the same folder can't open
+        /// it and stops. Windows closes and deletes it when this build ends, however it ends.
+        /// </summary>
+        private static FileStream LockOutputFolder(string outDir)
+        {
+            try
+            {
+                return new FileStream(Path.Combine(outDir, "WindowsUpgradeTool-build.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                    FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            // ERROR_SHARING_VIOLATION: another build holds it. Any other failure is reported as it is.
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32)
+            {
+                throw new ToolException($"Another build is already running into {outDir}. Wait for it to finish, or choose another output folder.");
+            }
+        }
+
         private static void ResetWorkFolder(string work, string mount, Logger log)
         {
             // /Cleanup-Mountpoints doesn't unmount images still mounted: both of this tool's mount folders are discarded first.
@@ -629,8 +653,17 @@ namespace WindowsUpgradeTool.Flows
             foreach (var entry in Directory.EnumerateFileSystemEntries(work).ToList())
             {
                 if (keep.Contains(Path.GetFileName(entry))) continue;
-                if (Directory.Exists(entry)) Fs.DeleteDirectoryIfExists(entry);
-                else Fs.DeleteFileIfExists(entry);
+                try
+                {
+                    if (Directory.Exists(entry)) Fs.DeleteDirectoryIfExists(entry);
+                    else Fs.DeleteFileIfExists(entry);
+                }
+                // Named here: Windows's own message may name a file deep inside, or nothing. A still-mounted image is the usual cause.
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    throw new ToolException($"Couldn't delete {entry} from the build folder: {ex.Message} Close any program or Explorer window using it, " +
+                                            "or restart Windows if an image is still mounted there, then build again.", ex);
+                }
             }
             return keep.Count > 0;
         }
