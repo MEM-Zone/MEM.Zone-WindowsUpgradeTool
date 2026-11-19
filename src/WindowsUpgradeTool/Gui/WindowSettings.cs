@@ -41,6 +41,8 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The deployment share this computer last created, so a new build can update it in one click.</summary>
         [DataMember(Order = 21)] public string DeployShareFolder { get; set; }
         [DataMember(Order = 22)] public string DeployShareName { get; set; }
+        /// <summary>Build ISO's "Update the boot image" switch.</summary>
+        [DataMember(Order = 23)] public bool BootImage { get; set; }
 
         public static WindowSettings Load()
         {

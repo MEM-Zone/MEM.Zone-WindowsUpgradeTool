@@ -620,6 +620,22 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Arch", "arm64" }).Error.Contains("/Arch"), "x64 or x86");
         }
 
+        public static void BootImageTakesTheImagesUpdate()
+        {
+            var win10 = new PackageIndex();
+            win10.Packages.Add(new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5136493" });
+            win10.Packages.Add(new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791" });
+            Assert.Equal("5066791", win10.BootImageUpdate().Kb, "Windows 10: the images' KB5066791, not the ESU update devices install later");
+            var win11 = new PackageIndex();
+            win11.Packages.Add(new PackageEntry { Role = PackageRoles.Checkpoint, Kb = "5043080" });
+            win11.Packages.Add(new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5132061" });
+            Assert.Equal("5132061", win11.BootImageUpdate().Kb, "Windows 11: the cumulative update, not its checkpoint");
+            var manifest = new MediaManifest { UpdatesApplied = new List<string> { "Professional:KB5066791", "Setup:KB5066792" } };
+            Assert.True(!manifest.BootImageUpdated(), "the Windows images and Setup aren't the boot image");
+            manifest.UpdatesApplied.Add("WinPE:KB5066791");
+            Assert.True(manifest.BootImageUpdated(), "the WinPE entry says so");
+        }
+
         public static void FolderCheckpointsAreTheTargets()
         {
             var others = new List<PackageEntry>

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11 }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot }
 
     public static class ExitCode
     {
@@ -36,6 +36,8 @@ namespace WindowsUpgradeTool.Core
         public bool Yes { get; set; }
         /// <summary>boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (bcdboot /bootex, KB5025885).</summary>
         public bool BootEx { get; set; }
+        /// <summary>patch-iso: also service boot.wim, for the bootable stick.</summary>
+        public bool BootImage { get; set; }
         public bool NoRestart { get; set; }
         public string Out { get; set; }
         public string MsuFolder { get; set; }
@@ -97,9 +99,10 @@ Usage:
                                                                           WindowsUpgradeTool$); devices report to its Results folder
   WindowsUpgradeTool stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
   WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
+  WindowsUpgradeTool update-boot /ISO <built iso>                          Service a built ISO's boot image only, for the bootable stick
   WindowsUpgradeTool patch-iso /ISO <stock 22H2 or 26H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
                                /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
-                               [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
+                               [/NoDotNet] [/BootImage] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
   /Target         What check, scan and upgrade move this device to: Win10 (default: Windows 10 22H2 with ESU) or Win11
                   (Windows 11 26H2: every source takes the full-media upgrade, Home becomes Pro, LTSB/LTSC can't; no ESU).
@@ -135,6 +138,9 @@ Usage:
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.
   /MsuFolder      A folder of .msu packages, for networks without the Catalog. Windows 11: one cumulative update with its
                   checkpoints and nothing else, as Microsoft requires; the Catalog, when reachable, confirms the checkpoints.
+  /BootImage      patch-iso: also service the boot image (boot.wim) as Microsoft's media script does, for the bootable
+                  stick on devices with Secure Boot's boot manager changes (KB5025885). About 20 minutes more; in-place
+                  upgrades don't use it. update-boot does it later for a built ISO.
   /BootEx        boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (KB5025885), for devices
                   with Secure Boot's 2023 certificate; devices without it don't start such a stick.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
@@ -184,6 +190,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "yes": case "y": o.Yes = true; break;
                     case "norestart": o.NoRestart = true; break;
                     case "bootex": o.BootEx = true; break;
+                    case "bootimage": o.BootImage = true; break;
                     case "out": if (!Value(args, ref i, out var output)) return Missing(o, a); o.Out = output; break;
                     case "msufolder": if (!Value(args, ref i, out var msu)) return Missing(o, a); o.MsuFolder = msu; break;
                     case "nocatalog": o.NoCatalog = true; break;
@@ -260,7 +267,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
         public static string Validate(Options o)
         {
             bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
-                            || o.Command == Command.Stick || o.Command == Command.BootStick
+                            || o.Command == Command.Stick || o.Command == Command.BootStick || o.Command == Command.UpdateBoot
                             || (o.Command == Command.PatchIso && !o.FromMicrosoft);
             if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
                 return o.Command == Command.PatchIso ? "/ISO is required (or /FromMicrosoft as a last resort)." : "/ISO is required.";
@@ -269,6 +276,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required for patch-iso.";
             if ((o.Command == Command.Stick || o.Command == Command.BootStick) && o.Drive == null) return "/Drive is required: the stick's letter.";
             if (o.BootEx && o.Command != Command.BootStick) return "/BootEx applies to boot-stick.";
+            if (o.BootImage && o.Command != Command.PatchIso) return "/BootImage applies to patch-iso; update-boot does it for a built ISO.";
             if (o.Command == Command.ExportLogs && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required: the .zip to write.";
             if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
@@ -302,6 +310,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "share": command = Command.Share; return true;
                 case "stick": command = Command.Stick; return true;
                 case "boot-stick": command = Command.BootStick; return true;
+                case "update-boot": command = Command.UpdateBoot; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
                 case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "help": command = Command.Help; return true;

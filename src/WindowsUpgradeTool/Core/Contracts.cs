@@ -49,6 +49,9 @@ namespace WindowsUpgradeTool.Core
         /// <summary>"Win10" or "Win11"; manifests from before 2.1.0 have none and are Windows 10.</summary>
         [DataMember(Order = 16)] public string Target { get; set; }
 
+        /// <summary>boot.wim got the cumulative update, in the build or by update-boot: its "WinPE:KB…" entry.</summary>
+        public bool BootImageUpdated() => UpdatesApplied?.Any(u => u.StartsWith("WinPE:", StringComparison.Ordinal)) == true;
+
         public string Summary() => $"{Targets.Build(Targets.FromStored(Target))}.{ImageUbr}, built {CreatedUtc}, {UpdatesApplied.Count} updates";
     }
 
@@ -112,6 +115,12 @@ namespace WindowsUpgradeTool.Core
         public PackageEntry Find(string role) => Packages.FirstOrDefault(p => p.Role == role);
 
         public List<PackageEntry> FindAll(string role) => Packages.Where(p => p.Role == role).ToList();
+
+        /// <summary>
+        /// The cumulative update the boot image gets: the one the Windows images got, Windows 10's KB5066791 (not the ESU
+        /// update devices install later), Windows 11's newest (its checkpoints beside it).
+        /// </summary>
+        public PackageEntry BootImageUpdate() => Find(PackageRoles.BaseLcu) ?? Find(PackageRoles.LatestLcu);
 
         public const string ManifestSuffix = ".manifest.json";
         /// <summary>The scrambled ESU keys sit beside the ISO, never inside it: a copied ISO carries no keys.</summary>

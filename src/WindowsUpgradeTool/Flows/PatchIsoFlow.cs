@@ -144,7 +144,8 @@ namespace WindowsUpgradeTool.Flows
                 if (updateWinRe) plan.Add("Update the recovery environment");
                 plan.AddRange(selected.Select(i => "Service " + Targets.ProductName(target, i.EditionId)));
                 plan.Add("Recompress the images");
-                bool updateBoot = (packages.Find(PackageRoles.BaseLcu) ?? packages.Find(PackageRoles.LatestLcu)) != null;
+                // Only for the bootable stick, so only when asked: in-place upgrades never start boot.wim.
+                bool updateBoot = o.BootImage && packages.BootImageUpdate() != null;
                 if (updateBoot) plan.Add("Update the boot image");
                 if (updateSetup) plan.Add("Update Setup");
                 plan.AddRange(new[] { "Add the post-install updates", "Write the ISO", "Verify the ISO" });
@@ -478,10 +479,10 @@ namespace WindowsUpgradeTool.Flows
         /// manager revocations (KB5025885) refuses media built before the January 2025 updates. A copy is serviced, so a
         /// failure leaves the media's boot.wim and boot files as they were, with a warning.
         /// </summary>
-        private static void UpdateBootImage(string media, Target target, PackageIndex packages, string updates, string work, string mount,
+        internal static void UpdateBootImage(string media, Target target, PackageIndex packages, string updates, string work, string mount,
             List<string> applied, List<string> warnings, Logger log)
         {
-            var lcu = packages.Find(PackageRoles.BaseLcu) ?? packages.Find(PackageRoles.LatestLcu);
+            var lcu = packages.BootImageUpdate();
             var bootWim = Path.Combine(media, @"sources\boot.wim");
             if (!File.Exists(bootWim))
             {
@@ -714,7 +715,7 @@ namespace WindowsUpgradeTool.Flows
             return order;
         }
 
-        private static string FindOscdimg()
+        internal static string FindOscdimg()
         {
             var programFiles = Environment.GetEnvironmentVariable("ProgramFiles(x86)") ?? Environment.GetEnvironmentVariable("ProgramFiles");
             foreach (var arch in new[] { "amd64", "x86", "arm64" })
@@ -725,7 +726,7 @@ namespace WindowsUpgradeTool.Flows
             return null;
         }
 
-        private static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, List<string> warnings, Logger log)
+        internal static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, List<string> warnings, Logger log)
         {
             var etfs = Path.Combine(media, @"boot\etfsboot.com");
             var efi = Path.Combine(media, @"efi\microsoft\boot\efisys.bin");
@@ -752,7 +753,7 @@ namespace WindowsUpgradeTool.Flows
         /// A file in the output folder, open with no sharing for the whole build: another build into the same folder can't open
         /// it and stops. Windows closes and deletes it when this build ends, however it ends.
         /// </summary>
-        private static FileStream LockOutputFolder(string outDir)
+        internal static FileStream LockOutputFolder(string outDir)
         {
             try
             {
@@ -766,7 +767,7 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        private static void ResetWorkFolder(string work, string mount, Logger log)
+        internal static void ResetWorkFolder(string work, string mount, Logger log)
         {
             // /Cleanup-Mountpoints doesn't unmount images still mounted: both of this tool's mount folders are discarded first.
             foreach (var dir in new[] { mount, Path.Combine(work, "winre-mount") })

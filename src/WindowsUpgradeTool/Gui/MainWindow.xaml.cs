@@ -456,6 +456,7 @@ namespace WindowsUpgradeTool.Gui
             switch (command)
             {
                 case Command.PatchIso: return "No image left mounted and no half-written ISO; downloads are kept. Start again when ready.";
+                case Command.UpdateBoot: return "The ISO is as it was. Start again when ready.";
                 case Command.BootStick: return "The stick may be half written: make it again before using it.";
                 case Command.Stick: return "The copy on the stick may be incomplete: copy it again before using it.";
                 case Command.Share: return "The folder may be half copied or not shared yet: create the share again.";
@@ -509,6 +510,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Unlock: return "Removing the lock";
                 case Command.Share: return "Creating the share";
                 case Command.Stick: return "Copying to the stick";
+                case Command.UpdateBoot: return "Updating the boot image";
                 case Command.BootStick: return "Making the bootable stick";
                 case Command.ExportLogs: return "Exporting the logs";
                 case Command.PrepareWin11: return "Preparing for Windows 11";
@@ -531,6 +533,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Unlock: return "Lock removed";
                 case Command.Share: return "Share created";
                 case Command.Stick: return "Upgrade stick ready";
+                case Command.UpdateBoot: return "Boot image updated";
                 case Command.BootStick: return "Bootable stick ready";
                 case Command.ExportLogs: return "Logs exported";
                 case Command.PrepareWin11: return "Firmware changes made";
@@ -545,6 +548,7 @@ namespace WindowsUpgradeTool.Gui
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Unlock) MarkChecksStale();
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
+            if (command == Command.UpdateBoot) RefreshBuildReady();
             if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok)
             {
                 _readyIso = LastBuild();

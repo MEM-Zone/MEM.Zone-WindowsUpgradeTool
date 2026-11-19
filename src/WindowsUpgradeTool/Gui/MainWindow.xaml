@@ -731,6 +731,15 @@
                       <TextBlock Text="Include the .NET Framework update" VerticalAlignment="Center"/>
                     </DockPanel>
                   </Border>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkBootImage" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Update the boot image"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Update the boot image"/>
+                        <TextBlock Text="For the bootable stick on devices with Secure Boot's boot manager changes. About 20 minutes more; upgrades don't use it." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
                   </StackPanel>
                 </StackPanel>
               </Border>
@@ -960,6 +969,10 @@
                             </Border>
                           </StackPanel>
                           <TextBlock Text="Windows only, for a clean install when a device can't upgrade in place. Erases the stick." Style="{StaticResource Sub}"/>
+                          <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <TextBlock x:Name="TxtBootImage" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnUpdateBoot" Style="{StaticResource BtnLink}" Content="Update Boot Image" Margin="8,0,0,0" VerticalAlignment="Center" Click="BtnUpdateBoot_Click"/>
+                          </StackPanel>
                         </StackPanel>
                       </DockPanel>
                     </Border>

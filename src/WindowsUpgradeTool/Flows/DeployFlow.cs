@@ -105,6 +105,8 @@ if ($existing) {{
             // Like Microsoft's Media Creation Tool: removable drives only; a USB hard disk reports as fixed.
             if (new DriveInfo(o.Drive + @":\").DriveType != DriveType.Removable)
                 throw new ToolException($"{o.Drive}: isn't a removable drive. Only a USB stick is erased and made bootable.");
+            if (BootImageNotUpdated(iso))
+                log.Warn("The ISO's boot image isn't updated for Secure Boot's boot manager changes (KB5025885): devices with them may refuse this stick. Run update-boot on the ISO first.");
             var isoRoot = Path.GetPathRoot(iso);
             var isoDrive = isoRoot.Length >= 2 && isoRoot[1] == ':' ? isoRoot.Substring(0, 1) : "";
             var disk = Proc.PowerShell($@"
@@ -201,6 +203,20 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
         /// manager revocations starts only such a boot manager; firmware without the 2023 certificate can't start it, hence
         /// an option. This PC needs the latest updates, which bring the 2023-signed files (Windows\Boot\EFI_EX).
         /// </summary>
+        /// <summary>The ISO's manifest says its boot.wim wasn't serviced; an unreadable one only skips the warning.</summary>
+        private static bool BootImageNotUpdated(string iso)
+        {
+            try
+            {
+                var manifest = iso + PackageIndex.ManifestSuffix;
+                return File.Exists(manifest) && !Json.ReadFile<MediaManifest>(manifest).BootImageUpdated();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>This PC has the files bcdboot /bootex copies: the boot manager signed with Windows UEFI CA 2023.</summary>
         public static bool BootManager2023Present() =>
             Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Boot\EFI_EX"));

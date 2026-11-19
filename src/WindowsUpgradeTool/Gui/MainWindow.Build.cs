@@ -44,18 +44,19 @@ namespace WindowsUpgradeTool.Gui
             ChkMsuOnly.IsChecked = _settings.MsuFolderOnly;
             _msuFolder = _settings.MsuFolder;
             ChkDotNet.IsChecked = !_settings.NoDotNet;
+            ChkBootImage.IsChecked = _settings.BootImage;
             ChkEsu.IsChecked = _settings.Esu;
             SelectRestarts(_settings.Restarts);
             TxtEsuYear.Text = $"ESU is cumulative: Year 1 and every later year bought. Year {Keys.EsuYearFor(DateTime.Today)} is in effect now.";
-            foreach (var box in new[] { ChkKeepPro, ChkKeepEnterprise, ChkDotNet, ChkMsuFolder, ChkMsuOnly })
+            foreach (var box in new[] { ChkKeepPro, ChkKeepEnterprise, ChkDotNet, ChkBootImage, ChkMsuFolder, ChkMsuOnly })
             {
                 box.Checked += (s, e) => RefreshBuildHero();
                 box.Unchecked += (s, e) => RefreshBuildHero();
             }
             MsuFolder_Changed(null, null);
             Esu_Changed(null, null);
-            // A choice away from the defaults shows: Advanced opens when a folder or no .NET was chosen.
-            TglAdvanced.IsChecked = ChkMsuFolder.IsChecked == true || ChkDotNet.IsChecked != true;
+            // A choice away from the defaults shows: Advanced opens when a folder, no .NET or the boot image was chosen.
+            TglAdvanced.IsChecked = ChkMsuFolder.IsChecked == true || ChkDotNet.IsChecked != true || ChkBootImage.IsChecked == true;
             RefreshBuildSetup();
         }
 
@@ -70,6 +71,7 @@ namespace WindowsUpgradeTool.Gui
             _settings.MsuFolderOnly = ChkMsuOnly.IsChecked == true;
             _settings.MsuFolder = Optional(_msuFolder);
             _settings.NoDotNet = ChkDotNet.IsChecked != true;
+            _settings.BootImage = ChkBootImage.IsChecked == true;
             _settings.Esu = ChkEsu.IsChecked == true;
             _settings.Restarts = SelectedRestarts();
         }
@@ -91,6 +93,7 @@ namespace WindowsUpgradeTool.Gui
             }
             ChkMsuOnly.IsChecked = o.NoCatalog;
             ChkDotNet.IsChecked = !o.NoDotNet;
+            ChkBootImage.IsChecked = o.BootImage;
             ChkEsu.IsChecked = o.Esu;
             if (o.Restarts != null) SelectRestarts(o.Restarts);
             RefreshBuildSetup();
@@ -121,7 +124,8 @@ namespace WindowsUpgradeTool.Gui
             bool folder = ChkMsuFolder.IsChecked == true;
             TxtUpdatesSummary.Text = (folder && ChkMsuOnly.IsChecked == true ? "Only the packages in the chosen folder"
                     : "The newest cumulative, Setup and Safe OS updates" + (folder ? ", plus the chosen folder's packages" : ""))
-                + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET");
+                + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET")
+                + (ChkBootImage.IsChecked == true ? ", and the boot image" : "");
             TxtBuildHeroTitle.Text = _buildWin11 ? "Windows 11 26H2, updated" : "Windows 10 22H2, updated";
             TxtBuildHeroText.Text = string.Join(" · ", new[]
             {
@@ -316,6 +320,7 @@ namespace WindowsUpgradeTool.Gui
                 MsuFolder = folder ? _msuFolder : null,
                 NoCatalog = folder && ChkMsuOnly.IsChecked == true,
                 NoDotNet = ChkDotNet.IsChecked != true,
+                BootImage = ChkBootImage.IsChecked == true,
                 Esu = esu,
                 ResultShare = cli?.ResultShare ?? (_settings.ResultsKind == KindShare ? ResultsRoot : null),
                 Restarts = SelectedRestarts(),
@@ -378,6 +383,7 @@ namespace WindowsUpgradeTool.Gui
                 new KeyValuePair<string, string>("Save to", o.Out),
                 new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
                 new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
+                new KeyValuePair<string, string>("Boot image", o.BootImage ? "Updated, for the bootable stick" : "Not updated; upgrades don't use it"),
                 new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included"
                     : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}")) + (_reusableEsu != null && !_enteringKeys ? ", from the last build" : "")),
                 new KeyValuePair<string, string>("Device restarts", ((CmbRestarts.SelectedItem as ComboBoxItem)?.Content as string) ?? ""),
@@ -414,6 +420,10 @@ namespace WindowsUpgradeTool.Gui
                 kit.Add(new KeyValuePair<string, string>("…iso" + PackageIndex.EsuSuffix, manifest?.EsuYear > 0 ? $"ESU keys, Year 1 to {manifest.EsuYear}, scrambled" : "ESU keys, scrambled"));
             kit.Add(new KeyValuePair<string, string>(@"Results\", "Where devices report back"));
             LstKit.ItemsSource = kit;
+            // The bootable stick's boot image: updated in the build, afterwards, or not at all.
+            bool bootUpdated = manifest?.BootImageUpdated() == true;
+            TxtBootImage.Text = bootUpdated ? "Boot image updated for Secure Boot's changes." : "Boot image not updated for Secure Boot's changes.";
+            BtnUpdateBoot.Visibility = Show(manifest != null && !bootUpdated);
 
             var share = RememberedShare();
             BtnDeployShare.Content = share != null ? "Update Share" : "Create Share…";
@@ -538,6 +548,7 @@ namespace WindowsUpgradeTool.Gui
                 choices.Add(radio);
                 list.Children.Add(SheetWindow.Row(radio, choices.Count == 1));
             }
+            bool bootUpdated = ReadShared<MediaManifest>(_readyIso + PackageIndex.ManifestSuffix)?.BootImageUpdated() == true;
             var typed = new TextBox { Style = (Style)FindResource("Field"), Width = 60 };
             var bootEx = new CheckBox
             {
@@ -564,6 +575,8 @@ namespace WindowsUpgradeTool.Gui
                     {
                         new KeyValuePair<string, string>("Holds", "Windows only: no tool, keys or settings"),
                         new KeyValuePair<string, string>("Boots", "UEFI and legacy BIOS (FAT32, the image split in parts)"),
+                        new KeyValuePair<string, string>("Boot image", bootUpdated ? "Updated for Secure Boot's boot manager changes"
+                            : "Not updated: devices with Secure Boot's boot manager changes (KB5025885) may refuse the stick. Update Boot Image first."),
                     }),
                     bootEx,
                     confirm,
@@ -582,6 +595,18 @@ namespace WindowsUpgradeTool.Gui
                     }))
                 return;
             Start(new Options { Command = Command.BootStick, Iso = _readyIso, Drive = letter, Yes = true, BootEx = bootEx.IsChecked == true });
+        }
+
+        private void BtnUpdateBoot_Click(object sender, RoutedEventArgs e)
+        {
+            if (_readyIso == null) return;
+            if (!SheetWindow.Ask(this, "Update the ISO's boot image?",
+                    "For the bootable stick on devices with Secure Boot's boot manager changes (KB5025885). The cumulative update the ISO already " +
+                    "carries goes into its boot image, as Microsoft's media script does; the Windows images aren't touched. About 20–30 minutes. " +
+                    "The ISO is written again: update shares and sticks made from it afterwards.",
+                    "Update", glyph: Glyph("GlyphInfo")))
+                return;
+            Start(new Options { Command = Command.UpdateBoot, Iso = _readyIso });
         }
     }
 }
