@@ -41,9 +41,12 @@ namespace WindowsUpgradeTool.Flows
             {
                 log.Step("Copy the deployment folder");
                 Copy(kit, folder, log);
+                RemoveOlderBuilds(folder, o.Iso, log);
                 // Devices run from the share and report to it, after restarts too.
                 var manifestPath = Path.Combine(folder, Path.GetFileName(o.Iso) + PackageIndex.ManifestSuffix);
                 var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+                if (!string.IsNullOrEmpty(manifest.ResultShare) && !string.Equals(manifest.ResultShare, unc + @"\Results", StringComparison.OrdinalIgnoreCase))
+                    log.Info($"Devices from this share report to {unc}\\Results, not {manifest.ResultShare} as the build said.");
                 manifest.ResultShare = unc + @"\Results";
                 Json.WriteFile(manifestPath, manifest);
             }
@@ -79,6 +82,7 @@ if ($existing) {{
 
             log.Step("Copy the deployment folder");
             Copy(kit, root, log);
+            RemoveOlderBuilds(root, o.Iso, log);
             Directory.CreateDirectory(Path.Combine(root, "Results"));
             log.Success($"Upgrade stick ready on {o.Drive}:. On each device run {root}WindowsUpgradeTool.exe; it isn't needed after Setup has staged.");
             return ExitCode.Ok;
@@ -185,6 +189,27 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
             var kit = new List<string> { Paths.RunningExe, iso, manifest };
             if (File.Exists(iso + PackageIndex.EsuSuffix)) kit.Add(iso + PackageIndex.EsuSuffix);
             return kit;
+        }
+
+        /// <summary>
+        /// Once the new build is copied: the older builds this tool made in the folder (an ISO with its manifest) go, with
+        /// their keys, so a share or stick that's updated build after build doesn't fill up. One in use stays, with a warning.
+        /// </summary>
+        private static void RemoveOlderBuilds(string folder, string newIso, Logger log)
+        {
+            var keep = Path.Combine(folder, Path.GetFileName(newIso));
+            foreach (var old in Directory.GetFiles(folder, "*.iso").Where(f => !Fs.SamePath(f, keep) && File.Exists(f + PackageIndex.ManifestSuffix)))
+            {
+                try
+                {
+                    foreach (var file in new[] { old, old + PackageIndex.ManifestSuffix, old + PackageIndex.EsuSuffix }) Fs.DeleteFileIfExists(file);
+                    log.Info("Removed the previous build " + Path.GetFileName(old));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn($"Kept the previous build {Path.GetFileName(old)}: {ex.Message} Delete it once no device is copying it.");
+                }
+            }
         }
 
         private static void Copy(IEnumerable<string> files, string folder, Logger log)

@@ -523,7 +523,12 @@ namespace WindowsUpgradeTool.Gui
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Unlock) MarkChecksStale();
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
-            if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok) _readyIso = LastBuild();
+            if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok)
+            {
+                _readyIso = LastBuild();
+                // The keys just typed are the new build's: the next build reuses them.
+                _enteringKeys = false;
+            }
             if (command == Command.PatchIso) ShowPage(exitCode == Core.ExitCode.Ok && _readyIso != null ? Page.BuildReady : Page.BuildSetup);
             if (command == Command.Share && exitCode == Core.ExitCode.Ok) AfterShareCreated();
             if (command == Command.PrepareWin11) AfterPrepareWin11(exitCode);

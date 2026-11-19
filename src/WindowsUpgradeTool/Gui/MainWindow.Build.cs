@@ -54,6 +54,8 @@ namespace WindowsUpgradeTool.Gui
             }
             MsuFolder_Changed(null, null);
             Esu_Changed(null, null);
+            // A choice away from the defaults shows: Advanced opens when a folder or no .NET was chosen.
+            TglAdvanced.IsChecked = ChkMsuFolder.IsChecked == true || ChkDotNet.IsChecked != true;
             RefreshBuildSetup();
         }
 
