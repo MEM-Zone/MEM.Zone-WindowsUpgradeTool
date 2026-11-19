@@ -242,8 +242,9 @@ namespace WindowsUpgradeTool.Gui
             TxtNoDevices.Text = _devices.Count == 0 ? "No device has reported yet." : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
             TxtResultsHint.Text = shown.Count > 0 ? "Select a device to see what happened" : "";
+            // Selecting opens the device; nothing selected clears the pane.
             if (shown.Count > 0) LstDevices.SelectedIndex = 0;
-            ShowSelected();
+            else ShowSelected();
         }
 
         private static string StatusGlyph(string status)
@@ -312,9 +313,10 @@ namespace WindowsUpgradeTool.Gui
 
         private async void OpenDevice(string computer)
         {
-            var folder = DeviceFolder(computer);
-            if (folder == null) return;
             _detailComputer = computer;
+            // Off the window's thread: selection follows the arrow keys, and the share can be slow.
+            var folder = await Task.Run(() => DeviceFolder(computer));
+            if (folder == null || _detailComputer != computer) return;
             var result = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, "result.json")));
             var readiness = await Task.Run(() => ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json")));
             // Another device was opened meanwhile.
@@ -354,7 +356,10 @@ namespace WindowsUpgradeTool.Gui
 
             LstDetailTimeline.ItemsSource = Timeline(result?.Timeline);
             TxtDetailFrom.Text = "From " + folder;
-            FillLogs(CmbDetailLogs, new[] { folder });
+            var logs = await Task.Run(() => LogBundle.Viewable(new[] { folder }));
+            if (_detailComputer != computer) return;
+            CmbDetailLogs.ItemsSource = logs;
+            CmbDetailLogs.SelectedIndex = CmbDetailLogs.Items.Count > 0 ? 0 : -1;
             if (CmbDetailLogs.Items.Count == 0) TxtDetailLog.Text = "This device hasn't copied any logs here.";
             PnlDeviceDetail.Visibility = Visibility.Visible;
             PnlDeviceDetail.ScrollToTop();
@@ -389,9 +394,11 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        private void CmbDetailLogs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private async void CmbDetailLogs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (CmbDetailLogs.SelectedItem is KeyValuePair<string, string> log) TxtDetailLog.Text = ReadLog(log.Value);
+            if (!(CmbDetailLogs.SelectedItem is KeyValuePair<string, string> log)) return;
+            var text = await Task.Run(() => ReadLog(log.Value));
+            if (CmbDetailLogs.SelectedItem is KeyValuePair<string, string> still && still.Value == log.Value) TxtDetailLog.Text = text;
         }
 
         private void BtnOpenDetailLog_Click(object sender, RoutedEventArgs e)

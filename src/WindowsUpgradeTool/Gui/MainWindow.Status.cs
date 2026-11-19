@@ -79,11 +79,13 @@ namespace WindowsUpgradeTool.Gui
             SecDetails.Visibility = Show(facts.Count > 0);
 
             bool story = pending || locked != null || rollback || result != null;
-            // The upgrade just staged here keeps its card: it holds the restart countdown.
-            bool canUpgrade = (!pending && locked == null) || _restartReason != null;
-            PnlStatus.Visibility = Show(story);
+            // The upgrade just staged here shows only its card, which holds the restart; a running device command shows
+            // only its progress and steps.
+            bool focus = _restartReason != null || (_busy && IsDeviceCommand(_runCommand));
+            bool canUpgrade = (!pending && locked == null) || focus;
+            PnlStatus.Visibility = Show(story && !focus);
             PnlUpgrade.Visibility = Show(canUpgrade);
-            TxtUpgradeHeader.Visibility = Show(story && canUpgrade);
+            TxtUpgradeHeader.Visibility = Show(story && canUpgrade && !focus);
 
             bool failed = locked != null || result?.Outcome == "Failed" || result?.Outcome == "RolledBack";
             SecLogs.Visibility = Show(failed);

@@ -188,7 +188,8 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Anything the device run depends on changed: the last check no longer vouches for the upgrade.</summary>
         private void Inputs_Changed()
         {
-            if (_checkPassed) _checksStale = true;
+            // Any change can fix what the last check found: Upgrade Now checks again anyway.
+            if (_checks != null) _checksStale = true;
             _checkPassed = false;
             RenderOptionsSummary();
             UpdateGate();
@@ -317,11 +318,6 @@ namespace WindowsUpgradeTool.Gui
         {
             HeroDevice.Visibility = Visibility.Visible;
             PnlDeviceSteps.Visibility = Visibility.Collapsed;
-            // Blocked goes only when Readiness shows why; a refused firmware change or another reason stays on the card.
-            bool stopsShown = _checks != null && !_checksStale && _checks.Any(c => c.Severity == Severity.Stop);
-            bool expected = (exitCode == Core.ExitCode.Blocked && stopsShown)
-                            || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null);
-            if (expected && command != Command.Cleanup) RunCard.Visibility = Visibility.Collapsed;
             if (command == Command.Upgrade && exitCode == Core.ExitCode.RestartRequired)
             {
                 // Setup staged it: the main card asks for the restart, counting down only when the sheet's choice and the
@@ -334,6 +330,15 @@ namespace WindowsUpgradeTool.Gui
                     _restartTimer.Start();
                 }
             }
+            // With the restart known: which of the device's story and its upgrade show.
+            RefreshStatus();
+            // The card goes only when what it would say is on the page: Blocked when Readiness shows why. A refused firmware
+            // change, a warning, or a result while the upgrade section is hidden stays on the card.
+            bool upgradeShown = PnlUpgrade.Visibility == Visibility.Visible;
+            bool stopsShown = upgradeShown && _checks != null && !_checksStale && _checks.Any(c => c.Severity == Severity.Stop);
+            bool expected = (exitCode == Core.ExitCode.Blocked && stopsShown)
+                            || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null && upgradeShown);
+            if (expected && command != Command.Cleanup) RunCard.Visibility = Visibility.Collapsed;
             RenderHero();
         }
 

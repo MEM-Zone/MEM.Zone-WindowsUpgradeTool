@@ -419,6 +419,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 HeroDevice.Visibility = Visibility.Collapsed;
                 PnlDeviceSteps.Visibility = Visibility.Visible;
+                RefreshStatus();
             }
             BtnCancel.Visibility = Show(busy);
             BtnCancel.IsEnabled = busy;
