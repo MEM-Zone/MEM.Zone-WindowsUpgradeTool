@@ -29,6 +29,8 @@ namespace WindowsUpgradeTool.Gui
         private ReadinessResult _readiness;
         private readonly int _deviceBuild = SystemProbe.CurrentBuild(out _);
         private bool _checksStale;
+        /// <summary>The running command's checks came in; a run refused or failed before them leaves the last ones stale.</summary>
+        private bool _checksArrived;
         private List<CheckResult> _checks;
         private DateTime? _checkedUtc;
 
@@ -551,8 +553,9 @@ namespace WindowsUpgradeTool.Gui
             if (command == Command.Check) _checkPassed = exitCode == Core.ExitCode.Ok;
             // An upgrade ran: the device isn't what was checked any more.
             if (command == Command.Upgrade) _checkPassed = false;
-            // A stopped or blocked upgrade changed nothing: its check still describes the device.
-            _checksStale = command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled && exitCode != Core.ExitCode.Blocked;
+            // A stopped or blocked upgrade changed nothing: its check still describes the device. Checks from an earlier run do not.
+            _checksStale = !_checksArrived
+                           || (command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled && exitCode != Core.ExitCode.Blocked);
             ShowScan(ReadReadiness());
             RenderSummary();
         }

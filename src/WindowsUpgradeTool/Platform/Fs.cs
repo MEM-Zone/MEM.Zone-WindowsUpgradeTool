@@ -74,14 +74,11 @@ namespace WindowsUpgradeTool.Platform
             foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
             {
                 var target = destination + file.Substring(source.TrimEnd('\\').Length);
-                if (cancellable)
-                {
-                    // A new file, so not read-only like the ISO's; a cancelled one's .partial is deleted.
-                    CopyFile(file, target, null);
-                    continue;
-                }
-                File.Copy(file, target, true);
-                File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
+                // A cancelled copy's .partial is deleted.
+                if (cancellable) CopyFile(file, target, null);
+                else File.Copy(file, target, true);
+                // The source's attributes, as File.Copy keeps them, but writable: the build services and replaces these files.
+                File.SetAttributes(target, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
             }
         }
 

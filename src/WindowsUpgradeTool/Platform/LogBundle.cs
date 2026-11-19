@@ -12,14 +12,15 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>This device: the tool's work folder plus Setup's live logs, which may still be in use.</summary>
         public static void ExportThisDevice(string zipPath, Logger log)
         {
-            var sources = new List<KeyValuePair<string, string>>
+            var sources = new List<KeyValuePair<string, string>> { Entry("Tool", Paths.Logs) };
+            foreach (var setup in WinSetup.SetupFolders(WinSetup.RecordedTempDrive()))
             {
-                Entry("Tool", Paths.Logs),
-                Entry(@"Setup\Panther", Path.Combine(Paths.WindowsBt, @"Sources\Panther")),
-                Entry(@"Setup\Rollback", Path.Combine(Paths.WindowsBt, @"Sources\Rollback")),
-                Entry(@"Windows\Panther", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Panther")),
-                Entry("SetupDiag", Paths.SetupDiagResults),
-            };
+                var name = WinSetup.SetupFolderName(setup);
+                sources.Add(Entry(name + @"\Panther", Path.Combine(setup, @"Sources\Panther")));
+                sources.Add(Entry(name + @"\Rollback", Path.Combine(setup, @"Sources\Rollback")));
+            }
+            sources.Add(Entry(@"Windows\Panther", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Panther")));
+            sources.Add(Entry("SetupDiag", Paths.SetupDiagResults));
             foreach (var record in new[] { Paths.Result, Paths.State, Paths.Readiness, Paths.Lock })
                 sources.Add(Entry("Records", record));
             Write(zipPath, sources, log);

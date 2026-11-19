@@ -367,6 +367,7 @@ namespace WindowsUpgradeTool.Gui
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
             if (IsDeviceCommand(o.Command)) ClearRestart();
+            _checksArrived = false;
             _plan = null;
             _stepIndex = -1;
             _stepName = null;
@@ -871,7 +872,11 @@ namespace WindowsUpgradeTool.Gui
 
         string IUiSink.ReadSecret(string prompt) => throw new ToolException("Type the key in the window, then run again.");
 
-        void IUiSink.Checks(IList<CheckResult> checks) => Dispatcher.BeginInvoke((Action)(() => ShowChecks(checks)));
+        void IUiSink.Checks(IList<CheckResult> checks) => Dispatcher.BeginInvoke((Action)(() =>
+        {
+            _checksArrived = true;
+            ShowChecks(checks);
+        }));
 
         #endregion
     }

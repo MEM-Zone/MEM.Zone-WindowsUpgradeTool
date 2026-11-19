@@ -398,6 +398,7 @@ namespace WindowsUpgradeTool.Flows
                 Target = target.ToString(),
                 // The chosen image's build is where Setup lands; the finish stage compares against it.
                 TargetBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : 0,
+                TempDrive = o.TempDrive,
             };
             state.Note(TimelineEntry.Done, "Readiness checks passed");
             Json.WriteFileAtomic(Paths.State, state);

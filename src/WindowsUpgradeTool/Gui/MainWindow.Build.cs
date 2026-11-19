@@ -288,7 +288,7 @@ namespace WindowsUpgradeTool.Gui
         private void BtnFromMicrosoft_Click(object sender, RoutedEventArgs e)
         {
             var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
-            var arch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
+            var arch = SystemProbe.Architecture();
             if (!SheetWindow.Ask(this, "Download Microsoft's public Windows 10 22H2 image?",
                     $"A last resort when no stock ISO is at hand: build 19045.3803 (December 2023), {language} {arch}, about 4 GB. It is verified, then patched like any ISO. " +
                     "For another language, run: WindowsUpgradeTool patch-iso /FromMicrosoft /Language xx-xx /Out <folder>",

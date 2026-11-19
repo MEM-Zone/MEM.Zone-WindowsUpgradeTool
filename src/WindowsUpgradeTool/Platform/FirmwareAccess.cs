@@ -427,7 +427,7 @@ namespace WindowsUpgradeTool.Platform
             try
             {
                 using (var stream = File.OpenRead(xml))
-                    package = DellCatalog.FindCommandConfigure(stream, fw.SystemSku, Environment.Is64BitOperatingSystem);
+                    package = DellCatalog.FindCommandConfigure(stream, fw.SystemSku, SystemProbe.Architecture() == "x64");
             }
             catch (Exception ex) when (ex is System.Xml.XmlException || ex is FormatException)
             {

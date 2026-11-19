@@ -100,6 +100,7 @@ namespace WindowsUpgradeTool
         /// <summary>Runs one command; the window calls it on a worker thread.</summary>
         public static int Execute(Options o, Logger log)
         {
+            Transfer.NewRun();
             // Builds, copies and upgrades run for an hour or more: the computer mustn't sleep under them.
             using (new KeepAwake())
             try

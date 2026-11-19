@@ -188,6 +188,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 20)] public string Target { get; set; }
         /// <summary>The build the upgrade lands on (the chosen image's); 0 means the target's build.</summary>
         [DataMember(Order = 21)] public int TargetBuild { get; set; }
+        /// <summary>The /TempDrive letter Setup used, where its $WINDOWS.~BT and logs are; null for C:.</summary>
+        [DataMember(Order = 22)] public string TempDrive { get; set; }
 
         public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 

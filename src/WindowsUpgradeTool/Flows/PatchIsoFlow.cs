@@ -63,7 +63,7 @@ namespace WindowsUpgradeTool.Flows
                 var plan = new List<string>();
                 // Last resort without a stock ISO: Microsoft's public image, two years behind but patched below like any stock ISO.
                 var imageLanguage = (o.Language ?? new System.Globalization.CultureInfo(Native.GetSystemDefaultUILanguage()).Name).ToLowerInvariant();
-                var imageArch = o.Arch ?? (Environment.Is64BitOperatingSystem ? "x64" : "x86");
+                var imageArch = o.Arch ?? SystemProbe.Architecture();
                 if (source != null) plan.Add("Copy the stock ISO");
                 else plan.AddRange(new[] { $"Download Microsoft's image ({imageLanguage}, {imageArch})", "Lay out the media" });
                 // A first plan straight away, so the window lists every step from the start; it's refined once the
@@ -82,7 +82,7 @@ namespace WindowsUpgradeTool.Flows
                     else
                     {
                         Invalidate(work, MediaMark);
-                        Fs.DeleteDirectoryIfExists(media);
+                        ClearFromWork(media);
                         using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media, cancellable: true);
                         Mark(work, MediaMark, mediaKey);
                     }
@@ -97,7 +97,7 @@ namespace WindowsUpgradeTool.Flows
                     else
                     {
                         Invalidate(work, MediaMark);
-                        Fs.DeleteDirectoryIfExists(media);
+                        ClearFromWork(media);
                         MicrosoftImage.BuildMedia(esd, media, log);
                         Mark(work, MediaMark, mediaKey);
                     }
@@ -159,7 +159,7 @@ namespace WindowsUpgradeTool.Flows
                     else
                     {
                         Invalidate(work, ExportMark);
-                        Fs.DeleteFileIfExists(serviced);
+                        ClearFromWork(serviced);
                         foreach (var image in selected)
                             Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
                         Mark(work, ExportMark, exportKey);
@@ -815,20 +815,25 @@ namespace WindowsUpgradeTool.Flows
             if (File.Exists(Path.Combine(work, WinReMark))) keep.UnionWith(new[] { WinReMark, "winre-updated.wim" });
             foreach (var entry in Directory.EnumerateFileSystemEntries(work).ToList())
             {
-                if (keep.Contains(Path.GetFileName(entry))) continue;
-                try
-                {
-                    if (Directory.Exists(entry)) Fs.DeleteDirectoryIfExists(entry);
-                    else Fs.DeleteFileIfExists(entry);
-                }
-                // Named here: Windows's own message may name a file deep inside, or nothing. A still-mounted image is the usual cause.
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    throw new ToolException($"Couldn't delete {entry} from the build folder: {ex.Message} Close any program or Explorer window using it, " +
-                                            "or restart Windows if an image is still mounted there, then build again.", ex);
-                }
+                if (!keep.Contains(Path.GetFileName(entry))) ClearFromWork(entry);
             }
             return keep.Count > 0;
+        }
+
+        /// <summary>A file or folder in the build folder, deleted.</summary>
+        private static void ClearFromWork(string entry)
+        {
+            try
+            {
+                if (Directory.Exists(entry)) Fs.DeleteDirectoryIfExists(entry);
+                else Fs.DeleteFileIfExists(entry);
+            }
+            // Named here: Windows's own message may name a file deep inside, or nothing. A still-mounted image is the usual cause.
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                throw new ToolException($"Couldn't delete {entry} from the build folder: {ex.Message} Close any program or Explorer window using it, " +
+                                        "or restart Windows if an image is still mounted there, then build again.", ex);
+            }
         }
 
         private static void Dism(string arguments, Logger log)

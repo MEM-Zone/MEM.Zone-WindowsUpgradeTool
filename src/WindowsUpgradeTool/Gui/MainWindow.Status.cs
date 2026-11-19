@@ -89,7 +89,7 @@ namespace WindowsUpgradeTool.Gui
 
             bool failed = locked != null || result?.Outcome == "Failed" || result?.Outcome == "RolledBack";
             SecLogs.Visibility = Show(failed);
-            if (failed) RefreshLogList();
+            if (failed) RefreshLogList(state?.TempDrive);
         }
 
         private void ShowStatusHero(string glyph, string title, string sub)
@@ -150,9 +150,9 @@ namespace WindowsUpgradeTool.Gui
         }
 
         /// <summary>The logs as they come: the list follows new files on each refresh and keeps the one being read.</summary>
-        private void RefreshLogList()
+        private void RefreshLogList(string tempDrive)
         {
-            var logs = LogBundle.Viewable(new[] { Paths.Logs, Path.Combine(Paths.WindowsBt, @"Sources\Panther") });
+            var logs = LogBundle.Viewable(new[] { Paths.Logs }.Concat(WinSetup.SetupFolders(tempDrive).Select(f => Path.Combine(f, @"Sources\Panther"))));
             var current = CmbLogs.ItemsSource as List<KeyValuePair<string, string>>;
             if (current != null && current.Select(l => l.Value).SequenceEqual(logs.Select(l => l.Value), StringComparer.OrdinalIgnoreCase)) return;
             var selected = CmbLogs.SelectedItem is KeyValuePair<string, string> log ? log.Value : null;

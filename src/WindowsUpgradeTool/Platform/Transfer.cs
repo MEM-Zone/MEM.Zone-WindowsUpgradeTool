@@ -24,6 +24,13 @@ namespace WindowsUpgradeTool.Platform
 
         private static int _deliveryOptimizationPauses;
 
+        /// <summary>A new command tries Delivery Optimization again: the window runs many in one process.</summary>
+        public static void NewRun()
+        {
+            _deliveryOptimizationFailed = false;
+            _deliveryOptimizationPauses = 0;
+        }
+
         public static void Download(string url, string target, string label, Logger log)
         {
             Prepare(target);

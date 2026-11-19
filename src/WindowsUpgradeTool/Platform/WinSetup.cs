@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Xml;
 using Microsoft.Win32;
 using WindowsUpgradeTool.Core;
@@ -43,12 +44,35 @@ namespace WindowsUpgradeTool.Platform
             PantherFolders(tempDrive).Where(Directory.Exists)
                 .Any(p => new DirectoryInfo(p).EnumerateFiles().Any(f => f.LastWriteTimeUtc >= startedUtc));
 
-        /// <summary>Setup's logs before the restart: $WINDOWS.~BT on the /TempDrive drive when one was given, and on C:.</summary>
-        private static IEnumerable<string> PantherFolders(string tempDrive)
+        /// <summary>Setup's logs before the restart.</summary>
+        private static IEnumerable<string> PantherFolders(string tempDrive) =>
+            SetupFolders(tempDrive).Select(f => Path.Combine(f, @"Sources\Panther"));
+
+        /// <summary>Setup's $WINDOWS.~BT: on the /TempDrive drive when one was given, then on C:.</summary>
+        public static IEnumerable<string> SetupFolders(string tempDrive)
         {
-            if (!string.IsNullOrEmpty(tempDrive)) yield return tempDrive + @":\$WINDOWS.~BT\Sources\Panther";
-            yield return Path.Combine(Paths.WindowsBt, @"Sources\Panther");
+            var folders = new List<string>();
+            if (!string.IsNullOrEmpty(tempDrive)) folders.Add(tempDrive + @":\$WINDOWS.~BT");
+            folders.Add(Paths.WindowsBt);
+            return folders.Distinct(StringComparer.OrdinalIgnoreCase);
         }
+
+        /// <summary>The /TempDrive the upgrade recorded; null without one, or when the record can't be read (C: is searched anyway).</summary>
+        public static string RecordedTempDrive()
+        {
+            try
+            {
+                return File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State).TempDrive : null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>A name for a $WINDOWS.~BT's contents among others: "Setup" for C:'s, "Setup on D" for the temporary drive's.</summary>
+        public static string SetupFolderName(string folder) =>
+            string.Equals(folder, Paths.WindowsBt, StringComparison.OrdinalIgnoreCase) ? "Setup" : "Setup on " + folder.Substring(0, 1);
 
         /// <summary>Unverified: Setup's own progress value (0–100) under MoSetup\Volatile.</summary>
         private static int? ReadProgress()

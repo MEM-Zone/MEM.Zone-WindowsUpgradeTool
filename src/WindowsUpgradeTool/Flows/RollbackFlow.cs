@@ -31,8 +31,12 @@ namespace WindowsUpgradeTool.Flows
             }
 
             var target = Path.Combine(Paths.Logs, "Rollback");
-            var panther = Path.Combine(Paths.WindowsBt, @"Sources\Panther");
-            if (Directory.Exists(panther)) Fs.CopyDirectory(panther, Path.Combine(target, "Panther"));
+            foreach (var setup in WinSetup.SetupFolders(state.TempDrive))
+            {
+                var panther = Path.Combine(setup, @"Sources\Panther");
+                var name = WinSetup.SetupFolderName(setup) == "Setup" ? "Panther" : "Panther on " + setup.Substring(0, 1);
+                if (Directory.Exists(panther)) Fs.CopyDirectory(panther, Path.Combine(target, name));
+            }
             if (File.Exists(Paths.SetupDiagResults))
             {
                 Directory.CreateDirectory(target);
