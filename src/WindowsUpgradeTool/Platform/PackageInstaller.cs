@@ -1,4 +1,5 @@
 using System.IO;
+using WindowsUpgradeTool.Core;
 
 namespace WindowsUpgradeTool.Platform
 {
@@ -36,8 +37,22 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        public static PackageResult Offline(string mountDir, string file, Logger log, bool allowNotApplicable) =>
-            Map(Proc.Dism($"/Image:\"{mountDir}\" /Add-Package /PackagePath:\"{file}\"", log), file, allowNotApplicable);
+        /// <summary>
+        /// When a combined cumulative update's servicing stack went in and the rest didn't, the update is added once more in a
+        /// new DISM run, as DISM asks. Microsoft's media script adds the update to the main OS twice the same way: the first
+        /// add may fail, the second must succeed. The build then checks the image reached the update's level.
+        /// </summary>
+        public static PackageResult Offline(string mountDir, string file, Logger log, bool allowNotApplicable)
+        {
+            var arguments = $"/Image:\"{mountDir}\" /Add-Package /PackagePath:\"{file}\"";
+            var r = Proc.Dism(arguments, log);
+            if (r.ExitCode != 0 && DismProgress.ServicingStackPending(r.Code, r.Output))
+            {
+                log.Info($"  DISM updated the image's servicing stack first ({r.Hex}); adding {Path.GetFileName(file)} again, as DISM asks");
+                r = Proc.Dism(arguments, log);
+            }
+            return Map(r, file, allowNotApplicable);
+        }
 
         private static PackageResult Map(ProcResult r, string file, bool allowNotApplicable)
         {

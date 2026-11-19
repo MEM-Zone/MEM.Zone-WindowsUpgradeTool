@@ -160,11 +160,11 @@ namespace WindowsUpgradeTool.Flows
                         Mark(work, ExportMark, exportKey);
                     }
 
-                    var winre = updateWinRe ? UpdateWinRe(serviced, packages, updates, work, mount, applied, warnings, log) : null;
-                    // Servicing commits into the exported images: from here on they aren't the untouched export any more.
-                    Invalidate(work, ExportMark);
+                    var winre = updateWinRe ? UpdateWinRe(serviced, exportKey, packages, updates, work, mount, applied, warnings, log) : null;
+                    // The first commit makes the export serviced: until then a failed build leaves it untouched and reusable.
                     for (int index = 1; index <= selected.Count; index++)
-                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, applied, warnings, log);
+                        ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, applied, warnings,
+                            () => Invalidate(work, ExportMark), log);
                 }
 
                 log.Step("Recompress the images", selected.Count);
@@ -172,11 +172,16 @@ namespace WindowsUpgradeTool.Flows
                 for (int index = 1; index <= selected.Count; index++)
                     Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
                 var servicedImages = MediaAccess.ReadImages(final, log);
-                // An LCU the support page didn't place: the image it went into now shows its level.
-                foreach (var entry in packages.FindAll(PackageRoles.LatestLcu).Where(e => e.Ubr == 0))
+                foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
                 {
-                    var image = servicedImages.FirstOrDefault(i => applied.Contains($"{i.EditionId}:KB{entry.Kb}"));
-                    if (image != null) entry.Ubr = image.SpBuild;
+                    foreach (var image in servicedImages.Where(i => applied.Contains($"{i.EditionId}:KB{entry.Kb}")))
+                    {
+                        // An LCU the support page didn't place: the image it went into now shows its level.
+                        if (entry.Ubr == 0) entry.Ubr = image.SpBuild;
+                        // DISM's success isn't the last word, above all after a second pass: the image must be at the update's level.
+                        else if (image.SpBuild < entry.Ubr)
+                            throw new ToolException($"{image.EditionId} is at {image.Build}.{image.SpBuild} after KB{entry.Kb}, which brings {image.Build}.{entry.Ubr}; the image isn't distributed.");
+                    }
                 }
                 Json.WriteFile(Path.Combine(updates, "updates.json"), packages);
                 int ubr = servicedImages.Min(i => i.SpBuild);
@@ -268,7 +273,7 @@ namespace WindowsUpgradeTool.Flows
                     if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
                     try
                     {
-                        if (KeepCheckpointsOnly(work)) log.Info("The copied ISO and exported images are kept: the next build starts from them.");
+                        if (KeepCheckpointsOnly(work)) log.Info("The finished copy, export and recovery environment are kept: the next build starts from them.");
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
@@ -290,7 +295,7 @@ namespace WindowsUpgradeTool.Flows
         /// cumulative, servicing stack, Setup and Safe OS updates in the image, so the device installs it after the upgrade.
         /// </summary>
         private static void ServiceImage(string wim, int index, ImageInfo original, Target target, PackageIndex packages, string updates, string mount,
-            string winre, List<string> applied, List<string> warnings, Logger log)
+            string winre, List<string> applied, List<string> warnings, Action beforeCommit, Logger log)
         {
             // One part per DISM run: mount, the cumulative update(s), clean-up, the .NET files, save. A run that turns out
             // not to happen leaves the step short of its count, which is fine.
@@ -340,6 +345,7 @@ namespace WindowsUpgradeTool.Flows
                     log.Info($"  {original.EditionId} needs nothing; left as it was.");
                     return;
                 }
+                beforeCommit();
                 Dism($"/Unmount-Image /MountDir:\"{mount}\" /Commit", log);
                 committed = true;
             }
@@ -365,16 +371,27 @@ namespace WindowsUpgradeTool.Flows
         /// 0x8007007E is a known, ignorable result), the newest Safe OS Dynamic Update, clean-up, export. Setup runs its SafeOS
         /// phase from WinRE. Returns the new winre.wim, or null when it failed and the images keep their own.
         /// </summary>
-        private static string UpdateWinRe(string wim, PackageIndex packages, string updates, string work, string mount, List<string> applied,
-            List<string> warnings, Logger log)
+        private static string UpdateWinRe(string wim, string exportKey, PackageIndex packages, string updates, string work, string mount,
+            List<string> applied, List<string> warnings, Logger log)
         {
             // The servicing stack comes with the cumulative update: the newest, else KB5066791.
             var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
-            // Mount and unmount Windows to copy WinRE out, mount WinRE, the updates, clean-up, save, export.
-            log.Step("Update the recovery environment", lcu != null ? 8 : 7);
+            var safeOs = packages.Find(PackageRoles.SafeOsDu);
             var original = Path.Combine(work, "winre.wim");
             var updated = Path.Combine(work, "winre-updated.wim");
             var reMount = Path.Combine(work, "winre-mount");
+            // The same images and updates make the same WinRE: a build after a failed one starts from it.
+            var key = $"{exportKey}|{lcu?.Kb}|{safeOs.Kb}";
+            if (Reusable(work, WinReMark, key) && File.Exists(updated))
+            {
+                log.Step("Update the recovery environment");
+                log.Info("Reusing the updated recovery environment from the last build.");
+                applied.Add($"WinRE:KB{safeOs.Kb}");
+                return updated;
+            }
+            Invalidate(work, WinReMark);
+            // Mount and unmount Windows to copy WinRE out, mount WinRE, the updates, clean-up, save, export.
+            log.Step("Update the recovery environment", lcu != null ? 8 : 7);
             Directory.CreateDirectory(mount);
             Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:1 /MountDir:\"{mount}\" /ReadOnly", log);
             try
@@ -399,20 +416,21 @@ namespace WindowsUpgradeTool.Flows
             bool committed = false;
             try
             {
-                // 0x8007007E is Microsoft's known, ignorable result here and 0x800F081E means it doesn't apply; any other
-                // failure stops the build.
+                // Only its servicing stack is wanted here: Microsoft's script tolerates 0x8007007E, and 0x800F081E means it
+                // doesn't apply. Any other failure leaves WinRE as it was rather than updating an image DISM gave up on.
                 if (lcu != null)
                 {
                     var r = Proc.Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, lcu.File)}\"", log);
-                    if (r.ExitCode != 0 && r.Code != 0x8007007E && r.Code != 0x800F081E) throw new ToolException($"WinRE: {lcu.Title} failed ({r.Hex}): {r.Tail(2)}");
+                    if (r.ExitCode != 0 && r.Code != 0x8007007E && r.Code != 0x800F081E)
+                        throw new ToolException($"WinRE: {lcu.Title} failed ({r.Hex}): {r.Tail(2)}");
                 }
-                var safeOs = packages.Find(PackageRoles.SafeOsDu);
                 Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, safeOs.File)}\"", log);
                 var cleanup = Proc.Dism($"/Image:\"{reMount}\" /Cleanup-Image /StartComponentCleanup /ResetBase /Defer", log);
                 if (cleanup.ExitCode != 0) warnings.Add($"WinRE clean-up returned {cleanup.Hex}.");
                 Dism($"/Unmount-Image /MountDir:\"{reMount}\" /Commit", log);
                 committed = true;
                 Dism($"/Export-Image /SourceImageFile:\"{original}\" /SourceIndex:1 /DestinationImageFile:\"{updated}\"", log);
+                Mark(work, WinReMark, key);
                 applied.Add($"WinRE:KB{safeOs.Kb}");
                 log.Info("  added " + safeOs.Title);
                 return updated;
@@ -573,6 +591,7 @@ namespace WindowsUpgradeTool.Flows
 
         private const string MediaMark = "media.key";
         private const string ExportMark = "export.key";
+        private const string WinReMark = "winre.key";
 
         /// <summary>What a checkpoint was made from: a changed source (another file, or the same name rewritten) never matches.</summary>
         private static string SourceKey(string file)
@@ -599,6 +618,7 @@ namespace WindowsUpgradeTool.Flows
             var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (File.Exists(Path.Combine(work, MediaMark))) keep.UnionWith(new[] { MediaMark, "media" });
             if (File.Exists(Path.Combine(work, ExportMark))) keep.UnionWith(new[] { ExportMark, "install.wim" });
+            if (File.Exists(Path.Combine(work, WinReMark))) keep.UnionWith(new[] { WinReMark, "winre-updated.wim" });
             foreach (var entry in Directory.EnumerateFileSystemEntries(work).ToList())
             {
                 if (keep.Contains(Path.GetFileName(entry))) continue;

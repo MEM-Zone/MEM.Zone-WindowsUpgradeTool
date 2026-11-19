@@ -39,6 +39,14 @@ namespace WindowsUpgradeTool.Core
             return "Running DISM";
         }
 
+        /// <summary>
+        /// A combined cumulative update installed its servicing stack and the rest failed in the same DISM session: DISM says
+        /// "pending updates to servicing components in the image. Try the command again", and Microsoft's media script meets
+        /// it as 0x8007007E. A new DISM run loads the new stack.
+        /// </summary>
+        public static bool ServicingStackPending(uint code, string output) =>
+            code == 0x8007007E || (output ?? "").IndexOf("pending updates to servicing components", StringComparison.OrdinalIgnoreCase) >= 0;
+
         /// <summary>"KB5136493"; the two .NET files share one KB, so they add ".NET 4.8" or ".NET 4.8.1".</summary>
         private static string Package(string file)
         {

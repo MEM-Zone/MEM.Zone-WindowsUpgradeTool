@@ -609,6 +609,15 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(DismActivity.Describe(TimeSpan.FromMinutes(16)).Contains("may be stuck"), "stuck");
         }
 
+        public static void ServicingStackPendingIsRetried()
+        {
+            const string output = "Error: 14099\nThe specified image is no longer serviceable and may be corrupted.\n" +
+                                  "Package x.msu may have failed due to pending updates to servicing components in the image. Try the command again.";
+            Assert.True(DismProgress.ServicingStackPending(0x00003713, output), "DISM asks to try again");
+            Assert.True(DismProgress.ServicingStackPending(0x8007007E, ""), "Microsoft's media script case");
+            Assert.True(!DismProgress.ServicingStackPending(0x800F081E, "The specified package is not applicable to this image."), "not applicable isn't");
+        }
+
         public static void StepPartsOnlyMoveForward()
         {
             var s = new StepParts(4);
