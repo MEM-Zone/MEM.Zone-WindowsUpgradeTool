@@ -25,6 +25,24 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <!-- Release builds land in bin\WindowsUpgradeTool-v<Version>, the folder that's handed out. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <OutputPath>bin\$(AssemblyName)-v$(Version)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <!-- Only after a good build, so a failed one never leaves bin without a working version. -->
+  <Target Name="RemoveOldVersions" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <BinFolder>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), bin))</BinFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <OldVersion Include="$([System.IO.Directory]::GetDirectories($(BinFolder), '$(AssemblyName)-v*'))"
+                  Exclude="$([System.IO.Path]::Combine($(BinFolder), '$(AssemblyName)-v$(Version)'))" />
+    </ItemGroup>
+    <RemoveDir Directories="@(OldVersion)" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="System.IO.Compression" />
