@@ -30,6 +30,9 @@ namespace WindowsUpgradeTool.Platform
             bool killable = true, string progressLabel = null)
         {
             log.Detail($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
+            // In the window's details, each DISM run starts with its command: an earlier run's "completed successfully"
+            // otherwise reads as the end of the one still working.
+            if (progressLabel != null) Ui.Output($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
             var psi = new ProcessStartInfo(file, arguments)
             {
                 UseShellExecute = false,
