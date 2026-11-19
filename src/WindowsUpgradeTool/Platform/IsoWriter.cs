@@ -25,22 +25,28 @@ namespace WindowsUpgradeTool.Platform
         public static void Write(string media, string isoPath, string label, string biosBoot, string uefiBoot, Logger log)
         {
             log.Info("Writing the ISO with Windows' own image writer…");
+            var com = new List<object>();
+            object Keep(object o)
+            {
+                if (o != null && Marshal.IsComObject(o)) com.Add(o);
+                return o;
+            }
             try
             {
-                var image = Create("IMAPI2FS.MsftFileSystemImage");
+                var image = Keep(Create("IMAPI2FS.MsftFileSystemImage"));
                 Set(image, "FileSystemsToCreate", FileSystemUdf);
                 Set(image, "UDFRevision", UdfRevision102);
                 // No size limit: the default is a CD's.
                 Set(image, "FreeMediaBlocks", 0);
                 Set(image, "VolumeName", label);
                 var boot = new List<object>();
-                if (biosBoot != null) boot.Add(BootOptions(biosBoot, PlatformX86));
-                if (uefiBoot != null) boot.Add(BootOptions(uefiBoot, PlatformEfi));
+                if (biosBoot != null) boot.Add(BootOptions(biosBoot, PlatformX86, Keep));
+                if (uefiBoot != null) boot.Add(BootOptions(uefiBoot, PlatformEfi, Keep));
                 if (boot.Count == 1) Set(image, "BootImageOptions", boot[0]);
                 else if (boot.Count > 1) Set(image, "BootImageOptionsArray", boot.ToArray());
-                Call(Get(image, "Root"), "AddTree", media, false);
-                var result = Call(image, "CreateResultImage");
-                var stream = (IStream)Get(result, "ImageStream");
+                Call(Keep(Get(image, "Root")), "AddTree", media, false);
+                var result = Keep(Call(image, "CreateResultImage"));
+                var stream = (IStream)Keep(Get(result, "ImageStream"));
                 long total = Convert.ToInt64(Get(result, "TotalBlocks")) * Convert.ToInt64(Get(result, "BlockSize"));
                 Copy(stream, isoPath, total);
             }
@@ -49,20 +55,27 @@ namespace WindowsUpgradeTool.Platform
                 Fs.DeleteFileIfExists(isoPath);
                 throw new ToolException("Windows' image writer couldn't write the ISO: " + ex.InnerException.Message, ex.InnerException);
             }
-            catch (Exception ex) when (ex is COMException || ex is InvalidCastException)
+            catch (Exception ex) when (ex is COMException || ex is InvalidCastException || ex is IOException || ex is UnauthorizedAccessException)
             {
                 Fs.DeleteFileIfExists(isoPath);
                 throw new ToolException("Windows' image writer couldn't write the ISO: " + ex.Message, ex);
             }
+            finally
+            {
+                // Released now, not at a later collection: until then the media's and the boot files stay open.
+                foreach (var o in com) Marshal.FinalReleaseComObject(o);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
         }
 
-        private static object BootOptions(string file, int platform)
+        private static object BootOptions(string file, int platform, Func<object, object> keep)
         {
-            var options = Create("IMAPI2FS.BootOptions");
+            var options = keep(Create("IMAPI2FS.BootOptions"));
             Set(options, "PlatformId", platform);
             Set(options, "Emulation", EmulationNone);
             Set(options, "Manufacturer", "Microsoft Corporation");
-            Call(options, "AssignBootImage", SHCreateStreamOnFileEx(file, ReadShareDenyNone, 0, false, null));
+            Call(options, "AssignBootImage", keep(SHCreateStreamOnFileEx(file, ReadShareDenyNone, 0, false, null)));
             return options;
         }
 

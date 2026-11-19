@@ -225,22 +225,16 @@ namespace WindowsUpgradeTool.Flows
                     Target = target.ToString(),
                 };
 
-                // The ADK's oscdimg.exe when it's installed, else Windows' own writer.
-                var oscdimg = FindOscdimg();
-                log.Step("Write the ISO");
-                // Written under another name until it's verified: a failed write never leaves a half ISO under the real one,
-                // and an earlier good build keeps its name, manifest and keys until then.
-                partialIso = isoPath + ".partial";
-                string notWritten = null;
+                // The ADK's oscdimg.exe when it's installed, else Windows' own writer, whose ISO is checked against the media.
+                bool adk = FindOscdimg() != null;
+                string sha = null, notWritten = null;
                 try
                 {
-                    BuildIso(oscdimg, media, partialIso, work, arch, target, warnings, log);
+                    sha = WriteVerifiedIso(media, isoPath, work, arch, target, warnings, log);
                 }
                 // Windows' writer failing after hours of servicing: the media is kept as a folder, which write-iso turns into the ISO.
-                catch (ToolException ex) when (oscdimg == null)
+                catch (ToolException ex) when (!adk)
                 {
-                    Fs.DeleteFileIfExists(partialIso);
-                    partialIso = null;
                     notWritten = ex.Message;
                 }
                 if (notWritten != null)
@@ -256,13 +250,8 @@ namespace WindowsUpgradeTool.Flows
                 }
                 else
                 {
-                    log.Step("Verify the ISO");
                     manifest.IsoFile = isoName;
-                    manifest.Sha256 = Fs.Sha256(partialIso, p => Ui.Progress("SHA-256", p));
-                    Ui.EndProgress();
-                    Fs.DeleteFileIfExists(isoPath);
-                    File.Move(partialIso, isoPath);
-                    partialIso = null;
+                    manifest.Sha256 = sha;
                     Json.WriteFile(isoPath + PackageIndex.ManifestSuffix, manifest);
                     PlaceBeside(isoPath, outDir, esuMaks, log);
                     log.Success($"Patched ISO: {isoPath}");
@@ -748,18 +737,22 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>
-        /// The media written as an ISO under .partial, hashed, then put in the ISO's place; the hash is returned. A failure
-        /// leaves no .partial and the ISO as it was.
+        /// The media written as an ISO under another name, checked, hashed, then put in the ISO's place; the hash is returned.
+        /// Written under another name so a failed write never leaves a half ISO under the real one, and an earlier good ISO
+        /// keeps its name, manifest and keys until then. A failure leaves no partial file and the ISO as it was.
         /// </summary>
         internal static string WriteVerifiedIso(string media, string iso, string work, string arch, Target target, List<string> warnings, Logger log)
         {
             var oscdimg = FindOscdimg();
-            var partial = iso + ".partial";
+            // Ending in .iso: the check mounts it.
+            var partial = Path.Combine(Path.GetDirectoryName(iso), Path.GetFileNameWithoutExtension(iso) + ".partial.iso");
             try
             {
                 log.Step("Write the ISO");
                 BuildIso(oscdimg, media, partial, work, arch, target, warnings, log);
                 log.Step("Verify the ISO");
+                // Windows' writer has no exit code to go by: its ISO must mount and hold every file of the media at its size.
+                if (oscdimg == null) CheckWritten(partial, media, log);
                 var sha = Fs.Sha256(partial, p => Ui.Progress("SHA-256", p));
                 Ui.EndProgress();
                 Fs.DeleteFileIfExists(iso);
@@ -769,6 +762,25 @@ namespace WindowsUpgradeTool.Flows
             finally
             {
                 Fs.DeleteFileIfExists(partial);
+            }
+        }
+
+        private static void CheckWritten(string isoFile, string media, Logger log)
+        {
+            log.Info("Checking the written ISO against the media…");
+            var source = media.TrimEnd('\\');
+            using (var mounted = MediaAccess.Mount(isoFile, log))
+            {
+                var wrong = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+                    .Select(f => f.Substring(source.Length + 1))
+                    .Where(name =>
+                    {
+                        var written = new FileInfo(Path.Combine(mounted.Root, name));
+                        return !written.Exists || written.Length != new FileInfo(Path.Combine(source, name)).Length;
+                    })
+                    .ToList();
+                if (wrong.Count > 0)
+                    throw new ToolException($"The written ISO doesn't match the media: {wrong.Count} file(s) missing or of another size, such as {string.Join(", ", wrong.Take(3))}.");
             }
         }
 

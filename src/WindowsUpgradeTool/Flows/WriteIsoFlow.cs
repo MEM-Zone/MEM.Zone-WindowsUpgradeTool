@@ -15,6 +15,11 @@ namespace WindowsUpgradeTool.Flows
     {
         public static int Run(Options o, Logger log)
         {
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("write-iso needs an elevated prompt: it mounts the ISO it writes to check it.");
+                return ExitCode.Blocked;
+            }
             var folder = Path.GetFullPath(o.Iso).TrimEnd('\\');
             if (!Directory.Exists(folder))
                 throw new ToolException($"Not a media folder: {folder}. write-iso takes the folder a build kept when it couldn't write its ISO.");

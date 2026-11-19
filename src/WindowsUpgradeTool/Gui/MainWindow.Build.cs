@@ -153,7 +153,7 @@ namespace WindowsUpgradeTool.Gui
                 try
                 {
                     var file = Directory.Exists(_out)
-                        ? Directory.GetFiles(_out, "*.iso" + PackageIndex.EsuSuffix).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+                        ? Directory.GetFiles(_out, "*" + PackageIndex.EsuSuffix).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
                         : null;
                     if (file != null)
                     {
