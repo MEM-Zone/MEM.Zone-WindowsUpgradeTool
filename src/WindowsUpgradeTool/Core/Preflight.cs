@@ -64,7 +64,7 @@ namespace WindowsUpgradeTool.Core
                 var end = Routing.LtscSupportEnd(d.Build);
                 if (end != null)
                     Add("ltsc", Severity.Warn, $"{Routing.LtscRelease(d.Build)} is still supported until {end}",
-                        win11 ? "Upgrading moves it to Windows 11 Enterprise 26H2, the General Availability channel: feature updates every year instead of LTSC's ten years."
+                        win11 ? "Upgrading moves it to Windows 11 Enterprise 26H2, the General Availability channel: feature updates every year instead of LTSC's own lifecycle."
                               : "Upgrading moves it to Enterprise 22H2, which needs paid ESU for updates.");
             }
 

@@ -99,6 +99,9 @@ if ($existing) {{
             if (!File.Exists(iso)) throw new ToolException("ISO not found: " + iso);
 
             log.Step("Check the stick");
+            // Before anything is erased: /BootEx needs this PC's 2023-signed boot manager.
+            if (o.BootEx && !BootManager2023Present())
+                throw new ToolException(@"This PC has no boot manager signed with Windows UEFI CA 2023 (Windows\Boot\EFI_EX): install the latest Windows updates here, as KB5025885 requires, or make the stick without that option.");
             // Like Microsoft's Media Creation Tool: removable drives only; a USB hard disk reports as fixed.
             if (new DriveInfo(o.Drive + @":\").DriveType != DriveType.Removable)
                 throw new ToolException($"{o.Drive}: isn't a removable drive. Only a USB stick is erased and made bootable.");
@@ -198,12 +201,14 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
         /// manager revocations starts only such a boot manager; firmware without the 2023 certificate can't start it, hence
         /// an option. This PC needs the latest updates, which bring the 2023-signed files (Windows\Boot\EFI_EX).
         /// </summary>
+        /// <summary>This PC has the files bcdboot /bootex copies: the boot manager signed with Windows UEFI CA 2023.</summary>
+        public static bool BootManager2023Present() =>
+            Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Boot\EFI_EX"));
+
         private static void AddBootManager2023(string root, string drive, Logger log)
         {
             log.Step("Add the 2023-signed boot manager");
             var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            if (!Directory.Exists(Path.Combine(windows, @"Boot\EFI_EX")))
-                throw new ToolException(@"This PC has no boot manager signed with Windows UEFI CA 2023 (Windows\Boot\EFI_EX): install the latest Windows updates here, as KB5025885 requires, then make the stick again.");
             var bcd = Path.Combine(root, @"EFI\Microsoft\Boot\BCD");
             if (!File.Exists(bcd)) throw new ToolException(@"The stick has no EFI\Microsoft\Boot\BCD to keep: the copy isn't complete.");
             File.Copy(bcd, bcd + ".BAK", true);

@@ -545,6 +545,11 @@ namespace WindowsUpgradeTool.Gui
                 Margin = new Thickness(2, 12, 0, 0),
                 ToolTip = "Firmware with the boot manager revocations starts only that boot manager; firmware without the 2023 certificate can't start it.",
             };
+            if (!Flows.DeployFlow.BootManager2023Present())
+            {
+                bootEx.IsEnabled = false;
+                bootEx.ToolTip = @"This PC has no 2023-signed boot manager (Windows\Boot\EFI_EX): install the latest Windows updates here first.";
+            }
             var confirm = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(typed, Dock.Right);
             confirm.Children.Add(typed);

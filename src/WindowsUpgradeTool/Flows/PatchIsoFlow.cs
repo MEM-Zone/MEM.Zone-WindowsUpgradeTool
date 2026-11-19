@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using WindowsUpgradeTool.Core;
@@ -195,7 +196,7 @@ namespace WindowsUpgradeTool.Flows
                 Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
                 File.Move(final, Path.Combine(media, @"sources\install.wim"));
 
-                if (updateBoot) UpdateBootImage(media, packages, updates, work, mount, applied, warnings, log);
+                if (updateBoot) UpdateBootImage(media, target, packages, updates, work, mount, applied, warnings, log);
                 if (updateSetup) UpdateSetup(media, target, packages, updates, work, applied, log);
 
                 log.Step("Add the post-install updates");
@@ -470,11 +471,6 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>
-        /// The Setup Dynamic Update brings newer Setup files and compatibility data into \sources. boot.wim isn't serviced
-        /// here, so setup.exe stays the media's own: it must match the one in boot.wim (Microsoft copies that one back too).
-        /// From 24H2 Microsoft copies setuphost.exe back as well, and the Windows 11 Setup DU carries its own: both stay the media's.
-        /// </summary>
-        /// <summary>
         /// WinPE (boot.wim), as Microsoft's media script does: the cumulative update into each image (Windows 10's
         /// KB5066791, Windows 11's newest with its checkpoints), clean-up, export; then from the Setup image its setup.exe
         /// and setuphost.exe, which must match boot.wim, and the serviced boot manager, copied onto the media. An upgrade
@@ -482,7 +478,7 @@ namespace WindowsUpgradeTool.Flows
         /// manager revocations (KB5025885) refuses media built before the January 2025 updates. A copy is serviced, so a
         /// failure leaves the media's boot.wim and boot files as they were, with a warning.
         /// </summary>
-        private static void UpdateBootImage(string media, PackageIndex packages, string updates, string work, string mount,
+        private static void UpdateBootImage(string media, Target target, PackageIndex packages, string updates, string work, string mount,
             List<string> applied, List<string> warnings, Logger log)
         {
             var lcu = packages.Find(PackageRoles.BaseLcu) ?? packages.Find(PackageRoles.LatestLcu);
@@ -548,33 +544,65 @@ namespace WindowsUpgradeTool.Flows
                 return;
             }
 
-            File.Copy(updated, bootWim, true);
+            // What goes onto the media, as Microsoft's script copies it: boot.wim; setup.exe, and setuphost.exe from 24H2 on;
+            // every bootmgfw / boot<arch>.efi gets the serviced bootmgfw.efi, bootmgr.efi its own; and boot.stl.
             var sources = Path.Combine(media, "sources");
-            foreach (var name in new[] { "setup.exe", "setuphost.exe" })
-                if (File.Exists(Path.Combine(files, name)) && File.Exists(Path.Combine(sources, name))) File.Copy(Path.Combine(files, name), Path.Combine(sources, name), true);
-            // Microsoft's script: every bootmgfw / boot<arch>.efi gets the serviced bootmgfw.efi, bootmgr.efi its own, and boot.stl.
+            var swaps = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(updated, bootWim) };
+            foreach (var name in target == Target.Win11 ? new[] { "setup.exe", "setuphost.exe" } : new[] { "setup.exe" })
+                if (File.Exists(Path.Combine(files, name)) && File.Exists(Path.Combine(sources, name)))
+                    swaps.Add(new KeyValuePair<string, string>(Path.Combine(files, name), Path.Combine(sources, name)));
             foreach (var efi in Directory.GetFiles(media, "b*.efi", SearchOption.AllDirectories))
             {
                 var name = Path.GetFileName(efi).ToLowerInvariant();
                 var source = name == "bootmgr.efi" ? "bootmgr.efi"
                     : name == "bootmgfw.efi" || name == "bootx64.efi" || name == "bootia32.efi" || name == "bootaa64.efi" ? "bootmgfw.efi" : null;
-                if (source != null && File.Exists(Path.Combine(files, source)))
-                {
-                    File.SetAttributes(efi, FileAttributes.Normal);
-                    File.Copy(Path.Combine(files, source), efi, true);
-                }
+                if (source != null && File.Exists(Path.Combine(files, source))) swaps.Add(new KeyValuePair<string, string>(Path.Combine(files, source), efi));
             }
             if (File.Exists(Path.Combine(files, "boot.stl")))
+                swaps.Add(new KeyValuePair<string, string>(Path.Combine(files, "boot.stl"), Path.Combine(media, @"efi\microsoft\boot\boot.stl")));
+
+            // All or nothing: boot.wim and its setup.exe must match, so a failed copy puts back everything already replaced.
+            var backup = Path.Combine(work, "boot-backup");
+            Fs.DeleteDirectoryIfExists(backup);
+            Directory.CreateDirectory(backup);
+            var done = new List<KeyValuePair<string, string>>();
+            try
             {
-                var stl = Path.Combine(media, @"efi\microsoft\boot\boot.stl");
-                Directory.CreateDirectory(Path.GetDirectoryName(stl));
-                if (File.Exists(stl)) File.SetAttributes(stl, FileAttributes.Normal);
-                File.Copy(Path.Combine(files, "boot.stl"), stl, true);
+                for (int i = 0; i < swaps.Count; i++)
+                {
+                    var destination = swaps[i].Value;
+                    string saved = null;
+                    if (File.Exists(destination))
+                    {
+                        saved = Path.Combine(backup, i.ToString(CultureInfo.InvariantCulture));
+                        File.SetAttributes(destination, FileAttributes.Normal);
+                        File.Copy(destination, saved, true);
+                    }
+                    else Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    done.Add(new KeyValuePair<string, string>(saved, destination));
+                    File.Copy(swaps[i].Key, destination, true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                foreach (var undo in done)
+                {
+                    if (undo.Key != null) File.Copy(undo.Key, undo.Value, true);
+                    else Fs.DeleteFileIfExists(undo.Value);
+                }
+                warnings.Add("Boot image not updated: " + ex.Message);
+                log.Warn("  Boot image not updated, the media's own boot files kept: " + ex.Message);
+                return;
             }
             applied.Add($"WinPE:KB{lcu.Kb}");
             log.Info($"  boot image, Setup files and boot manager updated with {lcu.Title}");
         }
 
+        /// <summary>
+        /// The Setup Dynamic Update brings newer Setup files and compatibility data into \sources. setup.exe (and from 24H2
+        /// setuphost.exe) stay as they are, the copies from the serviced boot.wim when it was serviced: they must match the
+        /// ones in boot.wim, which is why Microsoft copies them back after the Setup Dynamic Update too.
+        /// </summary>
         private static void UpdateSetup(string media, Target target, PackageIndex packages, string updates, string work, List<string> applied, Logger log)
         {
             log.Step("Update Setup");
@@ -893,7 +921,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 // Title and product narrow it down; the description on the update's page settles it, as Microsoft says.
                 var du = UpdatePicker.DynamicUpdates(dynamicRows, arch, safeOs).FirstOrDefault(e => UpdatePicker.DescribesDynamicUpdate(catalog.Description(e), safeOs));
-                if (du == null) log.Warn($"No {(safeOs ? "Safe OS" : "Setup")} Dynamic Update for {arch} in the catalog.");
+                if (du == null) log.Warn($"No {(safeOs ? "Safe OS" : "Setup")} Dynamic Update for {arch} in the Catalog whose description says {(safeOs ? "ComponentUpdate" : "SetupUpdate")}.");
                 else Add(index, catalog, safeOs ? PackageRoles.SafeOsDu : PackageRoles.SetupDu, du, updates, log);
             }
 
@@ -1049,7 +1077,8 @@ namespace WindowsUpgradeTool.Flows
             {
                 found = UpdatePicker.ClassifyFolderWin11(Directory.GetFiles(folder, "*.msu"));
                 log.Info("No updates.json in the folder: the highest-numbered windows11.0 MSU is taken as the cumulative update, the others as its checkpoints.");
-                CheckFolderCheckpoints(found, arch, catalog, log);
+                // Only when the folder's update is the one used: the Catalog's, when it came first, makes the folder's moot.
+                if (index.Find(PackageRoles.LatestLcu) == null) CheckFolderCheckpoints(found, arch, catalog, log);
             }
             else found = UpdatePicker.ClassifyFolder(Directory.GetFiles(folder, "*.msu").Select(f => new KeyValuePair<string, long>(f, new FileInfo(f).Length)));
 
