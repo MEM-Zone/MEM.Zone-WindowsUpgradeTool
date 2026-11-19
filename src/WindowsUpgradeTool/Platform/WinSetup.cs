@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -34,11 +35,19 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        /// <summary>Setup keeps the staged upgrade in $WINDOWS.~BT on C:, or on the /TempDrive drive.</summary>
-        public static bool Staged(string tempDrive)
+        /// <summary>
+        /// Setup staged the upgrade in this run: it wrote its logs under $WINDOWS.~BT since <paramref name="startedUtc"/>. The
+        /// folder alone isn't proof, since an earlier run can leave it behind.
+        /// </summary>
+        public static bool Staged(string tempDrive, DateTime startedUtc) =>
+            PantherFolders(tempDrive).Where(Directory.Exists)
+                .Any(p => new DirectoryInfo(p).EnumerateFiles().Any(f => f.LastWriteTimeUtc >= startedUtc));
+
+        /// <summary>Setup's logs before the restart: $WINDOWS.~BT on the /TempDrive drive when one was given, and on C:.</summary>
+        private static IEnumerable<string> PantherFolders(string tempDrive)
         {
-            if (Directory.Exists(Paths.WindowsBt)) return true;
-            return !string.IsNullOrEmpty(tempDrive) && Directory.Exists(tempDrive + @":\$WINDOWS.~BT");
+            if (!string.IsNullOrEmpty(tempDrive)) yield return tempDrive + @":\$WINDOWS.~BT\Sources\Panther";
+            yield return Path.Combine(Paths.WindowsBt, @"Sources\Panther");
         }
 
         /// <summary>Unverified: Setup's own progress value (0–100) under MoSetup\Volatile.</summary>

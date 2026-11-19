@@ -219,13 +219,14 @@ namespace WindowsUpgradeTool.Flows
                 };
                 var args = SetupCommand.Upgrade(p);
                 log.Step("Run Setup");
+                var setupStartedUtc = DateTime.UtcNow;
                 var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), false, log);
                 // A success code alone isn't proof: restarting into nothing leaves the device without the finish stage.
-                if (outcome.Success && !WinSetup.Staged(o.TempDrive))
+                if (outcome.Success && !WinSetup.Staged(o.TempDrive, setupStartedUtc))
                 {
                     outcome.Success = false;
                     outcome.Title = "Setup reported success but staged nothing";
-                    outcome.Detail = @"No $WINDOWS.~BT folder was created; see the Setup logs.";
+                    outcome.Detail = @"It wrote no log under $WINDOWS.~BT\Sources\Panther during this run; see the Setup logs.";
                 }
                 WinSetup.Report(outcome, log);
                 if (!outcome.Success)
