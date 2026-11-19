@@ -88,6 +88,12 @@
       <Border Background="White" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,0,0,1">
         <DockPanel Margin="20,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Border x:Name="BoxBuildTarget" Background="#E3E3E8" CornerRadius="7" Padding="2" Margin="0,0,10,0" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" AutomationProperties.Name="Windows version">
+                <RadioButton x:Name="SegBuildWin10" Style="{StaticResource Segment}" GroupName="BuildTarget" Content="Windows 10 22H2" Checked="BuildTarget_Checked"/>
+                <RadioButton x:Name="SegBuildWin11" Style="{StaticResource Segment}" GroupName="BuildTarget" Content="Windows 11 26H2" Checked="BuildTarget_Checked"/>
+              </StackPanel>
+            </Border>
             <Border x:Name="BoxTarget" Background="#E3E3E8" CornerRadius="7" Padding="2" Margin="0,0,10,0" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" AutomationProperties.Name="Upgrade to">
                 <RadioButton x:Name="SegWin10" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 10 22H2 + ESU" Checked="Target_Checked"/>
@@ -629,7 +635,22 @@
 
         <!-- Build ISO: settings -->
         <ScrollViewer x:Name="PageBuildSetup" VerticalScrollBarVisibility="Auto">
-          <Grid Margin="32,4,32,24">
+          <StackPanel Margin="32,20,32,24">
+          <Border Style="{StaticResource Group}" Padding="24">
+            <DockPanel>
+              <Border Width="64" Height="64" CornerRadius="15" Background="#C2410C" Margin="0,0,20,0" VerticalAlignment="Top">
+                <Path Data="{StaticResource IconDisc}" Stroke="White" StrokeThickness="1.6" Width="32" Height="32" Stretch="Uniform"/>
+              </Border>
+              <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="20,0,0,0" MinWidth="130">
+                <Button x:Name="BtnBuild" Style="{StaticResource BtnDefault}" Content="Build ISO" Height="32" Click="BtnBuild_Click"/>
+              </StackPanel>
+              <StackPanel>
+                <TextBlock x:Name="TxtBuildHeroTitle" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock x:Name="TxtBuildHeroText" TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="20"/>
@@ -640,20 +661,6 @@
               <Border Style="{StaticResource Group}">
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}">
-                    <DockPanel>
-                      <Border DockPanel.Dock="Right" Background="#E3E3E8" CornerRadius="7" Padding="2" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" AutomationProperties.Name="Windows version">
-                          <RadioButton x:Name="SegBuildWin10" Style="{StaticResource Segment}" GroupName="BuildTarget" Content="Windows 10 22H2" Checked="BuildTarget_Checked"/>
-                          <RadioButton x:Name="SegBuildWin11" Style="{StaticResource Segment}" GroupName="BuildTarget" Content="Windows 11 26H2" Checked="BuildTarget_Checked"/>
-                        </StackPanel>
-                      </Border>
-                      <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Windows version"/>
-                        <TextBlock Text="Each device's operator picks which ISO to upgrade with." Style="{StaticResource Sub}"/>
-                      </StackPanel>
-                    </DockPanel>
-                  </Border>
-                  <Border Style="{StaticResource Row}">
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Margin="12,0,0,0" Click="BtnSourceIso_Click"/>
                       <StackPanel VerticalAlignment="Center">
@@ -689,13 +696,15 @@
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}">
                     <DockPanel>
-                      <TextBlock DockPanel.Dock="Right" Text="Default" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                      <ToggleButton x:Name="TglAdvanced" DockPanel.Dock="Right" Style="{StaticResource LinkToggle}" FontSize="13" Content="Advanced"
+                                    Checked="TglAdvanced_Changed" Unchecked="TglAdvanced_Changed" AutomationProperties.Name="Advanced update options"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Newest updates from Microsoft Update"/>
-                        <TextBlock Text="The newest cumulative, Setup and Safe OS updates; superseded ones are skipped." Style="{StaticResource Sub}"/>
+                        <TextBlock Text="Updates from Microsoft Update"/>
+                        <TextBlock x:Name="TxtUpdatesSummary" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
+                  <StackPanel x:Name="PnlAdvanced" Visibility="Collapsed">
                   <Border Style="{StaticResource Row}">
                     <DockPanel>
                       <CheckBox x:Name="ChkMsuFolder" DockPanel.Dock="Right" Style="{StaticResource Switch}" Checked="MsuFolder_Changed" Unchecked="MsuFolder_Changed"
@@ -726,6 +735,7 @@
                       <TextBlock Text="Include the .NET Framework update" VerticalAlignment="Center"/>
                     </DockPanel>
                   </Border>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -754,6 +764,15 @@
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Activate ESU after the upgrade"/>
                         <TextBlock x:Name="TxtEsuYear" Style="{StaticResource Sub}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border x:Name="RowEsuReuse" Style="{StaticResource Row}" Visibility="Collapsed">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Enter Keys…" Margin="12,0,0,0" Click="BtnEnterKeys_Click"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtEsuReuse"/>
+                        <TextBlock x:Name="TxtEsuReuseSub" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
@@ -828,6 +847,7 @@
               </Border>
             </StackPanel>
           </Grid>
+          </StackPanel>
         </ScrollViewer>
 
         <!-- Build ISO: running -->
@@ -874,8 +894,11 @@
           <StackPanel Margin="32,20,32,24">
             <Border Style="{StaticResource Group}" Padding="20">
               <DockPanel>
-                <Image Source="{StaticResource GlyphPassed}" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Show in Explorer" Margin="12,0,0,0" Click="BtnShowBuild_Click"/>
+                <Image Source="{StaticResource GlyphPassed}" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Top"/>
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0" MinWidth="130">
+                  <Button x:Name="BtnDeployShare" Style="{StaticResource BtnDefault}" Content="Create Share…" Height="32" Click="BtnDeployShare_Click"/>
+                  <Button Style="{StaticResource BtnLink}" Content="Show in Explorer" Margin="0,8,0,0" HorizontalAlignment="Center" Click="BtnShowBuild_Click"/>
+                </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock Text="Ready to deploy" Style="{StaticResource Title1}"/>
                   <TextBlock x:Name="TxtReadySub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
@@ -912,10 +935,10 @@
                     <Border Style="{StaticResource FirstRow}" MinHeight="64">
                       <DockPanel>
                         <Image Source="{StaticResource GlyphShare}" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Share…" Margin="12,0,0,0" Click="BtnCreateShare_Click"/>
+                        <Button x:Name="BtnShareOther" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Share…" Margin="12,0,0,0" Click="BtnCreateShare_Click"/>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Share from this computer"/>
-                          <TextBlock Text="Creates a share devices can reach, with the right permissions, and copies this folder to it." Style="{StaticResource Sub}"/>
+                          <TextBlock x:Name="TxtShareRow" Text="Creates a share devices can reach, with the right permissions, and copies this folder to it." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -956,7 +979,6 @@
       <Border x:Name="Footer" Grid.Row="3" Background="White" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,1,0,0" Height="56">
         <DockPanel Margin="20,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="BtnBuild" Style="{StaticResource BtnDefault}" Content="Build ISO" Click="BtnBuild_Click"/>
           </StackPanel>
           <TextBlock x:Name="TxtFooter" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="NoWrap"/>
         </DockPanel>

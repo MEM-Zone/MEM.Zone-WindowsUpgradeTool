@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.Serialization;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Flows;
 using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
@@ -22,6 +25,10 @@ namespace WindowsUpgradeTool.Gui
         private string _msuFolder;
         private string _readyIso;
         private bool _buildRunning;
+        /// <summary>The last build's ESU keys file, when its keys cover the year in effect: a repeat build reuses it.</summary>
+        private string _reusableEsu;
+        /// <summary>The operator chose to type new keys instead of reusing the last build's.</summary>
+        private bool _enteringKeys;
 
         private void InitBuild()
         {
@@ -40,6 +47,11 @@ namespace WindowsUpgradeTool.Gui
             ChkEsu.IsChecked = _settings.Esu;
             SelectRestarts(_settings.Restarts);
             TxtEsuYear.Text = $"ESU is cumulative: Year 1 and every later year bought. Year {Keys.EsuYearFor(DateTime.Today)} is in effect now.";
+            foreach (var box in new[] { ChkKeepPro, ChkKeepEnterprise, ChkDotNet, ChkMsuFolder, ChkMsuOnly })
+            {
+                box.Checked += (s, e) => RefreshBuildHero();
+                box.Unchecked += (s, e) => RefreshBuildHero();
+            }
             MsuFolder_Changed(null, null);
             Esu_Changed(null, null);
             RefreshBuildSetup();
@@ -94,6 +106,81 @@ namespace WindowsUpgradeTool.Gui
             TxtBuildResults.Text = !ResultsConfigured ? "Next to the tool · set in All Devices"
                 : _settings.ResultsKind == KindShare ? ResultsRoot + " · set in All Devices" : "Next to the tool on each device · set in All Devices";
             BtnLastBuild.Visibility = Show(_page == Page.BuildSetup && LastBuild() != null);
+            RefreshEsuReuse();
+            RefreshBuildHero();
+        }
+
+        /// <summary>The main card: what this build makes, in one line, above the settings that change it.</summary>
+        private void RefreshBuildHero()
+        {
+            if (TxtBuildHeroTitle == null || ChkKeepPro == null) return;
+            var editions = SelectedEditions();
+            bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
+            bool folder = ChkMsuFolder.IsChecked == true;
+            TxtUpdatesSummary.Text = (folder && ChkMsuOnly.IsChecked == true ? "Only the packages in the chosen folder"
+                    : "The newest cumulative, Setup and Safe OS updates" + (folder ? ", plus the chosen folder's packages" : ""))
+                + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET");
+            TxtBuildHeroTitle.Text = _buildWin11 ? "Windows 11 26H2, updated" : "Windows 10 22H2, updated";
+            TxtBuildHeroText.Text = string.Join(" · ", new[]
+            {
+                editions.Count == 0 ? "no edition chosen" : string.Join(" and ", editions.Select(e => e == "Professional" ? "Pro" : e)),
+                folder && ChkMsuOnly.IsChecked == true ? "updates from a folder" : "updates from Microsoft",
+                _buildWin11 ? null : esu ? (_reusableEsu != null && !_enteringKeys ? "the last build's ESU keys" : "ESU keys") : "no ESU",
+                _out != null ? "saved to " + _out : null,
+            }.Where(p => p != null)) + ". About 45 minutes; downloads are kept for the next build.";
+        }
+
+        /// <summary>
+        /// A repeat build takes the ESU keys from the last build's .esu.dat, read only into this build's options like typed
+        /// ones; the window never keeps them. Keys that stop before the year in effect aren't offered.
+        /// </summary>
+        private void RefreshEsuReuse()
+        {
+            if (RowEsuReuse == null) return;
+            _reusableEsu = null;
+            int years = 0;
+            if (!_buildWin11 && ChkEsu.IsChecked == true && !string.IsNullOrEmpty(_out))
+            {
+                try
+                {
+                    var file = Directory.Exists(_out)
+                        ? Directory.GetFiles(_out, "*.iso" + PackageIndex.EsuSuffix).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+                        : null;
+                    if (file != null)
+                    {
+                        years = EsuBlob.Unprotect(File.ReadAllText(file)).Max(k => k.Year);
+                        if (years >= Keys.EsuYearFor(DateTime.Today)) _reusableEsu = file;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
+                                           || ex is CryptographicException || ex is SerializationException || ex is InvalidOperationException)
+                {
+                    _reusableEsu = null;
+                }
+            }
+            bool reuse = _reusableEsu != null && !_enteringKeys;
+            RowEsuReuse.Visibility = Show(reuse);
+            PnlEsuKeys.Visibility = Show(ChkEsu.IsChecked == true && !reuse);
+            if (reuse)
+            {
+                TxtEsuReuse.Text = years == 1 ? "Year 1 key from the last build" : $"Year 1 to {years} keys from the last build";
+                TxtEsuReuseSub.Text = Path.GetFileName(_reusableEsu) + " · nothing to type";
+            }
+        }
+
+        private void BtnEnterKeys_Click(object sender, RoutedEventArgs e)
+        {
+            _enteringKeys = true;
+            RefreshEsuReuse();
+            RefreshBuildHero();
+            PwdEsu1.Focus();
+        }
+
+        private void TglAdvanced_Changed(object sender, RoutedEventArgs e)
+        {
+            bool open = TglAdvanced.IsChecked == true;
+            PnlAdvanced.Visibility = Show(open);
+            TglAdvanced.Content = open ? "Hide" : "Advanced";
         }
 
         private string OutSpace()
@@ -135,7 +222,9 @@ namespace WindowsUpgradeTool.Gui
 
         private void Esu_Changed(object sender, RoutedEventArgs e)
         {
-            if (PnlEsuKeys != null) PnlEsuKeys.Visibility = Show(ChkEsu.IsChecked == true);
+            if (PnlEsuKeys == null) return;
+            RefreshEsuReuse();
+            RefreshBuildHero();
         }
 
         private void BtnSourceIso_Click(object sender, RoutedEventArgs e)
@@ -248,7 +337,23 @@ namespace WindowsUpgradeTool.Gui
                 Problem("Choose the update folder", "Choose the folder with the .msu packages, or turn off \"Add packages from a folder\".");
                 return;
             }
-            if (esu)
+            bool reused = false;
+            if (esu && _reusableEsu != null && !_enteringKeys)
+            {
+                try
+                {
+                    o.EsuMaks = EsuBlob.Unprotect(File.ReadAllText(_reusableEsu)).OrderBy(k => k.Year).Select(k => k.Mak).ToList();
+                    reused = true;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
+                                           || ex is CryptographicException || ex is SerializationException)
+                {
+                    Problem("The last build's ESU keys can't be read", ex.Message + " Enter the keys instead.");
+                    BtnEnterKeys_Click(null, null);
+                    return;
+                }
+            }
+            if (esu && !reused)
             {
                 // Trailing empty years are fine; a gap isn't: ESU is cumulative.
                 o.EsuMaks = new[] { PwdEsu1.Password, PwdEsu2.Password, PwdEsu3.Password }.Select(k => k.Trim()).ToList();
@@ -271,7 +376,8 @@ namespace WindowsUpgradeTool.Gui
                 new KeyValuePair<string, string>("Save to", o.Out),
                 new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
                 new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
-                new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included" : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}"))),
+                new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included"
+                    : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}")) + (_reusableEsu != null && !_enteringKeys ? ", from the last build" : "")),
                 new KeyValuePair<string, string>("Device restarts", ((CmbRestarts.SelectedItem as ComboBoxItem)?.Content as string) ?? ""),
                 new KeyValuePair<string, string>("Results", o.ResultShare ?? "Next to the tool"),
             };
@@ -306,6 +412,40 @@ namespace WindowsUpgradeTool.Gui
                 kit.Add(new KeyValuePair<string, string>("…iso" + PackageIndex.EsuSuffix, manifest?.EsuYear > 0 ? $"ESU keys, Year 1 to {manifest.EsuYear}, scrambled" : "ESU keys, scrambled"));
             kit.Add(new KeyValuePair<string, string>(@"Results\", "Where devices report back"));
             LstKit.ItemsSource = kit;
+
+            var share = RememberedShare();
+            BtnDeployShare.Content = share != null ? "Update Share" : "Create Share…";
+            BtnShareOther.Visibility = Show(share != null);
+            BtnShareOther.Content = "Another Share…";
+            TxtShareRow.Text = share != null
+                ? $@"Update Share copies this build to \\{Environment.MachineName}\{share.Value.Value}, the share devices already use. Another Share… makes a new one."
+                : "Creates a share devices can reach, with the right permissions, and copies this folder to it.";
+        }
+
+        /// <summary>The deployment share this computer made last, while its folder is still there.</summary>
+        private KeyValuePair<string, string>? RememberedShare() =>
+            !string.IsNullOrEmpty(_settings.DeployShareFolder) && !string.IsNullOrEmpty(_settings.DeployShareName) && Directory.Exists(_settings.DeployShareFolder)
+                ? new KeyValuePair<string, string>(_settings.DeployShareFolder, _settings.DeployShareName)
+                : (KeyValuePair<string, string>?)null;
+
+        private void BtnDeployShare_Click(object sender, RoutedEventArgs e)
+        {
+            var share = RememberedShare();
+            if (share == null)
+            {
+                BtnCreateShare_Click(sender, e);
+                return;
+            }
+            // The same share, folder and permissions as when it was made: no questions, only the new build copied in.
+            var problem = DeploymentRules.ShareFolderProblem(share.Value.Key, DeployFlow.EmptyOrOurs(share.Value.Key));
+            if (problem != null)
+            {
+                Problem("The share's folder can't be updated", problem);
+                return;
+            }
+            _pendingShare = $@"\\{Environment.MachineName}\{share.Value.Value}\Results";
+            _pendingDeployShare = share;
+            Start(new Options { Command = Command.Share, Iso = _readyIso, Out = share.Value.Key, ShareName = share.Value.Value });
         }
 
         private void BtnNewBuild_Click(object sender, RoutedEventArgs e) => ShowPage(Page.BuildSetup);

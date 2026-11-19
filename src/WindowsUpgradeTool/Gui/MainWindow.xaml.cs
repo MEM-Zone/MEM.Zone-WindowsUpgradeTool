@@ -247,20 +247,15 @@ namespace WindowsUpgradeTool.Gui
             BtnNewBuild.Visibility = Show(page == Page.BuildReady);
             BtnLastBuild.Visibility = Show(page == Page.BuildSetup && LastBuild() != null);
 
-            Footer.Visibility = Show(page == Page.BuildSetup);
-            BtnBuild.Visibility = Show(page == Page.BuildSetup);
-            UpdateFooter();
+            BoxBuildTarget.Visibility = Show(page == Page.BuildSetup);
+            // Every page's default button sits in its main card now.
+            Footer.Visibility = Visibility.Collapsed;
 
             if (page == Page.Status) RefreshStatus();
             if (page == Page.Results) LoadResults();
             if (page == Page.ResultsSetup) PrepareResultsSetup();
             if (page == Page.BuildSetup) RefreshBuildSetup();
             if (page == Page.BuildReady) RefreshBuildReady();
-        }
-
-        private void UpdateFooter()
-        {
-            if (_page == Page.BuildSetup) TxtFooter.Text = "About 45 minutes. Downloads are kept for the next build.";
         }
 
         private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -416,7 +411,7 @@ namespace WindowsUpgradeTool.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs })
+            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BoxBuildTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs })
                 element.IsEnabled = !busy;
             UpdateGate();
             RunCard.Visibility = Visibility.Visible;
@@ -432,7 +427,6 @@ namespace WindowsUpgradeTool.Gui
             PbProgress.Visibility = Show(busy);
             ResetStepBar();
             ShowOverall();
-            if (!busy) UpdateFooter();
         }
 
         private static string StoppedDetail(Command command)

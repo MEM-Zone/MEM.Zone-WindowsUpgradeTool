@@ -38,6 +38,9 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 19)] public string SourceIsoWin11 { get; set; }
         /// <summary>The details' output height the operator dragged to; 0: the default.</summary>
         [DataMember(Order = 20)] public double OutputHeight { get; set; }
+        /// <summary>The deployment share this computer last created, so a new build can update it in one click.</summary>
+        [DataMember(Order = 21)] public string DeployShareFolder { get; set; }
+        [DataMember(Order = 22)] public string DeployShareName { get; set; }
 
         public static WindowSettings Load()
         {

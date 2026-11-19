@@ -175,15 +175,25 @@ namespace WindowsUpgradeTool.Gui
                                     ?? DeploymentRules.ShareFolderProblem(folder.Text.Trim(), Path.IsPathRooted(folder.Text.Trim()) && DeployFlow.EmptyOrOurs(folder.Text.Trim()))))
                 return;
             _pendingShare = $@"\\{Environment.MachineName}\{name.Text.Trim()}\Results";
+            if (iso != null) _pendingDeployShare = new KeyValuePair<string, string>(folder.Text.Trim(), name.Text.Trim());
             Start(new Options { Command = Command.Share, Iso = iso, Out = folder.Text.Trim(), ShareName = name.Text.Trim() });
         }
 
         private void AfterShareCreated()
         {
+            if (_pendingDeployShare is KeyValuePair<string, string> deploy)
+            {
+                _settings.DeployShareFolder = deploy.Key;
+                _settings.DeployShareName = deploy.Value;
+                _pendingDeployShare = null;
+            }
             if (_pendingShare == null) return;
             UseLocation(KindShare, _pendingShare);
             _pendingShare = null;
         }
+
+        /// <summary>A deployment share created with Create Share…, waiting for the run to succeed before it's remembered.</summary>
+        private KeyValuePair<string, string>? _pendingDeployShare;
 
         private async void LoadResults()
         {
