@@ -35,11 +35,18 @@ namespace WindowsUpgradeTool.Gui
         public FontWeight Weight { get; set; } = FontWeights.Normal;
     }
 
-    internal sealed class StepRow
+    internal sealed class StepRow : INotifyPropertyChanged
     {
+        private string _took;
         public string Name { get; set; }
         public ImageSource Glyph { get; set; }
-        public string Took { get; set; }
+        /// <summary>Notifies: the running step's time ticks with the clock.</summary>
+        public string Took
+        {
+            get => _took;
+            set { _took = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Took))); }
+        }
+        public event PropertyChangedEventHandler PropertyChanged;
         public FontWeight Weight { get; set; } = FontWeights.Normal;
         public Brush Brush { get; set; }
     }
@@ -121,7 +128,12 @@ namespace WindowsUpgradeTool.Gui
             if (Enum.TryParse(_settings.Page, out Page remembered) && remembered != Page.BuildRunning && remembered != Page.DeviceDetail)
                 _page = remembered;
             if (launch != null) Prefill(launch);
-            _clock.Tick += (s, e) => TxtElapsed.Text = Words(DateTime.Now - _runStarted) + " so far";
+            _clock.Tick += (s, e) =>
+            {
+                TxtElapsed.Text = Words(DateTime.Now - _runStarted) + " so far";
+                var running = _busy ? _steps.FirstOrDefault(r => r.Name == _stepName) : null;
+                if (running != null) running.Took = Clock(DateTime.Now - _stepStarted);
+            };
             // The finish task works in the background: keep Status current while it's on screen.
             _statusTimer.Tick += (s, e) =>
             {
@@ -580,7 +592,7 @@ namespace WindowsUpgradeTool.Gui
                 {
                     Name = name,
                     Glyph = Glyph(current ? "GlyphRunning" : done ? "GlyphPassed" : "GlyphWaiting"),
-                    Took = done ? Clock(_stepTook[name]) : current ? "now" : "",
+                    Took = done ? Clock(_stepTook[name]) : current ? Clock(DateTime.Now - _stepStarted) : "",
                     Weight = current ? FontWeights.SemiBold : FontWeights.Normal,
                     Brush = done || current ? label : secondary,
                 });
