@@ -1414,7 +1414,7 @@ namespace WindowsUpgradeTool.Tests
                 },
             };
             Assert.Equal(@"KB5128000\windows11.0-kb5128000-x64_d.msu|Windows11.0-kb5120000-x64-ndp481_e.msu",
-                string.Join("|", UpdatePicker.Unused(win11, files, Target.Win11)), "last month's LCU and .NET go, matched in any case; Windows 10's and the rest stay");
+                string.Join("|", UpdatePicker.Unused(win11, files, Target.Win11, "x64")), "last month's LCU and .NET go, matched in any case; Windows 10's and the rest stay");
 
             var win10 = new PackageIndex
             {
@@ -1425,7 +1425,9 @@ namespace WindowsUpgradeTool.Tests
                 },
             };
             Assert.Equal("windows10.0-kb5131096-x64_h.msu|windows10.0-kb5136493-x64_i.msu.partial",
-                string.Join("|", UpdatePicker.Unused(win10, files, Target.Win10)), "an older LCU and a half copy go; Windows 11's and the rest stay");
+                string.Join("|", UpdatePicker.Unused(win10, files, Target.Win10, "x64")), "an older LCU and a half copy go; Windows 11's and the rest stay");
+            Assert.Equal("", string.Join("|", UpdatePicker.Unused(win10, files.Concat(new[] { "windows10.0-kb5015684-arm64_j.cab" }).Where(f => f.Contains("arm64")), Target.Win10, "x64")),
+                "another architecture's packages stay, such as the ARM64 enablement package");
         }
 
         public static void StagingWin11CarriesCheckpointsNoEsu()

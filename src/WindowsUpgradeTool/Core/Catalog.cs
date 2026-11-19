@@ -167,17 +167,25 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>
         /// Downloads a finished build didn't use, among <paramref name="files"/> (paths relative to the updates folder, as the
-        /// index records them): only this Windows's (windows10.0-… or windows11.0-…), so the other Windows's downloads,
-        /// updates.json and anything else stay.
+        /// index records them): only this Windows's (windows10.0-… or windows11.0-…) for this architecture (…-x64…), so
+        /// the other Windows's and other architectures' downloads, updates.json and anything else stay.
         /// </summary>
-        public static List<string> Unused(PackageIndex used, IEnumerable<string> files, Target target)
+        public static List<string> Unused(PackageIndex used, IEnumerable<string> files, Target target, string arch)
         {
             var prefix = target == Target.Win11 ? "windows11.0-" : "windows10.0-";
             var keep = new HashSet<string>(used.Packages.Where(p => p.File != null).Select(p => p.File), StringComparer.OrdinalIgnoreCase);
-            // Split by hand: the files are Windows paths, which Path.GetFileName splits only on Windows.
-            return files.Where(f => f.Substring(f.LastIndexOfAny(new[] { '\\', '/' }) + 1).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                                    && !keep.Contains(f)).ToList();
+            return files.Where(f =>
+            {
+                // Split by hand: the files are Windows paths, which Path.GetFileName splits only on Windows.
+                var name = f.Substring(f.LastIndexOfAny(new[] { '\\', '/' }) + 1);
+                var fileArch = ArchInFileName.Match(name);
+                return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                       && fileArch.Success && fileArch.Groups["arch"].Value.Equals(arch, StringComparison.OrdinalIgnoreCase)
+                       && !keep.Contains(f);
+            }).ToList();
         }
+
+        private static readonly Regex ArchInFileName = new Regex(@"-(?<arch>x64|x86|arm64)(?=[-_.])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex Sha1InFileName = new Regex(@"_(?<sha1>[0-9a-f]{40})\.(msu|cab)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

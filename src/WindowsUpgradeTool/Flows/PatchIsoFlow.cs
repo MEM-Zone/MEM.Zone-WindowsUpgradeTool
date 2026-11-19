@@ -126,7 +126,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 else if (selected.Any(i => i.Build != Thresholds.TargetBuild)) throw new ToolException("The ISO isn't Windows 10 22H2 (build 19045).");
                 var arch = selected[0].Architecture;
-                var language = selected[0].Languages.FirstOrDefault() ?? "unknown";
+                var language = selected[0].DefaultLanguage ?? selected[0].Languages.FirstOrDefault() ?? "unknown";
                 log.Info($"Images kept: {string.Join(", ", selected.Select(i => i.EditionId))} ({arch}, {language}); " +
                          $"{images.Count - selected.Count} other index(es) stripped");
 
@@ -250,7 +250,10 @@ namespace WindowsUpgradeTool.Flows
                     log.Success($"Patched ISO: {isoPath}");
                 }
 
-                RemoveUnusedDownloads(updates, packages, target, warnings, log);
+                // An operator's own package folder is theirs to tidy, even when it is this updates folder.
+                if (o.MsuFolder != null && Fs.SamePath(Path.GetFullPath(o.MsuFolder), updates))
+                    log.Info("Unused downloads are kept: the package folder is the updates folder.");
+                else RemoveUnusedDownloads(updates, packages, target, arch, warnings, log);
                 try
                 {
                     Fs.DeleteDirectoryIfExists(work);
@@ -525,11 +528,11 @@ namespace WindowsUpgradeTool.Flows
         /// After a good build: this Windows's downloads the build didn't use (last month's, superseded ones) go, so the updates
         /// folder doesn't grow build after build. One that can't go yet is a warning: the build itself is done.
         /// </summary>
-        private static void RemoveUnusedDownloads(string updates, PackageIndex packages, Target target, List<string> warnings, Logger log)
+        private static void RemoveUnusedDownloads(string updates, PackageIndex packages, Target target, string arch, List<string> warnings, Logger log)
         {
             var files = Directory.GetFiles(updates, "*", SearchOption.AllDirectories).Select(f => f.Substring(updates.Length + 1));
             var removed = new List<string>();
-            foreach (var file in UpdatePicker.Unused(packages, files, target))
+            foreach (var file in UpdatePicker.Unused(packages, files, target, arch))
             {
                 var path = Path.Combine(updates, file);
                 try
