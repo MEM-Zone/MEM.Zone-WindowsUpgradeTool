@@ -139,8 +139,8 @@ Usage:
   /MsuFolder      A folder of .msu packages, for networks without the Catalog. Windows 11: one cumulative update with its
                   checkpoints and nothing else, as Microsoft requires; the Catalog, when reachable, confirms the checkpoints.
   /BootImage      patch-iso: also service the boot image (boot.wim) as Microsoft's media script does, for the bootable
-                  stick on devices with Secure Boot's boot manager changes (KB5025885). About 20 minutes more; in-place
-                  upgrades don't use it. update-boot does it later for a built ISO.
+                  stick on devices with Secure Boot's boot manager changes (KB5025885). Setup's setup.exe then comes from
+                  it too, as in Microsoft's script. About 20 minutes more. update-boot does it later for a built ISO.
   /BootEx        boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (KB5025885), for devices
                   with Secure Boot's 2023 certificate; devices without it don't start such a stick.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.

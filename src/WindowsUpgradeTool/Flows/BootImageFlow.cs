@@ -90,7 +90,6 @@ namespace WindowsUpgradeTool.Flows
                 manifest.Warnings = manifest.Warnings.Where(w => !w.StartsWith("Boot image not updated", StringComparison.Ordinal)).Concat(warnings).ToList();
                 Json.WriteFile(manifestPath, manifest);
 
-                RemoveBootWork(work, bootWork, warnings);
                 foreach (var w in warnings) log.Warn(w);
                 log.Success($"Boot image updated with KB{lcu.Kb}: {iso}");
                 log.Info("Shares and sticks made from it before still hold the earlier ISO: update them for the new one.");
@@ -104,15 +103,16 @@ namespace WindowsUpgradeTool.Flows
                     Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
                     Proc.Dism("/Cleanup-Mountpoints", log);
                     if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
-                    var left = new List<string>();
-                    RemoveBootWork(work, bootWork, left);
-                    foreach (var w in left) log.Warn(w);
                 }
                 throw;
             }
             finally
             {
+                // However it ended: nothing resumes from the copy, and it's the size of the ISO.
                 if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
+                var left = new List<string>();
+                RemoveBootWork(work, bootWork, left);
+                foreach (var w in left) log.Warn(w);
             }
         }
 

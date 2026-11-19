@@ -736,7 +736,7 @@
                       <CheckBox x:Name="ChkBootImage" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Update the boot image"/>
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Update the boot image"/>
-                        <TextBlock Text="For the bootable stick on devices with Secure Boot's boot manager changes. About 20 minutes more; upgrades don't use it." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                        <TextBlock Text="For the bootable stick on devices with Secure Boot's boot manager changes. Setup's setup.exe then comes from it too, as in Microsoft's script. About 20 minutes more." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>

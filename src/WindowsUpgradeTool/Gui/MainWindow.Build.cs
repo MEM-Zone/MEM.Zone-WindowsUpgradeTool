@@ -383,7 +383,7 @@ namespace WindowsUpgradeTool.Gui
                 new KeyValuePair<string, string>("Save to", o.Out),
                 new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
                 new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
-                new KeyValuePair<string, string>("Boot image", o.BootImage ? "Updated, for the bootable stick" : "Not updated; upgrades don't use it"),
+                new KeyValuePair<string, string>("Boot image", o.BootImage ? "Updated, with Setup's setup.exe from it" : "Not updated; the bootable stick needs it"),
                 new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included"
                     : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}")) + (_reusableEsu != null && !_enteringKeys ? ", from the last build" : "")),
                 new KeyValuePair<string, string>("Device restarts", ((CmbRestarts.SelectedItem as ComboBoxItem)?.Content as string) ?? ""),
@@ -602,7 +602,8 @@ namespace WindowsUpgradeTool.Gui
             if (_readyIso == null) return;
             if (!SheetWindow.Ask(this, "Update the ISO's boot image?",
                     "For the bootable stick on devices with Secure Boot's boot manager changes (KB5025885). The cumulative update the ISO already " +
-                    "carries goes into its boot image, as Microsoft's media script does; the Windows images aren't touched. About 20–30 minutes. " +
+                    "carries goes into its boot image, and Setup's setup.exe is replaced with the boot image's, as Microsoft's media script does. " +
+                    "The Windows images aren't touched. About 20–30 minutes. " +
                     "The ISO is written again: update shares and sticks made from it afterwards.",
                     "Update", glyph: Glyph("GlyphInfo")))
                 return;
