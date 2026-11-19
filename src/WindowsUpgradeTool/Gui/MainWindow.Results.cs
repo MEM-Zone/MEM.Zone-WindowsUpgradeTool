@@ -205,8 +205,13 @@ namespace WindowsUpgradeTool.Gui
             try
             {
                 bool exists = await Task.Run(() => Directory.Exists(root));
+                // A missing Results folder is normal before the first report; a share that can't be reached isn't.
+                var parent = Path.GetDirectoryName(root.TrimEnd('\\'));
+                bool reachable = exists || string.IsNullOrEmpty(parent) || await Task.Run(() => Directory.Exists(parent));
                 _devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
-                TxtLocAccess.Text = exists ? $"{_devices.Count} result(s) · read just now" : "No results yet: devices create the folder when they first report.";
+                TxtLocAccess.Text = exists ? $"{_devices.Count} result(s) · read just now"
+                    : reachable ? "No results yet: devices create the folder when they first report."
+                    : $"Can't reach {parent}: check the network, the share's name and its permissions, then Refresh.";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
                                        || ex is NotSupportedException || ex is System.Security.SecurityException)
