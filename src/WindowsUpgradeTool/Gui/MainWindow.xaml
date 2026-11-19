@@ -705,7 +705,7 @@
                                 AutomationProperties.Name="Add packages from a folder"/>
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Add packages from a folder"/>
-                        <TextBlock Text="For networks without Internet access." Style="{StaticResource Sub}"/>
+                        <TextBlock Text="For networks without Internet access. Windows 11: one cumulative update with its checkpoints, nothing else, as Microsoft requires." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>

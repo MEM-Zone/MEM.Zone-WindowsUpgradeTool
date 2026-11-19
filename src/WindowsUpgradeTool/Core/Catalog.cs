@@ -359,6 +359,23 @@ namespace WindowsUpgradeTool.Core
                 .FirstOrDefault();
         }
 
+        /// <summary>A Windows 11 cumulative update by its KB, the newest entry when the Catalog lists several.</summary>
+        public static CatalogEntry ByKb(IEnumerable<CatalogEntry> entries, string kb, string arch, string version = Version)
+        {
+            var pattern = LcuTitle(arch, version);
+            return UpdatePicker.Newest(entries.Where(e => e.Kb == kb && pattern.IsMatch(e.Title)));
+        }
+
+        /// <summary>
+        /// The folder's other updates that aren't the target's checkpoints: those the target's own download list (the
+        /// Catalog's dialog, which lists the target with every checkpoint it needs) doesn't name, compared by KB.
+        /// </summary>
+        public static List<PackageEntry> NotCheckpointsOf(IEnumerable<PackageEntry> others, IEnumerable<string> targetFiles)
+        {
+            var listed = new HashSet<string>(targetFiles.Select(f => UpdatePicker.KbFromFileName(f)).Where(k => k != null));
+            return others.Where(o => !listed.Contains(o.Kb)).ToList();
+        }
+
         /// <summary>The UBR an LCU's title says it brings; 0 when the title doesn't say.</summary>
         public static int Ubr(CatalogEntry entry, string arch, string version = Version)
         {

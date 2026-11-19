@@ -620,6 +620,24 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Arch", "arm64" }).Error.Contains("/Arch"), "x64 or x86");
         }
 
+        public static void FolderCheckpointsAreTheTargets()
+        {
+            var others = new List<PackageEntry>
+            {
+                new PackageEntry { Role = PackageRoles.Checkpoint, Kb = "5043080" },
+                new PackageEntry { Role = PackageRoles.Checkpoint, Kb = "5128000" },
+            };
+            var dialog = new[] { "windows11.0-kb5043080-x64_953449672073f8fb99badb4cc6d5d7849b9c83e8.msu", "windows11.0-kb5132061-x64_b.msu" };
+            Assert.Equal("5128000", string.Join(",", Win11UpdatePicker.NotCheckpointsOf(others, dialog).Select(p => p.Kb)),
+                "last month's cumulative update isn't the target's checkpoint; the real checkpoint is");
+            var entries = new[]
+            {
+                new CatalogEntry { Kb = "5132061", Title = "2026-11 Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5132061) (26300.7462)" },
+                new CatalogEntry { Kb = "5132061", Title = "2026-11 Cumulative Update for Windows 11, version 26H2 for arm64-based Systems (KB5132061) (26300.7462)" },
+            };
+            Assert.True(Win11UpdatePicker.ByKb(entries, "5132061", "x64").Title.Contains("x64"), "the KB for this architecture");
+        }
+
         public static void DynamicUpdateDescriptions()
         {
             string Page(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));

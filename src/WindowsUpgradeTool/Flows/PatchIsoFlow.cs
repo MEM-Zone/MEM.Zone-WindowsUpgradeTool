@@ -725,7 +725,8 @@ namespace WindowsUpgradeTool.Flows
                     log.Warn("Microsoft Update Catalog unreachable (" + ex.Message + "); using /MsuFolder.");
                 }
             }
-            if (!string.IsNullOrWhiteSpace(o.MsuFolder)) FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, target, log);
+            if (!string.IsNullOrWhiteSpace(o.MsuFolder))
+                FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, target, arch, o.NoCatalog ? null : new CatalogClient(log), log);
 
             if (target == Target.Win11)
             {
@@ -893,7 +894,48 @@ namespace WindowsUpgradeTool.Flows
             if (files.Checkpoints.Count > 0) log.Info($"KB{lcu.Kb} needs checkpoint(s) {string.Join(", ", files.Checkpoints.Select(n => "KB" + UpdatePicker.KbFromFileName(n)))}; they share its folder.");
         }
 
-        private static void FromFolder(PackageIndex index, string folder, string updates, bool noDotNet, Target target, Logger log)
+        /// <summary>
+        /// Microsoft: a package folder holds only the target cumulative update and its checkpoints, and DISM finds the
+        /// checkpoints beside the target (Checkpoint cumulative updates and the Microsoft Update Catalog). The highest KB is
+        /// the target only in such a folder, so the Catalog's download list for it, which names its checkpoints, settles the
+        /// rest: another cumulative update stops the build instead of being installed as a checkpoint.
+        /// </summary>
+        private static void CheckFolderCheckpoints(PackageIndex found, string arch, CatalogClient catalog, Logger log)
+        {
+            var lcu = found.Find(PackageRoles.LatestLcu);
+            var others = found.FindAll(PackageRoles.Checkpoint);
+            if (lcu == null || others.Count == 0) return;
+            const string rule = "Microsoft's rule for a package folder: one cumulative update with its checkpoints, nothing else.";
+            var names = string.Join(", ", others.Select(c => "KB" + c.Kb));
+            if (catalog == null)
+            {
+                log.Warn($"KB{lcu.Kb} is taken as the cumulative update and {names} as its checkpoints, unchecked without the Catalog. {rule}");
+                return;
+            }
+            try
+            {
+                var entry = Win11UpdatePicker.ByKb(catalog.Search("KB" + lcu.Kb), lcu.Kb, arch);
+                if (entry == null)
+                {
+                    log.Warn($"KB{lcu.Kb} isn't in the Catalog as a Windows 11 26H2 cumulative update, so {names} can't be checked. {rule}");
+                    return;
+                }
+                var files = catalog.DownloadUrls(entry).Select(u => Path.GetFileName(new Uri(u).LocalPath));
+                var strangers = Win11UpdatePicker.NotCheckpointsOf(others, files);
+                if (strangers.Count > 0)
+                    throw new ToolException($"The package folder has {string.Join(", ", strangers.Select(s => "KB" + s.Kb))}, which " +
+                                            $"{(strangers.Count == 1 ? "isn't a checkpoint" : "aren't checkpoints")} of KB{lcu.Kb}, the newest cumulative update there. " +
+                                            $"{rule} Keep KB{lcu.Kb} and its checkpoints only, or use a folder a build filled (it has updates.json).");
+                log.Info($"The Catalog confirms {names} as KB{lcu.Kb}'s checkpoints.");
+            }
+            catch (WebException ex)
+            {
+                log.Warn($"The Catalog can't be reached to check KB{lcu.Kb}'s checkpoints ({ex.Message}). {rule}");
+            }
+        }
+
+        private static void FromFolder(PackageIndex index, string folder, string updates, bool noDotNet, Target target, string arch,
+            CatalogClient catalog, Logger log)
         {
             if (!Directory.Exists(folder)) throw new ToolException($"MSU folder not found: {folder}");
             var described = Path.Combine(folder, "updates.json");
@@ -903,6 +945,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 found = UpdatePicker.ClassifyFolderWin11(Directory.GetFiles(folder, "*.msu"));
                 log.Info("No updates.json in the folder: the highest-numbered windows11.0 MSU is taken as the cumulative update, the others as its checkpoints.");
+                CheckFolderCheckpoints(found, arch, catalog, log);
             }
             else found = UpdatePicker.ClassifyFolder(Directory.GetFiles(folder, "*.msu").Select(f => new KeyValuePair<string, long>(f, new FileInfo(f).Length)));
 

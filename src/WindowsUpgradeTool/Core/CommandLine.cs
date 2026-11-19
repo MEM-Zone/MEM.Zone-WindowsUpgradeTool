@@ -131,6 +131,8 @@ Usage:
                   Default: a Results folder next to the exe the tool was started from.
   /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.
+  /MsuFolder      A folder of .msu packages, for networks without the Catalog. Windows 11: one cumulative update with its
+                  checkpoints and nothing else, as Microsoft requires; the Catalog, when reachable, confirms the checkpoints.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
