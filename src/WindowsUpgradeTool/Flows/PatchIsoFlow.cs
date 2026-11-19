@@ -56,8 +56,6 @@ namespace WindowsUpgradeTool.Flows
             var updates = Path.Combine(outDir, "updates");
             ResetWorkFolder(work, mount, log);
             Directory.CreateDirectory(updates);
-            // Set once the ISO is being written and cleared once its manifest is: a cancel in between removes the partial ISO.
-            string partialIso = null;
             try
             {
 
@@ -230,7 +228,7 @@ namespace WindowsUpgradeTool.Flows
                 string sha = null, notWritten = null;
                 try
                 {
-                    sha = WriteVerifiedIso(media, isoPath, work, arch, target, warnings, log);
+                    sha = WriteVerifiedIso(media, isoPath, arch, target, log);
                 }
                 // Windows' writer failing after hours of servicing: the media is kept as a folder, which write-iso turns into the ISO.
                 catch (ToolException ex) when (!adk)
@@ -277,13 +275,12 @@ namespace WindowsUpgradeTool.Flows
             }
             catch (OperationCanceledException)
             {
-                // Ready to start again: no image left mounted, no build folder, no half-written ISO. Downloads stay.
+                // Ready to start again: no image left mounted and no build folder (WriteVerifiedIso removes a half-written ISO). Downloads stay.
                 using (Cancellation.Recovering())
                 {
                     log.Warn("Cancelled: discarding the mounted image and what the build changed…");
                     Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
                     Proc.Dism("/Cleanup-Mountpoints", log);
-                    if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
                     try
                     {
                         if (KeepCheckpointsOnly(work)) log.Info("The finished copy, export and recovery environment are kept: the next build starts from them.");
@@ -298,11 +295,6 @@ namespace WindowsUpgradeTool.Flows
                     }
                 }
                 throw;
-            }
-            finally
-            {
-                // Any failure, not only a cancel: no half-written ISO is left behind.
-                if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
             }
         }
 
@@ -703,20 +695,6 @@ namespace WindowsUpgradeTool.Flows
             if (!Fs.SamePath(Paths.RunningExe, tool)) File.Copy(Paths.RunningExe, tool, true);
         }
 
-        /// <summary>The boot files, relative to the media root: boot\ and efi\, then boot.wim and the boot managers.</summary>
-        private static List<string> BootOrder(string media)
-        {
-            var order = new List<string>();
-            foreach (var folder in new[] { "boot", "efi" })
-            {
-                var dir = Path.Combine(media, folder);
-                if (Directory.Exists(dir))
-                    order.AddRange(Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Select(f => f.Substring(media.TrimEnd('\\').Length + 1)));
-            }
-            order.AddRange(new[] { @"sources\boot.wim", "bootmgr", "bootmgr.efi" }.Where(f => File.Exists(Path.Combine(media, f))));
-            return order;
-        }
-
         /// <summary>The ADK's oscdimg.exe: where the ADK says it's installed (KitsRoot10), else its default folder; null without it.</summary>
         internal static string FindOscdimg()
         {
@@ -741,7 +719,7 @@ namespace WindowsUpgradeTool.Flows
         /// Written under another name so a failed write never leaves a half ISO under the real one, and an earlier good ISO
         /// keeps its name, manifest and keys until then. A failure leaves no partial file and the ISO as it was.
         /// </summary>
-        internal static string WriteVerifiedIso(string media, string iso, string work, string arch, Target target, List<string> warnings, Logger log)
+        internal static string WriteVerifiedIso(string media, string iso, string arch, Target target, Logger log)
         {
             var oscdimg = FindOscdimg();
             // Ending in .iso: the check mounts it.
@@ -749,7 +727,7 @@ namespace WindowsUpgradeTool.Flows
             try
             {
                 log.Step("Write the ISO");
-                BuildIso(oscdimg, media, partial, work, arch, target, warnings, log);
+                BuildIso(oscdimg, media, partial, arch, target, log);
                 log.Step("Verify the ISO");
                 // Windows' writer has no exit code to go by: its ISO must mount and hold every file of the media at its size.
                 if (oscdimg == null) CheckWritten(partial, media, log);
@@ -784,32 +762,24 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        internal static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, List<string> warnings, Logger log)
+        internal static void BuildIso(string oscdimg, string media, string isoPath, string arch, Target target, Logger log)
         {
             var etfs = Path.Combine(media, @"boot\etfsboot.com");
             var efi = Path.Combine(media, @"efi\microsoft\boot\efisys.bin");
             string boot = File.Exists(etfs) && File.Exists(efi) ? $"-bootdata:2#p0,e,b\"{etfs}\"#pEF,e,b\"{efi}\""
                 : File.Exists(efi) ? $"-bootdata:1#pEF,e,b\"{efi}\""
                 : File.Exists(etfs) ? $"-b\"{etfs}\"" : "";
-            // Microsoft: an image over 4.5 GB needs a boot order file, so the boot files sit at the start of the disc.
-            var order = Path.Combine(work, "bootorder.txt");
-            File.WriteAllLines(order, BootOrder(media));
+            // No boot order file (-yo): only a DVD of an image over 4.5 GB needs one, and the ISOs go to shares and sticks.
             Fs.DeleteFileIfExists(isoPath);
             log.Info("Writing the ISO…");
             var label = target == Target.Win11 ? "W11_26H2_" : "W10_22H2_";
             if (oscdimg == null)
             {
-                // No ADK: Windows' own writer. Without a boot order file, which only a DVD of an image over 4.5 GB needs.
+                // No ADK: Windows' own writer.
                 IsoWriter.Write(media, isoPath, label + arch.ToUpperInvariant(), File.Exists(etfs) ? etfs : null, File.Exists(efi) ? efi : null, log);
                 return;
             }
-            var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -yo\"{order}\" -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
-            if (r.ExitCode != 0)
-            {
-                warnings.Add($"oscdimg rejected the boot order file ({r.Hex}); the ISO was written without it and may not boot from a DVD.");
-                Fs.DeleteFileIfExists(isoPath);
-                r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
-            }
+            var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"oscdimg failed ({r.Hex}): {r.Tail()}");
         }
 

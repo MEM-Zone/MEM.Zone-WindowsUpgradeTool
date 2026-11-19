@@ -10,8 +10,7 @@ namespace WindowsUpgradeTool.Platform
 {
     /// <summary>
     /// Windows' own ISO writer (the IMAPI2 file system image), for when the ADK's oscdimg.exe isn't installed: UDF 1.02
-    /// like oscdimg -u2 -udfver102, bootable on BIOS (etfsboot.com) and UEFI (efisys.bin). It has no boot order file,
-    /// which only a DVD of an image over 4.5 GB needs; USB sticks, VMs and the tool's own copies don't.
+    /// like oscdimg -u2 -udfver102, bootable on BIOS (etfsboot.com) and UEFI (efisys.bin).
     /// </summary>
     internal static class IsoWriter
     {

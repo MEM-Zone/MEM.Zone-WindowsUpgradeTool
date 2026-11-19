@@ -73,7 +73,7 @@ namespace WindowsUpgradeTool.Flows
                 if (!applied.Any(a => a.StartsWith("WinPE:", StringComparison.Ordinal)))
                     throw new ToolException(warnings.LastOrDefault() ?? "The boot image wasn't updated.");
 
-                manifest.Sha256 = PatchIsoFlow.WriteVerifiedIso(media, iso, bootWork, manifest.Architecture, target, warnings, log);
+                manifest.Sha256 = PatchIsoFlow.WriteVerifiedIso(media, iso, manifest.Architecture, target, log);
                 manifest.UpdatesApplied = manifest.UpdatesApplied.Where(u => !u.StartsWith("WinPE:", StringComparison.Ordinal)).Concat(applied).Distinct().ToList();
                 manifest.Warnings = manifest.Warnings.Where(w => !w.StartsWith("Boot image not updated", StringComparison.Ordinal)).Concat(warnings).ToList();
                 Json.WriteFile(manifestPath, manifest);
