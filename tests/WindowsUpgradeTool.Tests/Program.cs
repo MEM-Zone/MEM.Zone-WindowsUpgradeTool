@@ -1539,6 +1539,28 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("ResumeBitLocker", Kinds(converted), "after the conversion boots UEFI: BitLocker's protector for the new boot");
         }
 
+        public static void PlannerCombinesFirmwareChangesInOneRun()
+        {
+            // Prepare for Windows 11 sends every change the check asked for at once: one restart at the end.
+            var bare = Tweak(f =>
+            {
+                f.Uefi = false; f.SystemDiskGpt = false; f.SecureBootCapable = false; f.SecureBootOn = null;
+                f.TpmFound = false; f.TpmMajorVersion = 0; f.TpmEnabled = null; f.TpmActivated = null; f.TpmReady = null;
+            });
+            var hp = Firmware(Vendor.Hp, false,
+                Setting("TPM Device", "Hidden", "Hidden", "Available"), Setting("TPM State", "Disable", "Disable", "Enable"),
+                Setting(FirmwareRules.HpLegacyAndSecureBoot, "Legacy Support Enable and Secure Boot Disable", "Legacy Support Enable and Secure Boot Disable", FirmwareRules.HpUefiWithSecureBoot));
+            var all = PrereqPlanner.Plan(new PrereqInputs { Hardware = bare, Firmware = hp, Fix = PrereqFix.Tpm | PrereqFix.Gpt | PrereqFix.SecureBoot });
+            Assert.True(all.Converts && all.Steps.Count(s => s.Kind == StepKind.Restart) == 1 && all.Steps.Last().Kind == StepKind.Restart,
+                "TPM, GPT and Secure Boot: converted, one restart, last: " + Kinds(all));
+
+            var uefiNoTpm = Tweak(f => { f.SecureBootOn = false; f.TpmFound = false; f.TpmMajorVersion = 0; f.TpmEnabled = null; f.TpmActivated = null; f.TpmReady = null; });
+            var hpUefi = Firmware(Vendor.Hp, false,
+                Setting("TPM Device", "Hidden", "Hidden", "Available"), Setting("TPM State", "Disable", "Disable", "Enable"), Setting("Secure Boot", "Disable", "Disable", "Enable"));
+            var two = PrereqPlanner.Plan(new PrereqInputs { Hardware = uefiNoTpm, Firmware = hpUefi, Fix = PrereqFix.Tpm | PrereqFix.SecureBoot });
+            Assert.Equal("VendorSet,VendorSet,VendorSet,Restart", Kinds(two), "TPM and Secure Boot: three writes, one restart");
+        }
+
         public static void DellCatalogPicksCommandConfigure()
         {
             Stream Open() => File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "dell-catalog-trimmed.xml"));

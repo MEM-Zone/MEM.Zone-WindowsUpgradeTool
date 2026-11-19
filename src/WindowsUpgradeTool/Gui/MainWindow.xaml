@@ -48,13 +48,13 @@
         <StackPanel>
           <RadioButton x:Name="NavDevice" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="This Device">
             <StackPanel Orientation="Horizontal">
-              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconDevice}"/>
+              <Border Style="{StaticResource NavTile}" Background="#0063D1"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconDevice}"/></Border>
               <TextBlock Text="This Device" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton x:Name="NavStatus" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Status">
             <StackPanel Orientation="Horizontal">
-              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconActivity}"/>
+              <Border Style="{StaticResource NavTile}" Background="#1E8E3E"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconActivity}"/></Border>
               <TextBlock Text="Status" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
@@ -62,13 +62,13 @@
           <RadioButton x:Name="NavResults" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="All Devices">
             <DockPanel Width="182">
               <TextBlock x:Name="TxtAttention" DockPanel.Dock="Right" FontSize="11" FontWeight="Normal" Foreground="{StaticResource Secondary}" VerticalAlignment="Center"/>
-              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconList}"/>
+              <Border Style="{StaticResource NavTile}" Background="#5856D6"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconList}"/></Border>
               <TextBlock Text="All Devices" VerticalAlignment="Center"/>
             </DockPanel>
           </RadioButton>
           <RadioButton x:Name="NavBuild" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Build ISO">
             <StackPanel Orientation="Horizontal">
-              <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconDisc}"/>
+              <Border Style="{StaticResource NavTile}" Background="#C2410C"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconDisc}"/></Border>
               <TextBlock Text="Build ISO" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
@@ -88,9 +88,26 @@
       <Border Background="White" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,0,0,1">
         <DockPanel Margin="20,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="BtnCheck" Style="{StaticResource Btn}" Content="Check" Click="BtnCheck_Click"/>
+            <Border x:Name="BoxTarget" Background="#E3E3E8" CornerRadius="7" Padding="2" Margin="0,0,10,0" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" AutomationProperties.Name="Upgrade to">
+                <RadioButton x:Name="SegWin10" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 10 22H2 + ESU" Checked="Target_Checked"/>
+                <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11 26H2" Checked="Target_Checked"/>
+              </StackPanel>
+            </Border>
             <Button x:Name="BtnExportLogs" Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnExportLogs_Click"/>
             <Button x:Name="BtnShowLog" Style="{StaticResource Btn}" Content="Show Log" Margin="10,0,0,0" Click="BtnShowLog_Click"/>
+            <Button x:Name="BtnMore" Style="{StaticResource Btn}" MinWidth="32" Width="32" Padding="0" Margin="10,0,0,0" Click="BtnMore_Click"
+                    AutomationProperties.Name="More actions" ToolTip="More actions">
+              <TextBlock Text="•••" FontSize="10" Margin="0,0,0,1"/>
+              <Button.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="Check Only" Click="BtnCheck_Click"/>
+                  <MenuItem Header="Free Up Space…" Click="BtnCleanup_Click"/>
+                  <Separator/>
+                  <MenuItem Header="Export Logs…" Click="BtnExportLogs_Click"/>
+                </ContextMenu>
+              </Button.ContextMenu>
+            </Button>
             <Border x:Name="BoxSearch" Background="#EFEFF2" CornerRadius="6" Height="28" Width="200" Margin="0,0,10,0">
               <DockPanel Margin="8,0">
                 <Path Data="{StaticResource IconSearch}" Stroke="{StaticResource Secondary}" StrokeThickness="2" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0"/>
@@ -109,7 +126,7 @@
               <Path Data="{StaticResource IconBack}" Stroke="{StaticResource Label}" StrokeThickness="2.6" Width="10" Height="10" Stretch="Uniform"
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
             </Button>
-            <TextBlock x:Name="TxtTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TxtTitle" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
             <Border x:Name="TagReadOnly" Style="{StaticResource PillTag}" Margin="10,0,0,0">
               <TextBlock Text="Read-only" FontSize="12" Foreground="#3A3A3C"/>
             </Border>
@@ -191,28 +208,57 @@
         <!-- This Device -->
         <ScrollViewer x:Name="PageDevice" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="32,20,32,24">
-            <Border Style="{StaticResource Group}" Padding="18,16">
+            <Border x:Name="HeroDevice" Style="{StaticResource Group}" Padding="24">
               <DockPanel>
-                <Image Source="{StaticResource GlyphDevice}" Width="36" Height="36" Margin="0,0,16,0" VerticalAlignment="Center"/>
-                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                  <TextBlock Text="Upgrade to" Style="{StaticResource Sub}" HorizontalAlignment="Right" Margin="0,0,0,4"/>
-                  <Border Background="#E3E3E8" CornerRadius="7" Padding="2" HorizontalAlignment="Right">
-                    <StackPanel Orientation="Horizontal" AutomationProperties.Name="Upgrade to">
-                      <RadioButton x:Name="SegWin10" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 10 22H2 + ESU" Checked="Target_Checked"/>
-                      <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11 26H2" Checked="Target_Checked"/>
-                    </StackPanel>
-                  </Border>
+                <Border x:Name="HeroTile" Width="64" Height="64" CornerRadius="15" Background="{StaticResource Accent}" Margin="0,0,20,0" VerticalAlignment="Top">
+                  <Path Data="{StaticResource IconDevice}" Stroke="White" StrokeThickness="1.6" Width="32" Height="32" Stretch="Uniform"
+                        StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                </Border>
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="20,0,0,0" MinWidth="130">
+                  <Button x:Name="BtnUpgrade" Style="{StaticResource BtnDefault}" Content="Upgrade Now" Height="32" Click="BtnUpgrade_Click"/>
+                  <Button x:Name="BtnPrepare" Style="{StaticResource BtnDefault}" Content="Prepare for Windows 11…" Height="32" Click="BtnPrepare_Click" Visibility="Collapsed"/>
+                  <Button x:Name="BtnRestartNow" Style="{StaticResource BtnDefault}" Content="Restart Now" Height="32" Click="BtnRestartNow_Click" Visibility="Collapsed"/>
+                  <Button x:Name="BtnRestartLater" Style="{StaticResource Btn}" Content="Later" Height="32" Margin="0,8,0,0" Click="BtnRestartLater_Click" Visibility="Collapsed"/>
                 </StackPanel>
-                <StackPanel VerticalAlignment="Center">
-                  <TextBlock x:Name="TxtDeviceName" Style="{StaticResource Title2}"/>
-                  <TextBlock x:Name="TxtDeviceOs" Style="{StaticResource Sub}"/>
-                  <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                    <TextBlock x:Name="TxtFree" Style="{StaticResource Sub}" TextWrapping="NoWrap" Margin="0,0,10,0"/>
-                    <Button Style="{StaticResource BtnLink}" Content="Free Up Space…" FontSize="12" Click="BtnCleanup_Click"/>
-                  </StackPanel>
+                <StackPanel>
+                  <TextBlock x:Name="TxtHeroTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="TxtHeroText" TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
+                  <WrapPanel Margin="0,10,0,0">
+                    <TextBlock x:Name="TxtDeviceName" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="TxtDeviceOs" Style="{StaticResource Sub}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TxtFree" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                  </WrapPanel>
+                  <DockPanel Margin="0,4,0,0">
+                    <Image Source="{StaticResource GlyphDisc}" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Change…" FontSize="12" Margin="8,0,0,0" Click="BtnIso_Click"
+                            AutomationProperties.Name="Change the installation media"/>
+                    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                      <Run x:Name="TxtMediaName"/><Run Text="  "/><Run x:Name="TxtMediaSub" Foreground="{StaticResource Secondary}" FontSize="12"/>
+                    </TextBlock>
+                  </DockPanel>
                 </StackPanel>
               </DockPanel>
             </Border>
+
+            <!-- While a device command runs: its steps, with the same circles as Build ISO's -->
+            <StackPanel x:Name="PnlDeviceSteps" Visibility="Collapsed">
+              <TextBlock Text="Steps" Style="{StaticResource SectionHeader}"/>
+              <Border Style="{StaticResource Group}">
+                <ItemsControl x:Name="LstDeviceSteps" Margin="0,-1,0,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Style="{StaticResource Row}" MinHeight="40" Padding="14,6">
+                        <DockPanel>
+                          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding Took}" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                          <TextBlock Text="{Binding Name}" FontWeight="{Binding Weight}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
 
             <TextBlock Text="Readiness" Style="{StaticResource SectionHeader}"/>
             <Border Style="{StaticResource Group}">
@@ -220,6 +266,8 @@
                 <Border Style="{StaticResource FirstRow}" MinHeight="60">
                   <DockPanel>
                     <Image x:Name="ImgSummary" Width="24" Height="24" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnCheckOnly" DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Check Only" Margin="12,0,0,0"
+                            VerticalAlignment="Center" Click="BtnCheck_Click"/>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock x:Name="TxtSummary" Style="{StaticResource Headline}"/>
                       <TextBlock x:Name="TxtSummarySub" Style="{StaticResource Sub}"/>
@@ -264,11 +312,14 @@
                 <ItemsControl x:Name="LstPassed" Visibility="Collapsed">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Style="{StaticResource Row}" MinHeight="32" Padding="42,6,14,6">
-                        <StackPanel>
-                          <TextBlock Text="{Binding Title}" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
-                          <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" Visibility="{Binding DetailVisibility}"/>
-                        </StackPanel>
+                      <Border Style="{StaticResource Row}" MinHeight="40">
+                        <DockPanel>
+                          <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" Visibility="{Binding DetailVisibility}"/>
+                          </StackPanel>
+                        </DockPanel>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -276,24 +327,20 @@
               </StackPanel>
             </Border>
 
-            <TextBlock Text="Installation Media" Style="{StaticResource SectionHeader}"/>
-            <Border Style="{StaticResource Group}">
-              <Border Style="{StaticResource FirstRow}" MinHeight="56">
-                <DockPanel>
-                  <Image Source="{StaticResource GlyphDisc}" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Click="BtnIso_Click"/>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtMediaName" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="TxtMediaSub" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </Border>
-
-            <TextBlock Text="Options" Style="{StaticResource SectionHeader}"/>
-            <Border Style="{StaticResource Group}">
+            <Border Style="{StaticResource Group}" Margin="0,22,0,0">
               <StackPanel>
                 <Border Style="{StaticResource FirstRow}">
+                  <DockPanel>
+                    <ToggleButton x:Name="TglOptions" DockPanel.Dock="Right" Style="{StaticResource LinkToggle}" FontSize="13" Content="Edit"
+                                  Checked="TglOptions_Changed" Unchecked="TglOptions_Changed" AutomationProperties.Name="Edit the options"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Options" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="TxtOptionsSummary" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <StackPanel x:Name="PnlOptions" Visibility="Collapsed">
+                <Border Style="{StaticResource Row}">
                   <DockPanel>
                     <PasswordBox x:Name="PwdProKey" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="250" AutomationProperties.Name="Pro key"/>
                     <StackPanel VerticalAlignment="Center">
@@ -330,6 +377,7 @@
                     <TextBlock Text="Ignore dismissible compatibility warnings" VerticalAlignment="Center"/>
                   </DockPanel>
                 </Border>
+                </StackPanel>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -950,7 +998,6 @@
       <Border x:Name="Footer" Grid.Row="3" Background="White" BorderBrush="{StaticResource GroupBorder}" BorderThickness="0,1,0,0" Height="56">
         <DockPanel Margin="20,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="BtnUpgrade" Style="{StaticResource BtnDefault}" Content="Upgrade…" Click="BtnUpgrade_Click"/>
             <Button x:Name="BtnBuild" Style="{StaticResource BtnDefault}" Content="Build ISO" Click="BtnBuild_Click"/>
           </StackPanel>
           <TextBlock x:Name="TxtFooter" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="NoWrap"/>

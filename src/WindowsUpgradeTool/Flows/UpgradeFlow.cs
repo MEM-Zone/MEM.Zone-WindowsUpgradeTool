@@ -65,7 +65,13 @@ namespace WindowsUpgradeTool.Flows
         private static int Evaluate(Options o, PreflightOptions preflightOptions, Logger log)
         {
             var target = preflightOptions.Target;
-            log.Step($"Open the media {o.Iso}");
+            // The window lists the steps ahead with their circles; the upgrade's last one is known once the lane is.
+            var steps = new List<string> { "Open the media", "Check the device" };
+            if (o.Command == Command.Scan) steps.Add("Compatibility scan");
+            if (o.Command == Command.Upgrade) steps.AddRange(new[] { "Prepare the device", "Run Setup" });
+            log.Plan(steps);
+            log.Step("Open the media");
+            log.Info(o.Iso);
             using (var media = MediaAccess.Open(o.Iso, log))
             {
                 log.Step("Check the device");
@@ -106,6 +112,9 @@ namespace WindowsUpgradeTool.Flows
                     }
                     return Scan(o, media, device, report, preflightOptions, log);
                 }
+
+                if (report.Route.Lane == Lane.Fast) log.Plan(new[] { "Open the media", "Check the device", "Prepare the device", "Install the 22H2 enablement package" });
+                if (report.Route.Lane == Lane.FinishOnly) log.Plan(new[] { "Open the media", "Check the device", "Prepare the device" });
 
                 // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
                 var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),

@@ -78,6 +78,8 @@ namespace WindowsUpgradeTool.Gui
         private DateTime _stepStarted;
         /// <summary>The furthest the current step got: DISM reports several 0–100% runs per step, the overall bar only moves forward.</summary>
         private int _stepPeak;
+        /// <summary>The command running, or the last one that ran.</summary>
+        private Command _runCommand;
         /// <summary>The current step's parts, when its flow counted them; null: each DISM run has its own bar.</summary>
         private StepParts _parts;
         /// <summary>When the running DISM last showed activity; null when none runs.</summary>
@@ -128,6 +130,7 @@ namespace WindowsUpgradeTool.Gui
             InitializeComponent();
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
+            LstDeviceSteps.ItemsSource = _steps;
             if (_settings.OutputHeight >= OutputMinHeight) TxtOutput.Height = _settings.OutputHeight;
             InitDevice();
             InitBuild();
@@ -239,14 +242,14 @@ namespace WindowsUpgradeTool.Gui
             TxtTitle.Text = page == Page.Device ? "This Device" : page == Page.Status ? "Status"
                 : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : page == Page.DeviceDetail ? _detailComputer : "Build ISO";
             BtnBack.Visibility = TagReadOnly.Visibility = BtnDeviceExport.Visibility = Show(page == Page.DeviceDetail);
-            BtnCheck.Visibility = Show(page == Page.Device);
-            BtnExportLogs.Visibility = BtnShowLog.Visibility = Show(page == Page.Status);
+            BoxTarget.Visibility = BtnMore.Visibility = Show(page == Page.Device);
+            BtnExportLogs.Visibility = Show(page == Page.Status);
+            BtnShowLog.Visibility = Show(page == Page.Status || page == Page.Device);
             BoxSearch.Visibility = BtnResultsRefresh.Visibility = Show(page == Page.Results);
             BtnNewBuild.Visibility = Show(page == Page.BuildReady);
             BtnLastBuild.Visibility = Show(page == Page.BuildSetup && LastBuild() != null);
 
-            Footer.Visibility = Show(page == Page.Device || page == Page.BuildSetup);
-            BtnUpgrade.Visibility = Show(page == Page.Device);
+            Footer.Visibility = Show(page == Page.BuildSetup);
             BtnBuild.Visibility = Show(page == Page.BuildSetup);
             UpdateFooter();
 
@@ -259,8 +262,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void UpdateFooter()
         {
-            if (_page == Page.Device) TxtFooter.Text = DeviceFooter();
-            else if (_page == Page.BuildSetup) TxtFooter.Text = "About 45 minutes. Downloads are kept for the next build.";
+            if (_page == Page.BuildSetup) TxtFooter.Text = "About 45 minutes. Downloads are kept for the next build.";
         }
 
         private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -369,6 +371,10 @@ namespace WindowsUpgradeTool.Gui
             SaveSettings();
             _logFile = log.File;
             _lastProblem = null;
+            _runCommand = o.Command;
+            // Nothing restarts the device under a running command; a device command starts the device's story afresh.
+            _restartTimer.Stop();
+            if (IsDeviceCommand(o.Command)) ClearRestart();
             _plan = null;
             _stepIndex = -1;
             _stepName = null;
@@ -412,10 +418,16 @@ namespace WindowsUpgradeTool.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BtnCheck, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs, BtnDeviceExport })
+            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs, BtnDeviceExport })
                 element.IsEnabled = !busy;
             UpdateGate();
             RunCard.Visibility = Visibility.Visible;
+            // A device command's progress takes the main card's place, with its step circles; the card comes back after.
+            if (busy && IsDeviceCommand(_runCommand))
+            {
+                HeroDevice.Visibility = Visibility.Collapsed;
+                PnlDeviceSteps.Visibility = Visibility.Visible;
+            }
             BtnCancel.Visibility = Show(busy);
             BtnCancel.IsEnabled = busy;
             BtnDismiss.Visibility = Show(!busy);
@@ -518,6 +530,7 @@ namespace WindowsUpgradeTool.Gui
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Unlock) MarkChecksStale();
+            if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
             if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok) _readyIso = LastBuild();
             if (command == Command.PatchIso) ShowPage(exitCode == Core.ExitCode.Ok && _readyIso != null ? Page.BuildReady : Page.BuildSetup);
             if (command == Command.Share && exitCode == Core.ExitCode.Ok) AfterShareCreated();
@@ -846,7 +859,9 @@ namespace WindowsUpgradeTool.Gui
         }));
 
         bool IUiSink.Confirm(string question, string details) => Dispatcher.Invoke(() =>
-            details == null
+            details == null && _runCommand == Command.Upgrade && question.StartsWith(UpgradeRestartQuestion, StringComparison.Ordinal)
+                ? OfferUpgradeRestart(question)
+            : details == null
                 ? SheetWindow.Ask(this, question, null, question.StartsWith("Restart", StringComparison.Ordinal) ? "Restart" : "Continue",
                     glyph: Glyph(question.StartsWith("Restart", StringComparison.Ordinal) ? "GlyphWarning" : "GlyphInfo"), cancel: "Not Now")
             : question.StartsWith("Start the upgrade", StringComparison.Ordinal) ? ConfirmUpgrade(details)

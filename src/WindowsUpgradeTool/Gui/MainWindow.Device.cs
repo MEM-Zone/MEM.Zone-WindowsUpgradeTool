@@ -6,6 +6,9 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Threading;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Platform;
 
@@ -42,7 +45,10 @@ namespace WindowsUpgradeTool.Gui
             ChkIgnoreWarnings.Unchecked += (s, e) => Inputs_Changed();
             CmbTempDrive.SelectionChanged += (s, e) => Inputs_Changed();
             TxtReflectDrivers.TextChanged += (s, e) => Inputs_Changed();
+            _restartTimer.Tick += RestartTick;
+            if (PwdProKey.IsEnabled) TglOptions.IsChecked = true;
             LoadLastReadiness();
+            RenderOptionsSummary();
             UpdateGate();
         }
 
@@ -147,7 +153,6 @@ namespace WindowsUpgradeTool.Gui
         private void Target_Checked(object sender, RoutedEventArgs e)
         {
             _win11 = SegWin11.IsChecked == true;
-            BtnUpgrade.Content = _win11 ? "Upgrade to Windows 11…" : "Upgrade…";
             SetMedia(_win11 ? _mediaWin11 : _mediaWin10);
             // The last check was for the other target.
             MarkChecksStale();
@@ -185,6 +190,7 @@ namespace WindowsUpgradeTool.Gui
         {
             if (_checkPassed) _checksStale = true;
             _checkPassed = false;
+            RenderOptionsSummary();
             UpdateGate();
         }
 
@@ -195,21 +201,238 @@ namespace WindowsUpgradeTool.Gui
             UpdateGate();
         }
 
-        private void UpdateGate()
+        private void UpdateGate() => RenderHero();
+
+        private static readonly Brush HeroGreen = Frozen(Color.FromRgb(0x1E, 0x8E, 0x3E));
+        private static readonly Brush HeroOrange = Frozen(Color.FromRgb(0xC4, 0x6A, 0x00));
+
+        private static Brush Frozen(Color color)
         {
-            BtnUpgrade.IsEnabled = !_busy && _checkPassed;
-            if (_page == Page.Device) TxtFooter.Text = DeviceFooter();
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
         }
 
-        private string DeviceFooter()
+        /// <summary>
+        /// The main card: what this device can do next, with one default button. Upgrade Now checks first, as the upgrade
+        /// always does, so a separate check isn't needed; a problem the last check found blocks it until something changes.
+        /// Windows 11's firmware changes come first, all in one restart; an upgrade Setup has staged asks for its restart.
+        /// </summary>
+        private void RenderHero()
         {
-            if (_busy) return "";
-            if (_checks == null) return "Check this device first.";
-            if (_checksStale) return "Something changed since the last check: check again.";
-            int stops = _checks.Count(c => c.Severity == Severity.Stop);
-            if (stops > 0) return stops == 1 ? "Fix the problem above to continue." : "Fix the problems above to continue.";
-            return _checkPassed ? "" : "Check again before upgrading.";
+            if (TxtHeroTitle == null) return;
+            bool known = _checks != null && !_checksStale;
+            var stops = known ? _checks.Where(c => c.Severity == Severity.Stop).ToList() : new List<CheckResult>();
+            var firmware = _win11 ? Win11Fixes(stops) : PrereqFix.None;
+            var other = stops.Where(c => !IsFirmwareFix(CheckFixes.For(c))).ToList();
+            bool restart = _restartReason != null;
+            bool esu = !_win11 && _media != null && File.Exists(_media.TrimEnd('\\') + PackageIndex.EsuSuffix);
+            Brush tile = (Brush)FindResource("Accent");
+            string title, text;
+            if (_restarting)
+            {
+                title = "Restarting…";
+                text = "Windows restarts in a few seconds; the upgrade finishes during the restart.";
+                tile = HeroGreen;
+            }
+            else if (restart)
+            {
+                title = _restartTimer.IsEnabled ? $"Restarting in 0:{_restartSecondsLeft:00}" : "Restart to finish the upgrade";
+                text = _restartTimer.IsEnabled
+                    ? "Setup is ready. Save your work: the upgrade finishes during the restart."
+                    : "Setup is ready. The upgrade finishes during the restart; until then the device keeps its current Windows.";
+                tile = HeroGreen;
+            }
+            else if (other.Count > 0)
+            {
+                title = other.Count == 1 ? "Fix 1 problem first" : $"Fix {other.Count} problems first";
+                text = other[0].Title + (other.Count > 1 ? $", and {other.Count - 1} more below." : ".");
+                tile = HeroOrange;
+            }
+            else if (firmware != PrereqFix.None)
+            {
+                var changes = FirmwareChanges(firmware);
+                title = "Windows 11 26H2";
+                text = $"This device needs {(changes.Count == 1 ? "a firmware change" : changes.Count + " firmware changes")} first: " +
+                       $"{string.Join(", ", changes)}. Prepare for Windows 11 makes {(changes.Count == 1 ? "it" : "them")} in one go; the device restarts to apply {(changes.Count == 1 ? "it" : "them")}.";
+            }
+            else
+            {
+                title = _win11 ? "Windows 11 26H2" : esu ? "Windows 10 22H2 with Extended Security Updates" : "Windows 10 22H2";
+                text = (_win11 ? "Apps, files and settings stay; Windows is activated and gets its newest update afterwards."
+                           : esu ? "Apps, files and settings stay; ESU is activated and the newest updates install afterwards."
+                           : "Apps, files and settings stay; the newest public updates install afterwards.")
+                       + (known && _checks.Count > 0 ? " Checked: ready to upgrade." : " Upgrade Now checks the device first.");
+            }
+            TxtHeroTitle.Text = title;
+            TxtHeroText.Text = text;
+            HeroTile.Background = tile;
+            bool before = !restart && !_restarting;
+            BtnUpgrade.Visibility = Show(before && (other.Count > 0 || firmware == PrereqFix.None));
+            BtnUpgrade.IsEnabled = !_busy && other.Count == 0;
+            BtnPrepare.Visibility = Show(before && other.Count == 0 && firmware != PrereqFix.None);
+            BtnPrepare.IsEnabled = !_busy;
+            BtnRestartNow.Visibility = Show(restart && !_restarting);
+            BtnRestartLater.Visibility = Show(restart && !_restarting && _restartTimer.IsEnabled);
         }
+
+        /// <summary>The firmware changes the check asked for, as one prepare-win11 run: GPT brings Secure Boot with it.</summary>
+        private static PrereqFix Win11Fixes(IEnumerable<CheckResult> stops)
+        {
+            var fix = PrereqFix.None;
+            foreach (var c in stops)
+            {
+                switch (CheckFixes.For(c))
+                {
+                    case CheckFix.EnableTpm: fix |= PrereqFix.Tpm; break;
+                    case CheckFix.EnableSecureBoot: fix |= PrereqFix.SecureBoot; break;
+                    case CheckFix.ConvertToGpt: fix |= PrereqFix.Gpt | PrereqFix.SecureBoot; break;
+                }
+            }
+            return fix;
+        }
+
+        private static bool IsFirmwareFix(CheckFix fix) => fix == CheckFix.EnableTpm || fix == CheckFix.EnableSecureBoot || fix == CheckFix.ConvertToGpt;
+
+        private static List<string> FirmwareChanges(PrereqFix fix)
+        {
+            var changes = new List<string>();
+            if (fix.HasFlag(PrereqFix.Tpm)) changes.Add("turn on the TPM");
+            if (fix.HasFlag(PrereqFix.SecureBoot)) changes.Add("turn on Secure Boot");
+            if (fix.HasFlag(PrereqFix.Gpt)) changes.Add("convert the disk to GPT");
+            return changes;
+        }
+
+        private void BtnPrepare_Click(object sender, RoutedEventArgs e) =>
+            PrepareWin11(Win11Fixes((_checks ?? new List<CheckResult>()).Where(c => c.Severity == Severity.Stop)));
+
+        private static bool IsDeviceCommand(Command c) =>
+            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.PrepareWin11;
+
+        /// <summary>
+        /// The main card returns. A check, scan, upgrade or firmware change that ended as expected says so there and in
+        /// Readiness, so its progress card goes; a failure, a stop or a warning stays on the progress card to be read.
+        /// </summary>
+        private void AfterDeviceRun(Command command, int exitCode)
+        {
+            HeroDevice.Visibility = Visibility.Visible;
+            PnlDeviceSteps.Visibility = Visibility.Collapsed;
+            // Blocked goes only when Readiness shows why; a refused firmware change or another reason stays on the card.
+            bool stopsShown = _checks != null && !_checksStale && _checks.Any(c => c.Severity == Severity.Stop);
+            bool expected = (exitCode == Core.ExitCode.Blocked && stopsShown)
+                            || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null);
+            if (expected && command != Command.Cleanup) RunCard.Visibility = Visibility.Collapsed;
+            if (command == Command.Upgrade && exitCode == Core.ExitCode.RestartRequired)
+            {
+                // Setup staged it: the main card asks for the restart, counting down only when the sheet's choice and the
+                // flow's own offer (not /NoRestart) both say so.
+                bool offered = _restartReason != null;
+                _restartReason = _restartReason ?? "finish the upgrade";
+                if (offered && _restartWhenReady)
+                {
+                    _restartSecondsLeft = 60;
+                    _restartTimer.Start();
+                }
+            }
+            RenderHero();
+        }
+
+        #region The restart after Setup
+
+        private const string UpgradeRestartQuestion = "Restart now to ";
+        /// <summary>Set when Setup staged the upgrade and the flow offered its restart: the main card takes the question.</summary>
+        private string _restartReason;
+        /// <summary>The upgrade sheet's choice: restart by itself, after a minute's countdown, when Setup is ready.</summary>
+        private bool _restartWhenReady = true;
+        private bool _restarting;
+        private int _restartSecondsLeft;
+        private readonly DispatcherTimer _restartTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+
+        /// <summary>The upgrade's "Restart now to …?": answered by the main card after the run, not by a second sheet.</summary>
+        private bool OfferUpgradeRestart(string question)
+        {
+            _restartReason = question.Substring(UpgradeRestartQuestion.Length).TrimEnd('?');
+            return false;
+        }
+
+        private void ClearRestart()
+        {
+            _restartTimer.Stop();
+            _restartReason = null;
+            _restarting = false;
+        }
+
+        private void RestartTick(object sender, EventArgs e)
+        {
+            if (--_restartSecondsLeft > 0)
+            {
+                RenderHero();
+                return;
+            }
+            _restartTimer.Stop();
+            RestartForUpgrade();
+        }
+
+        private void BtnRestartNow_Click(object sender, RoutedEventArgs e)
+        {
+            _restartTimer.Stop();
+            RestartForUpgrade();
+        }
+
+        private void BtnRestartLater_Click(object sender, RoutedEventArgs e)
+        {
+            _restartTimer.Stop();
+            RenderHero();
+        }
+
+        private void RestartForUpgrade()
+        {
+            try
+            {
+                Tasks.Restart(new Logger(Program.LogFile(new Options { Command = Command.Upgrade })), 15, _restartReason ?? "finish the upgrade");
+                _restarting = true;
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Problem("The restart didn't start", ex.Message);
+            }
+            RenderHero();
+        }
+
+        #endregion
+
+        #region Options and the menu
+
+        private void RenderOptionsSummary()
+        {
+            if (TxtOptionsSummary == null) return;
+            var key = !PwdProKey.IsEnabled ? "Pro key not needed" : PwdProKey.Password.Trim().Length > 0 ? "Pro key entered" : "Pro key needed";
+            var drive = SelectedTempDrive();
+            TxtOptionsSummary.Text = string.Join(" · ", new[]
+            {
+                key,
+                $"temporary files on {drive ?? "C"}:",
+                Optional(TxtReflectDrivers.Text) != null ? "disk encryption driver chosen" : null,
+                ChkIgnoreWarnings.IsChecked == true ? "ignores dismissible warnings" : null,
+            }.Where(p => p != null));
+        }
+
+        private void TglOptions_Changed(object sender, RoutedEventArgs e)
+        {
+            bool open = TglOptions.IsChecked == true;
+            PnlOptions.Visibility = Show(open);
+            TglOptions.Content = open ? "Hide" : "Edit";
+        }
+
+        private void BtnMore_Click(object sender, RoutedEventArgs e)
+        {
+            var menu = BtnMore.ContextMenu;
+            menu.PlacementTarget = BtnMore;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        #endregion
 
         /// <summary>The last check or scan this device ran, from readiness.json, so the page opens with what's known.</summary>
         private void LoadLastReadiness()
@@ -258,7 +481,12 @@ namespace WindowsUpgradeTool.Gui
                     Fix = CheckFixes.For(c),
                 }).ToList();
             var passed = all.Where(c => c.Severity == Severity.Pass || c.Severity == Severity.Info).ToList();
-            LstPassed.ItemsSource = passed.Select(c => new IssueRow { Title = c.Title, Detail = c.Detail }).ToList();
+            LstPassed.ItemsSource = passed.Select(c => new IssueRow
+            {
+                Glyph = Glyph(c.Severity == Severity.Info ? "GlyphInfo" : "GlyphPassed"),
+                Title = c.Title,
+                Detail = c.Detail,
+            }).ToList();
             TxtPassed.Text = $"{passed.Count} check{(passed.Count == 1 ? "" : "s")} passed";
             RowPassed.Visibility = Show(passed.Count > 0);
             RowDrivers.Visibility = Show(all.Any(c => c.Id == "encryption") || TxtReflectDrivers.Text.Trim().Length > 0);
@@ -271,7 +499,8 @@ namespace WindowsUpgradeTool.Gui
             {
                 ImgSummary.Source = Glyph("GlyphInfo");
                 TxtSummary.Text = "Not checked yet";
-                TxtSummarySub.Text = "A check takes a few seconds and changes nothing.";
+                TxtSummarySub.Text = "Upgrade Now checks the device first. A check alone takes a few seconds and changes nothing.";
+                BtnCheckOnly.Content = "Check Only";
                 UpdateGate();
                 return;
             }
@@ -288,7 +517,7 @@ namespace WindowsUpgradeTool.Gui
                 $"{passed} check{(passed == 1 ? "" : "s")} passed",
                 "checked " + Ago(_checkedUtc),
             }.Where(p => p != null));
-            BtnCheck.Content = "Check Again";
+            BtnCheckOnly.Content = "Check Again";
             UpdateGate();
         }
 
@@ -308,6 +537,8 @@ namespace WindowsUpgradeTool.Gui
                 : scan == null ? "Not run yet · takes about 20 minutes and changes nothing"
                 : $"{scan.Replace("Passed: ", "").Replace("Failed: ", "")} · last run {Ago(Utc(readiness.ScanUtc))} · takes about 20 minutes";
             BtnScan.IsEnabled = hasScan && setupLane;
+            // Only where a scan applies: Windows 10 to Windows 11.
+            RowScan.Visibility = Show(hasScan);
         }
 
         private void RefreshReadiness(Command command, int exitCode)
@@ -315,7 +546,8 @@ namespace WindowsUpgradeTool.Gui
             if (command == Command.Check) _checkPassed = exitCode == Core.ExitCode.Ok;
             // An upgrade ran: the device isn't what was checked any more.
             if (command == Command.Upgrade) _checkPassed = false;
-            _checksStale = command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled;
+            // A stopped or blocked upgrade changed nothing: its check still describes the device.
+            _checksStale = command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled && exitCode != Core.ExitCode.Blocked;
             ShowScan(ReadReadiness());
             RenderSummary();
         }
@@ -364,10 +596,11 @@ namespace WindowsUpgradeTool.Gui
                 case CheckFix.Restart: RestartNow(); break;
                 case CheckFix.CheckAgain: RunDevice(Command.Check, null); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;
-                case CheckFix.EnterKey: PwdProKey.Focus(); break;
-                case CheckFix.ChooseTempDrive: CmbTempDrive.Focus(); CmbTempDrive.IsDropDownOpen = true; break;
+                case CheckFix.EnterKey: TglOptions.IsChecked = true; PwdProKey.Focus(); break;
+                case CheckFix.ChooseTempDrive: TglOptions.IsChecked = true; CmbTempDrive.Focus(); CmbTempDrive.IsDropDownOpen = true; break;
                 case CheckFix.RemoveLock: RemoveLock(); break;
                 case CheckFix.ChooseDrivers:
+                    TglOptions.IsChecked = true;
                     RowDrivers.Visibility = Visibility.Visible;
                     BtnReflectDrivers_Click(sender, e);
                     break;
@@ -409,6 +642,7 @@ namespace WindowsUpgradeTool.Gui
             if (command != Command.Check && PwdProKey.IsEnabled && PwdProKey.Password.Trim().Length == 0)
             {
                 Problem("Enter the Pro key", "This Home device becomes Pro: a retail or MAK Pro key is needed.");
+                TglOptions.IsChecked = true;
                 PwdProKey.Focus();
                 return;
             }
@@ -443,10 +677,13 @@ namespace WindowsUpgradeTool.Gui
                             new KeyValuePair<string, string>("1", "Check the disk can be converted (MBR2GPT /validate)"),
                             new KeyValuePair<string, string>("2", "Suspend BitLocker for the restarts"),
                             new KeyValuePair<string, string>("3", "Convert the system disk to GPT"),
-                            new KeyValuePair<string, string>("4", "Firmware: legacy support off, UEFI and Secure Boot on"),
+                            new KeyValuePair<string, string>("4", fix.HasFlag(PrereqFix.Tpm)
+                                ? "Firmware: TPM on, legacy support off, UEFI and Secure Boot on"
+                                : "Firmware: legacy support off, UEFI and Secure Boot on"),
                             new KeyValuePair<string, string>("5", "Restart; check again afterwards"),
                         }))
-                    : SheetWindow.Ask(this, fix == PrereqFix.Tpm ? "Turn on the TPM in the firmware?" : "Turn on Secure Boot in the firmware?",
+                    : SheetWindow.Ask(this, fix == (PrereqFix.Tpm | PrereqFix.SecureBoot) ? "Turn on the TPM and Secure Boot in the firmware?"
+                        : fix == PrereqFix.Tpm ? "Turn on the TPM in the firmware?" : "Turn on Secure Boot in the firmware?",
                         "The change takes effect at the next start; the firmware may ask for a key press to confirm it.",
                         "Turn On", glyph: Glyph("GlyphInfo"));
                 if (!go) return;
@@ -529,9 +766,12 @@ namespace WindowsUpgradeTool.Gui
             var facts = details.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.IndexOf(':') > 0)
                 .Select(l => new KeyValuePair<string, string>(l.Substring(0, l.IndexOf(':')), l.Substring(l.IndexOf(':') + 1).Trim()))
                 .Where(f => f.Key != "Device").ToList();
-            return SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
+            var restart = new CheckBox { Content = "Restart by itself when Setup is ready", IsChecked = _restartWhenReady, Margin = new Thickness(2, 14, 0, 0) };
+            bool go = SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
                 "Nothing changes until you choose Upgrade. Setup works in the background, then the device restarts 2–3 times; updates and activation follow by themselves.",
-                "Upgrade", body: SheetWindow.Facts(facts));
+                "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(facts), restart } });
+            if (go) _restartWhenReady = restart.IsChecked == true;
+            return go;
         }
     }
 }
