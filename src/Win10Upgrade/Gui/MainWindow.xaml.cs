@@ -382,6 +382,18 @@ namespace Win10Upgrade.Gui
             if (!busy) UpdateFooter();
         }
 
+        private static string StoppedDetail(Command command)
+        {
+            switch (command)
+            {
+                case Command.PatchIso: return "No image left mounted and no half-written ISO; downloads are kept. Start again when ready.";
+                case Command.BootStick: return "The stick may be half written: make it again before using it.";
+                case Command.Stick: return "The copy on the stick may be incomplete: copy it again before using it.";
+                case Command.Share: return "The folder may be half copied or not shared yet: create the share again.";
+                default: return "See the details for what was done before it stopped.";
+            }
+        }
+
         /// <summary>The card says how the run ended, in a glyph and words, until it's dismissed or the next run starts.</summary>
         private void ShowOutcome(Command command, int exitCode)
         {
@@ -389,15 +401,18 @@ namespace Win10Upgrade.Gui
             switch (exitCode)
             {
                 case Core.ExitCode.Ok:
-                    glyph = "GlyphPassed"; title = Done(command); detail = ""; break;
+                    // A run can succeed with something to look at (a warning): it stays on the card.
+                    glyph = "GlyphPassed"; title = Done(command); detail = _lastProblem ?? ""; break;
                 case Core.ExitCode.RestartRequired:
                     glyph = "GlyphPassed"; title = Done(command); detail = "Restart the device to continue."; break;
                 case Core.ExitCode.Cancelled:
-                    glyph = "GlyphWarning"; title = "Stopped"; detail = "Nothing half-done was left behind; start again when ready."; break;
+                    glyph = "GlyphWarning"; title = "Stopped"; detail = StoppedDetail(command); break;
                 case Core.ExitCode.Blocked:
                     glyph = "GlyphAction"; title = "Blocked"; detail = _lastProblem ?? "Fix the problems shown, then try again."; break;
                 case Core.ExitCode.BiosPasswordNeeded:
                     glyph = "GlyphLock"; title = "The firmware needs its setup password"; detail = _lastProblem ?? ""; break;
+                case Core.ExitCode.FirmwareSetupNeeded:
+                    glyph = "GlyphAction"; title = "Change it in the firmware settings"; detail = _lastProblem ?? ""; break;
                 default:
                     glyph = "GlyphProblem";
                     title = command == Command.Scan ? "The compatibility scan found problems" : $"{CommandName(command)} didn't finish";

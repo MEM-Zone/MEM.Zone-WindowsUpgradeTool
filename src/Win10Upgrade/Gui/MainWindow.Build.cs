@@ -389,7 +389,7 @@ namespace Win10Upgrade.Gui
                 {
                     GroupName = "Boot",
                     Tag = d.Name.Substring(0, 1),
-                    Content = new TextBlock { Text = $"{d.Name.TrimEnd('\\')} {d.VolumeLabel} · {Text.Gb(d.TotalSize)} · everything on it is erased" },
+                    Content = new TextBlock { Text = $"{d.Name.TrimEnd('\\')} {d.VolumeLabel} · {Text.Gb(d.TotalSize)} · the whole stick is erased" },
                     IsChecked = choices.Count == 0,
                     Margin = new Thickness(0, 2, 0, 2),
                 };

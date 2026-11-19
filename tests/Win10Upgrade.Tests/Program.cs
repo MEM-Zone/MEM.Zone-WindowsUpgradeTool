@@ -947,6 +947,16 @@ namespace Win10Upgrade.Tests
             Assert.True(DeploymentRules.UpgradeStickProblem("exFAT", 30L * Thresholds.GiB, iso, iso + 1000) == null, "exFAT is fine");
             Assert.True(DeploymentRules.UpgradeStickProblem("NTFS", 2L * Thresholds.GiB, iso, iso).StartsWith("Needs"), "too small");
             Assert.True(DeploymentRules.BootStickProblem("USB", false, 16L * Thresholds.GiB) == null, "USB stick");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 16L * Thresholds.GiB, false, 5L * Thresholds.GiB, new[] { "F" }) != null, "never a disk with other volumes");
+            Assert.True(DeploymentRules.BootStickProblem("USB", false, 16L * Thresholds.GiB, false, 5L * Thresholds.GiB, new[] { "" }) == null, "an empty list from the probe");
+            Assert.True(DeploymentRules.OnlyOurs(new[] { "WindowsUpgradeTool.exe", "Results", "w10.iso", "w10.iso.manifest.json", "w10.iso.esu.dat" }), "a folder shared before");
+            Assert.True(DeploymentRules.OnlyOurs(new string[0]), "an empty folder");
+            Assert.Equal("\"a\\b\"", SetupCommand.Argument(@"a\b"), "a backslash stays single");
+            Assert.Equal("\"a b\\\"c\"", SetupCommand.Argument("a b\"c"), "a quote is escaped");
+            Assert.Equal("\"x\\\\\"", SetupCommand.Argument(@"x\"), "a trailing backslash is doubled before the closing quote");
+            Assert.Equal("\"p\\\\\\\"q\"", SetupCommand.Argument("p\\\"q"), "backslashes before a quote are doubled, plus one");
+            Assert.True(!DeploymentRules.OnlyOurs(new[] { "Results", "Projects" }), "a Results folder among other things");
+            Assert.True(!DeploymentRules.OnlyOurs(new[] { "WindowsUpgradeTool.exe", "patch-iso.log", "updates" }), "a build folder");
             Assert.True(DeploymentRules.BootStickProblem("USB", true, 16L * Thresholds.GiB) != null, "never the Windows disk");
             Assert.True(DeploymentRules.BootStickProblem("NVMe", false, 512L * Thresholds.GiB) != null, "never an internal disk");
             Assert.True(DeploymentRules.BootStickProblem("USB", false, 4L * Thresholds.GiB) != null, "too small to boot Windows from");
@@ -968,7 +978,7 @@ namespace Win10Upgrade.Tests
         public static void CatalogDynamicUpdates()
         {
             var entries = CatalogParser.ParseSearch(Fixture("catalog-search-du.html"));
-            Assert.True(entries.All(e => e.Products != null), "products column read");
+            Assert.True(entries.Any(e => !string.IsNullOrEmpty(e.Products)), "products column read");
             Assert.Equal("5067017", UpdatePicker.LatestDynamicUpdate(entries, "x64", safeOs: true).Kb, "newest Safe OS DU (2025-10)");
             Assert.Equal("5062682", UpdatePicker.LatestDynamicUpdate(entries, "x64", safeOs: false).Kb, "newest Setup DU (2025-07)");
             Assert.True(UpdatePicker.LatestDynamicUpdate(entries, "arm64", safeOs: false) == null, "no other architecture");

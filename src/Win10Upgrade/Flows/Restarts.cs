@@ -40,7 +40,7 @@ namespace Win10Upgrade.Flows
                 Native.Notify(users, title, $"Please restart this PC when you can, to {reason}." +
                     (policy == RestartPolicy.Never ? "" : " If you sign out instead, it restarts by itself."));
                 state.LastNoticeUtc = Json.UtcNow();
-                if (File.Exists(Paths.State)) Json.WriteFile(Paths.State, state);
+                if (File.Exists(Paths.State)) Json.WriteFileAtomic(Paths.State, state);
             }
             return false;
         }

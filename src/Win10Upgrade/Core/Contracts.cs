@@ -271,6 +271,15 @@ namespace Win10Upgrade.Core
 
         public static void WriteFile<T>(string path, T value) => File.WriteAllText(path, Serialize(value), new UTF8Encoding(false));
 
+        /// <summary>Written beside and swapped in: a power loss or a second writer never leaves half a file.</summary>
+        public static void WriteFileAtomic<T>(string path, T value)
+        {
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, Serialize(value), new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
+        }
+
         public static string UtcNow() => FinishPlanner.FormatUtc(DateTime.UtcNow);
     }
 }

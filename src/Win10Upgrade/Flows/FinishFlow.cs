@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.Serialization;
+using System.Security.Cryptography;
 using System.Linq;
 using System.Threading;
 using Win10Upgrade.Core;
@@ -33,15 +36,29 @@ namespace Win10Upgrade.Flows
         public static int RegisterOnly(Logger log)
         {
             if (!File.Exists(Paths.State)) return ExitCode.Ok;
-            var state = Json.ReadFile<FinishState>(Paths.State);
-            state.SetupCompleted = true;
-            state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target))} is running");
-            Json.WriteFile(Paths.State, state);
-            // Windows keeps the previous version only 10 days by default; a restart policy can wait longer than that.
-            if (state.Lane == nameof(Lane.Iso)) ExtendRollbackWindow(state, log);
-            Tasks.RegisterFinish(log);
-            if (state.Lane == nameof(Lane.Iso)) Tasks.RegisterConfirm(log);
-            return ExitCode.Ok;
+            // The boot task may be running: wait for it rather than write the state under it.
+            var mutex = TakeLock(TimeSpan.FromMinutes(2));
+            try
+            {
+                var state = Json.ReadFile<FinishState>(Paths.State);
+                if (state.Terminal) return ExitCode.Ok;
+                state.SetupCompleted = true;
+                state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target))} is running");
+                Save(state);
+                // Windows keeps the previous version only 10 days by default; a restart policy can wait longer than that.
+                if (state.Lane == nameof(Lane.Iso)) ExtendRollbackWindow(state, log);
+                Tasks.RegisterFinish(log);
+                if (state.Lane == nameof(Lane.Iso)) Tasks.RegisterConfirm(log);
+                return ExitCode.Ok;
+            }
+            finally
+            {
+                if (mutex != null)
+                {
+                    mutex.ReleaseMutex();
+                    mutex.Dispose();
+                }
+            }
         }
 
         public static int Run(Logger log, bool interactive, bool noRestart)
@@ -51,30 +68,66 @@ namespace Win10Upgrade.Flows
                 log.Info("No post-upgrade work is pending.");
                 return ExitCode.Ok;
             }
-            using (var mutex = new Mutex(false, @"Global\WindowsUpgradeTool.Finish"))
+            var mutex = TakeLock(TimeSpan.Zero);
+            if (mutex == null)
             {
-                bool owned;
-                try { owned = mutex.WaitOne(0); }
-                catch (AbandonedMutexException) { owned = true; }
-                if (!owned)
-                {
-                    log.Info("Another finish run is in progress.");
-                    return ExitCode.Ok;
-                }
+                log.Info("Another finish run is in progress.");
+                return ExitCode.Ok;
+            }
+            using (mutex)
+            {
                 try { return RunLocked(log, interactive, noRestart); }
                 finally { mutex.ReleaseMutex(); }
             }
         }
 
+        /// <summary>
+        /// The finish lock, or null when another run holds it. One that SYSTEM created denies an administrator full access, and
+        /// it only exists while that run does: held too.
+        /// </summary>
+        private static Mutex TakeLock(TimeSpan wait)
+        {
+            Mutex mutex;
+            try
+            {
+                mutex = new Mutex(false, @"Global\WindowsUpgradeTool.Finish");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
+            try
+            {
+                if (mutex.WaitOne(wait)) return mutex;
+            }
+            catch (AbandonedMutexException)
+            {
+                return mutex;
+            }
+            mutex.Dispose();
+            return null;
+        }
+
         private static int RunLocked(Logger log, bool interactive, bool noRestart)
         {
-            var state = Json.ReadFile<FinishState>(Paths.State);
+            FinishState state;
+            try
+            {
+                state = Json.ReadFile<FinishState>(Paths.State);
+            }
+            catch (Exception ex) when (ex is SerializationException || ex is InvalidCastException || ex is System.Xml.XmlException)
+            {
+                return DamagedState(ex, log);
+            }
             if (state.Terminal)
             {
+                // A task left registered (a failed delete, or registered again after the end) stops here for good.
+                Tasks.UnregisterFinish(log);
                 log.Info($"Post-upgrade stage already finished; see {Paths.Result}.");
                 return ExitCode.Ok;
             }
 
+            int attemptsBefore = state.Attempts;
             try
             {
                 return Steps(state, log, interactive, noRestart);
@@ -83,13 +136,59 @@ namespace Win10Upgrade.Flows
             catch (Exception ex) when (!(ex is OperationCanceledException))
             {
                 if (!(ex is ToolException)) log.Detail(ex.ToString());
+                // It may have failed before this run counted itself.
+                if (state.Attempts == attemptsBefore) state.Attempts++;
                 state.LastError = ex.Message;
                 Save(state);
                 log.Error(ex.Message);
                 return state.Attempts >= MaxAttempts
-                    ? Terminal(state, "Partial", "Retries exhausted: " + ex.Message, log)
+                    ? Terminal(state, "Partial", "Retries exhausted: " + ex.Message, log, SafeWindowsActivated(), state.IsDone(Step.Esu))
                     : ExitCode.Error;
             }
+        }
+
+        /// <summary>
+        /// state.json can't be read: without it the stage can't go on, so it ends as Failed instead of failing hourly for ever.
+        /// The file is kept beside for the logs.
+        /// </summary>
+        private static int DamagedState(Exception ex, Logger log)
+        {
+            log.Error($"The post-upgrade state can't be read ({ex.Message}); the stage stops. Check the device and run the upgrade again.");
+            var aside = Paths.State + ".damaged";
+            Fs.DeleteFileIfExists(aside);
+            File.Move(Paths.State, aside);
+            Tasks.UnregisterFinish(log);
+            DeleteEsuCopies();
+            var build = SystemProbe.CurrentBuild(out var ubr);
+            Results.Publish(new UpgradeResult
+            {
+                ComputerName = Environment.MachineName,
+                Outcome = "Failed",
+                Detail = "The post-upgrade state was damaged; the stage stopped.",
+                FinalBuild = $"{build}.{ubr}",
+                WindowsActivated = SafeWindowsActivated(),
+                FinishedUtc = Json.UtcNow(),
+            }, null, log);
+            return ExitCode.Failed;
+        }
+
+        private static bool SafeWindowsActivated()
+        {
+            try
+            {
+                return Licensing.WindowsActivated();
+            }
+            catch (Exception ex) when (Licensing.IsWmiError(ex))
+            {
+                return false;
+            }
+        }
+
+        /// <summary>esu.dat and the copy Setup put in Windows.old with the previous Windows.</summary>
+        private static void DeleteEsuCopies()
+        {
+            Fs.DeleteFileIfExists(Paths.Esu);
+            Fs.DeleteFileIfExists(Path.Combine(Paths.SystemDriveRoot, "Windows.old", "ProgramData", Path.GetFileName(Paths.WorkDir), Path.GetFileName(Paths.Esu)));
         }
 
         private static int Steps(FinishState state, Logger log, bool interactive, bool noRestart)
@@ -166,14 +265,17 @@ namespace Win10Upgrade.Flows
                         return Terminal(state, "Failed", decision.Reason, log);
 
                     case FinishAction.InstallBaseLcu:
-                        baseFailed = !TryInstall(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log, out var baseRestart);
-                        if (baseRestart) return RequestRestart(state, log, interactive, noRestart);
+                        var baseResult = TryInstall(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log);
+                        baseFailed = baseResult == null;
+                        if (NeedsRestart(baseResult, ubr, Thresholds.EsuReadyUbr)) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallEsuPrep:
                         // Microsoft: KB5072653 is followed by a restart before ESU activation.
-                        prepFailed = !TryInstall(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log, out _);
-                        if (!prepFailed) return RequestRestart(state, log, interactive, noRestart);
+                        var prepResult = TryInstall(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log);
+                        prepFailed = prepResult == null;
+                        if (prepResult == PackageResult.Installed || prepResult == PackageResult.RestartRequired)
+                            return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallLatestLcu:
@@ -181,7 +283,8 @@ namespace Win10Upgrade.Flows
                         bool restart = false;
                         try
                         {
-                            foreach (var entry in latest) restart |= Install(state, null, entry, log);
+                            int latestUbr = latest.Select(e => e.Ubr).DefaultIfEmpty(0).Max();
+                            foreach (var entry in latest) restart |= NeedsRestart(Install(state, null, entry, log), ubr, latestUbr);
                             state.MarkDone(Step.LatestLcu);
                         }
                         catch (ToolException ex)
@@ -225,25 +328,30 @@ namespace Win10Upgrade.Flows
         }
 
         /// <summary>
-        /// False when it failed: the failure is recorded and the planner moves on, so an update that won't install doesn't
-        /// hold up Windows activation; the result says what's missing.
+        /// Null when it failed: the failure is noted and the planner moves on, so an update that won't install doesn't hold up
+        /// Windows activation; the next run tries again.
         /// </summary>
-        private static bool TryInstall(FinishState state, string step, PackageEntry entry, Logger log, out bool restart)
+        private static PackageResult? TryInstall(FinishState state, string step, PackageEntry entry, Logger log)
         {
-            restart = false;
             try
             {
-                restart = Install(state, step, entry, log);
-                return true;
+                return Install(state, step, entry, log);
             }
             catch (ToolException ex)
             {
                 log.Warn($"{entry.Title} didn't install: {ex.Message}");
                 state.Note(TimelineEntry.Failed, $"{entry.Title} didn't install");
                 Save(state);
-                return false;
+                return null;
             }
         }
+
+        /// <summary>
+        /// The build only moves at a restart: an update that installed (or was already installed, waiting for one) needs it
+        /// before the build can show it took.
+        /// </summary>
+        private static bool NeedsRestart(PackageResult? result, int ubrNow, int ubrExpected) =>
+            result == PackageResult.RestartRequired || (result == PackageResult.Installed && ubrNow < ubrExpected);
 
         private static void ExtendRollbackWindow(FinishState state, Logger log)
         {
@@ -260,17 +368,16 @@ namespace Win10Upgrade.Flows
             Save(state);
         }
 
-        /// <summary>Returns true when the package needs a restart before the next step.</summary>
-        private static bool Install(FinishState state, string step, PackageEntry entry, Logger log)
+        private static PackageResult Install(FinishState state, string step, PackageEntry entry, Logger log)
         {
             var file = Path.Combine(Paths.Packages, entry.File);
             log.Info($"Installing {entry.Title}…");
             var result = PackageInstaller.Online(file, log, allowNotApplicable: true);
             log.Info($"  {result}");
-            state.Note(TimelineEntry.Done, "Installed " + entry.Title);
+            state.Note(TimelineEntry.Done, result == PackageResult.NotApplicable ? entry.Title + " doesn't apply to this device" : "Installed " + entry.Title);
             if (step != null) state.MarkDone(step);
             Save(state);
-            return result == PackageResult.RestartRequired;
+            return result;
         }
 
         private static int RequestRestart(FinishState state, Logger log, bool interactive, bool noRestart)
@@ -310,7 +417,17 @@ namespace Win10Upgrade.Flows
             }
             // ESU is cumulative: every year is installed and activated, Year 1 first. One year failing doesn't stop the
             // others; what counts is the year in effect (or the last one on the media).
-            var keys = EsuBlob.Unprotect(File.ReadAllText(Paths.Esu));
+            List<EsuKey> keys;
+            try
+            {
+                keys = EsuBlob.Unprotect(File.ReadAllText(Paths.Esu));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
+                                       || ex is CryptographicException || ex is SerializationException)
+            {
+                log.Warn($"esu.dat can't be read ({ex.Message}); ESU can't be activated by this tool.");
+                return false;
+            }
             bool allLicensed = true;
             foreach (var key in keys)
             {
@@ -324,9 +441,9 @@ namespace Win10Upgrade.Flows
                     }
                     Licensing.Activate(key.ActivationId);
                 }
-                catch (Exception ex) when (Licensing.IsWmiError(ex))
+                catch (Exception ex) when (Licensing.IsWmiError(ex) || ex is ToolException)
                 {
-                    log.Warn($"ESU Year {key.Year} activation failed: " + Licensing.Describe(ex));
+                    log.Warn($"ESU Year {key.Year} activation failed: " + (ex is ToolException ? ex.Message : Licensing.Describe(ex)));
                 }
                 if (Licensing.IsLicensed(key.ActivationId)) log.Success($"ESU Year {key.Year} activated.");
                 else allLicensed = false;
@@ -342,18 +459,23 @@ namespace Win10Upgrade.Flows
             if (!Licensing.IsLicensed(inEffect.ActivationId)) return false;
             if (!allLicensed) log.Warn($"ESU Year {inEffect.Year} is active, but an earlier year didn't activate; see the log.");
 
-            Licensing.ClearKeyFromRegistry();
-            File.Delete(Paths.Esu);
-            // Setup copied the work folder into Windows.old with the previous Windows: that copy goes too.
-            Fs.DeleteFileIfExists(Path.Combine(Paths.SystemDriveRoot, "Windows.old", "ProgramData", Path.GetFileName(Paths.WorkDir), Path.GetFileName(Paths.Esu)));
             state.MarkDone(Step.Esu);
             Save(state);
+            try
+            {
+                Licensing.ClearKeyFromRegistry();
+            }
+            catch (Exception ex) when (Licensing.IsWmiError(ex))
+            {
+                log.Warn("Couldn't clear the key from the registry: " + Licensing.Describe(ex));
+            }
+            DeleteEsuCopies();
             return true;
         }
 
         private static int Terminal(FinishState state, string outcome, string detail, Logger log, bool windowsActivated = false, bool esuActivated = false)
         {
-            Fs.DeleteFileIfExists(Paths.Esu);
+            DeleteEsuCopies();
             Fs.DeleteDirectoryIfExists(Paths.Packages);
             Fs.DeleteDirectoryIfExists(Paths.MediaCache);
             Tasks.UnregisterFinish(log);
@@ -382,6 +504,6 @@ namespace Win10Upgrade.Flows
             return outcome == "Success" ? ExitCode.Ok : ExitCode.Failed;
         }
 
-        private static void Save(FinishState state) => Json.WriteFile(Paths.State, state);
+        private static void Save(FinishState state) => Json.WriteFileAtomic(Paths.State, state);
     }
 }

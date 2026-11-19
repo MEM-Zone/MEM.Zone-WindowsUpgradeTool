@@ -465,8 +465,10 @@ namespace Win10Upgrade.Platform
         public static ProcResult Run(string arguments, string password, Logger log)
         {
             var cctk = CctkPath() ?? throw new ToolException("Dell Command | Configure (cctk.exe) isn't installed.");
-            var full = string.IsNullOrEmpty(password) ? arguments : $"{arguments} --ValSetupPwd={password}";
-            var r = Proc.Run(cctk, full, log, logArguments: Secrets.Mask(full, password));
+            // Quoted by the Windows argument rules: a space or a quote in the password mustn't split it into a wrong one.
+            var quoted = string.IsNullOrEmpty(password) ? null : SetupCommand.Argument(password);
+            var full = quoted == null ? arguments : $"{arguments} --ValSetupPwd={quoted}";
+            var r = Proc.Run(cctk, full, log, logArguments: quoted == null ? full : Secrets.Mask(Secrets.Mask(full, quoted), password));
             r.Output = Secrets.Mask(r.Output, password);
             return r;
         }

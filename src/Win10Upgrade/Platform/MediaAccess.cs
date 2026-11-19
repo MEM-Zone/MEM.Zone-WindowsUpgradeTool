@@ -40,6 +40,13 @@ namespace Win10Upgrade.Platform
         public PackageIndex Packages { get; set; } = new PackageIndex();
         public MountedIso Mount { get; set; }
         public string Root { get; set; }
+        /// <summary>The copy of a share ISO under the work folder; 5+ GB.</summary>
+        public string LocalCopy { get; set; }
+        /// <summary>
+        /// Set when a check or scan passed (the upgrade uses the copy next) or an upgrade was handed off (the finish stage
+        /// removes it at its end); a blocked or failed run drops it.
+        /// </summary>
+        public bool KeepCopy { get; set; }
 
         public string ToolDir => Path.Combine(Root, Paths.MediaToolFolder);
         /// <summary>The ESU keys beside the ISO or media folder the operator chose (never the local copy or the mount).</summary>
@@ -50,6 +57,16 @@ namespace Win10Upgrade.Platform
         {
             Mount?.Dispose();
             Mount = null;
+            if (LocalCopy == null || KeepCopy) return;
+            try
+            {
+                Fs.DeleteFileIfExists(LocalCopy);
+                LocalCopy = null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // Still open somewhere; the next run reuses or replaces it.
+            }
         }
     }
 
@@ -128,6 +145,7 @@ namespace Win10Upgrade.Platform
             }
 
             var local = Fs.IsNetworkPath(iso) ? CopyLocal(iso, log) : iso;
+            if (local != iso) session.LocalCopy = local;
             if (session.Facts.ManifestFound && !string.IsNullOrEmpty(session.Manifest.Sha256))
             {
                 session.Facts.HashMatches = VerifyHash(local, session.Manifest.Sha256, log);

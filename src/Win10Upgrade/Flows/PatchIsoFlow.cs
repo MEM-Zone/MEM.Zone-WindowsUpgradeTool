@@ -230,7 +230,7 @@ namespace Win10Upgrade.Flows
                     // Written under another name until it's verified: a failed write never leaves a half ISO under the real one,
                     // and an earlier good build keeps its name, manifest and keys until then.
                     partialIso = isoPath + ".partial";
-                    BuildIso(oscdimg, media, partialIso, work, arch, target, log);
+                    BuildIso(oscdimg, media, partialIso, work, arch, target, warnings, log);
                     log.Step("Verify the ISO");
                     manifest.IsoFile = isoName;
                     manifest.Sha256 = Fs.Sha256(partialIso, p => Ui.Progress("SHA-256", p));
@@ -243,7 +243,14 @@ namespace Win10Upgrade.Flows
                     log.Success($"Patched ISO: {isoPath}");
                 }
 
-                Fs.DeleteDirectoryIfExists(work);
+                try
+                {
+                    Fs.DeleteDirectoryIfExists(work);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    warnings.Add($"The build folder {work} couldn't be removed yet ({ex.Message}); the next build clears it.");
+                }
                 foreach (var w in warnings) log.Warn(w);
                 log.Success(target == Target.Win11
                     ? $"Image level {Targets.Win11Build}.{ubr}; updates: {string.Join(", ", manifest.UpdatesApplied)}."
@@ -293,15 +300,16 @@ namespace Win10Upgrade.Flows
             try
             {
                 // Only what the image lacks, judged from its UBR; DISM has the last word on the rest. Superseded updates aren't
-                // applied: the newest LCU goes first, and KB5066791 (public, must apply) only when it didn't. A failed LCU is
-                // installed on the device instead.
+                // applied: the newest LCU goes first, and KB5066791 (public, must apply) only when there's none. A failed update
+                // stops the build: Microsoft says not to distribute an image whose servicing failed, and a failed /Add-Package
+                // can leave pending operations in the mount.
                 var latest = new List<PackageEntry>();
                 foreach (var entry in packages.FindAll(PackageRoles.LatestLcu))
                 {
                     if (PatchNeeds.Lcu(entry, original.SpBuild)) latest.Add(entry);
                     else log.Info($"  already at or past {original.Build}.{entry.Ubr}: {entry.Title}");
                 }
-                bool lcuApplied = latest.Aggregate(false, (any, entry) => TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log) | any);
+                bool lcuApplied = latest.Aggregate(false, (any, entry) => Add(mount, original.EditionId, entry, updates, applied, log) | any);
                 bool changed = lcuApplied;
                 // KB5066791 is Windows 10's ESU baseline; Windows 11 has none.
                 if (!lcuApplied && target == Target.Win10 && PatchNeeds.BaseLcu(original.SpBuild))
@@ -319,7 +327,7 @@ namespace Win10Upgrade.Flows
                     if (cleanup.ExitCode != 0) warnings.Add($"Component clean-up on {original.EditionId} returned {cleanup.Hex}.");
                 }
                 foreach (var entry in packages.FindAll(PackageRoles.DotNet))
-                    changed |= TryAdd(mount, original.EditionId, entry, updates, applied, warnings, log);
+                    changed |= Add(mount, original.EditionId, entry, updates, applied, log);
 
                 if (!changed)
                 {
@@ -383,12 +391,12 @@ namespace Win10Upgrade.Flows
             try
             {
                 // The servicing stack comes with the cumulative update: the newest, else KB5066791. 0x8007007E is Microsoft's
-                // known, ignorable result here and 0x800F081E means it doesn't apply; neither stops the Safe OS update.
-                foreach (var lcu in packages.FindAll(PackageRoles.LatestLcu).Concat(packages.FindAll(PackageRoles.BaseLcu)))
+                // known, ignorable result here and 0x800F081E means it doesn't apply; any other failure stops the build.
+                var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
+                if (lcu != null)
                 {
                     var r = Proc.Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, lcu.File)}\"", log);
-                    if (r.ExitCode == 0 || r.Code == 0x8007007E || r.Code == 0x800F081E) break;
-                    warnings.Add($"WinRE: {lcu.Title} failed ({r.Hex}); trying the next one.");
+                    if (r.ExitCode != 0 && r.Code != 0x8007007E && r.Code != 0x800F081E) throw new ToolException($"WinRE: {lcu.Title} failed ({r.Hex}): {r.Tail(2)}");
                 }
                 var safeOs = packages.Find(PackageRoles.SafeOsDu);
                 Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, safeOs.File)}\"", log);
@@ -449,21 +457,6 @@ namespace Win10Upgrade.Flows
             applied.Add($"{edition}:KB{entry.Kb}");
             log.Info($"  added {entry.Title}");
             return true;
-        }
-
-        private static bool TryAdd(string mount, string edition, PackageEntry entry, string updates, List<string> applied, List<string> warnings, Logger log)
-        {
-            try
-            {
-                return Add(mount, edition, entry, updates, applied, log);
-            }
-            catch (ToolException ex)
-            {
-                var message = $"{entry.Title} not added to {edition}: {ex.Message} The device installs it after the upgrade.";
-                warnings.Add(message);
-                log.Warn("  " + message);
-                return false;
-            }
         }
 
         /// <summary>
@@ -530,7 +523,7 @@ namespace Win10Upgrade.Flows
             return null;
         }
 
-        private static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, Logger log)
+        private static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, List<string> warnings, Logger log)
         {
             var etfs = Path.Combine(media, @"boot\etfsboot.com");
             var efi = Path.Combine(media, @"efi\microsoft\boot\efisys.bin");
@@ -546,7 +539,7 @@ namespace Win10Upgrade.Flows
             var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -yo\"{order}\" -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             if (r.ExitCode != 0)
             {
-                log.Warn($"oscdimg failed with the boot order file ({r.Hex}); writing the ISO without it.");
+                warnings.Add($"oscdimg rejected the boot order file ({r.Hex}); the ISO was written without it and may not boot from a DVD.");
                 Fs.DeleteFileIfExists(isoPath);
                 r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             }

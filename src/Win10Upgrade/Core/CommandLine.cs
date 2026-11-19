@@ -16,6 +16,8 @@ namespace Win10Upgrade.Core
         public const int Usage = 5;
         /// <summary>prepare-win11: the firmware has a password and none was given (or it was refused); nothing was changed.</summary>
         public const int BiosPasswordNeeded = 6;
+        /// <summary>prepare-win11: only the firmware's own settings can make the change (Secure Boot on an unsupported model).</summary>
+        public const int FirmwareSetupNeeded = 7;
         public const int RestartRequired = 3010;
     }
 
@@ -69,12 +71,13 @@ namespace Win10Upgrade.Core
         public const string Usage =
 @"Windows Upgrade Tool — upgrade Windows 10 devices in place to Windows 10 22H2 (then patch, activate KMS and ESU) or
 to Windows 11 26H2 (then patch and activate KMS).
-Without arguments it opens the window; with a command the window opens with those values and runs it, unless /Silent.
+Without arguments it opens the window. check, scan, upgrade, cleanup and patch-iso open it with those values and run,
+unless /Silent; the other commands run in the console.
 
 Usage:
   WindowsUpgradeTool check   /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>]
-  WindowsUpgradeTool scan    /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>]
-                                                                          Setup compatibility scan, no changes
+  WindowsUpgradeTool scan    /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
+                             [/ReflectDrivers <folder>]                   Setup compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>] [/Yes] [/NoRestart]
   WindowsUpgradeTool prepare-win11 [/Fix Tpm|SecureBoot|Gpt|All] [/BiosPassword <password>] [/Yes] [/NoRestart]
@@ -130,8 +133,8 @@ Usage:
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
-Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed (prepare-win11),
-3010 restart required.";
+Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
+(prepare-win11), 7 change it in the firmware settings (prepare-win11), 3010 restart required.";
 
         public static Options Parse(string[] args)
         {
@@ -227,7 +230,11 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         }
                         if (o.Fix == PrereqFix.None) return Fail(o, "/Fix takes Tpm, SecureBoot, Gpt or All.");
                         break;
-                    case "biospassword": if (!Value(args, ref i, out var password)) return Missing(o, a); o.BiosPassword = password; break;
+                    case "biospassword":
+                        // Any text, even one starting with - or /: it's a password, not a switch.
+                        if (i + 1 >= args.Length) return Missing(o, a);
+                        o.BiosPassword = args[++i];
+                        break;
                     case "restarts":
                         if (!Value(args, ref i, out var restarts)) return Missing(o, a);
                         o.Restarts = RestartPolicy.Parse(restarts);

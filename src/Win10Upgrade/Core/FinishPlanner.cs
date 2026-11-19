@@ -153,10 +153,11 @@ namespace Win10Upgrade.Core
 
         public const string TimestampFormat = "yyyy-MM-ddTHH:mm:ssZ";
 
+        /// <summary>Null when missing or malformed: timestamps also come from files other tools and versions wrote.</summary>
         public static DateTime? ParseUtc(string value) =>
-            string.IsNullOrEmpty(value)
-                ? (DateTime?)null
-                : DateTime.ParseExact(value, TimestampFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+            DateTime.TryParseExact(value, TimestampFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc)
+                ? utc
+                : (DateTime?)null;
 
         public static string FormatUtc(DateTime utc) => utc.ToUniversalTime().ToString(TimestampFormat, CultureInfo.InvariantCulture);
     }

@@ -88,6 +88,7 @@ namespace Win10Upgrade.Flows
                 {
                     Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), Results.Root(media.Manifest), log);
                     log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
+                    media.KeepCopy = !report.HasStops;
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
                 if (!report.CanProceed)
@@ -101,7 +102,7 @@ namespace Win10Upgrade.Flows
                     if (!report.CanScan)
                     {
                         log.Error($"The compatibility scan only applies to the ISO lane; this device takes the {report.Route.Lane} lane.");
-                        return ExitCode.Usage;
+                        return ExitCode.Blocked;
                     }
                     return Scan(o, media, device, report, preflightOptions, log);
                 }
@@ -134,6 +135,7 @@ namespace Win10Upgrade.Flows
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
             WinSetup.Report(outcome, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
+            media.KeepCopy = outcome.CompatPassed;
             Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
@@ -200,17 +202,14 @@ namespace Win10Upgrade.Flows
                     Results.Publish(failed, Results.Root(media.Manifest), log);
                     return ExitCode.Failed;
                 }
-                Note(TimelineEntry.Done, "Setup prepared the upgrade");
                 handedOff = true;
-                // Before the restart the task only waits, and restarts when the ISO's policy allows (e.g. once nobody is
-                // signed in); setupcomplete.cmd registers it again on the new Windows.
-                try
+                media.KeepCopy = true;
+                using (Cancellation.Recovering())
                 {
-                    Tasks.RegisterFinish(log);
-                }
-                catch (ToolException ex)
-                {
-                    log.Warn(ex.Message + " The device continues once someone restarts it.");
+                    Note(TimelineEntry.Done, "Setup prepared the upgrade");
+                    // Before the restart the task only waits, and restarts when the ISO's policy allows (e.g. once nobody is
+                    // signed in); setupcomplete.cmd registers it again on the new Windows.
+                    if (!TryRegisterFinish(log)) log.Warn("The device continues once someone restarts it.");
                 }
             }
             finally
@@ -218,10 +217,13 @@ namespace Win10Upgrade.Flows
                 if (!handedOff) ClearStagedWork(log);
             }
 
-            media.Dispose();
-            SayStickNotNeeded(o, log);
-            log.Success("Upgrade staged. Setup finishes over 2–3 restarts; updates and activation follow automatically.");
-            return OfferRestart(o, log, $"continue the {Targets.Name(pfo.Target)} upgrade");
+            using (Cancellation.Recovering())
+            {
+                media.Dispose();
+                SayStickNotNeeded(o, log);
+                log.Success("Upgrade staged. Setup finishes over 2–3 restarts; updates and activation follow automatically.");
+                return OfferRestart(o, log, $"continue the {Targets.Name(pfo.Target)} upgrade");
+            }
         }
 
         private static int FastLane(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
@@ -245,26 +247,44 @@ namespace Win10Upgrade.Flows
                     log.Error(ex.Message);
                     return ExitCode.Failed;
                 }
-                Note(TimelineEntry.Done, "Enablement package installed");
                 // Installed: the device becomes 22H2 at the next start whatever happens next, so the staged work stays.
                 handedOff = true;
-                try
+                Note(TimelineEntry.Done, "Enablement package installed");
+                // Nothing else registers the task on this lane (no setupcomplete.cmd): once more, then say so plainly.
+                using (Cancellation.Recovering())
                 {
-                    Tasks.RegisterFinish(log);
-                }
-                catch (ToolException ex)
-                {
-                    log.Error(ex.Message + " After the restart, run 'WindowsUpgradeTool finish' for the updates and activation.");
+                    if (!TryRegisterFinish(log) && !TryRegisterFinish(log))
+                    {
+                        log.Error("The finish task couldn't be registered. Restart, then run 'WindowsUpgradeTool finish' for the updates and activation.");
+                        return ExitCode.Error;
+                    }
                 }
             }
             finally
             {
                 if (!handedOff) ClearStagedWork(log);
             }
-            media.Dispose();
-            SayStickNotNeeded(o, log);
-            log.Success("Enablement package installed. After the restart the device is 22H2; updates and ESU follow automatically.");
-            return OfferRestart(o, log, "switch to Windows 10 22H2");
+            using (Cancellation.Recovering())
+            {
+                media.Dispose();
+                SayStickNotNeeded(o, log);
+                log.Success("Enablement package installed. After the restart the device is 22H2; updates and ESU follow automatically.");
+                return OfferRestart(o, log, "switch to Windows 10 22H2");
+            }
+        }
+
+        private static bool TryRegisterFinish(Logger log)
+        {
+            try
+            {
+                Tasks.RegisterFinish(log);
+                return true;
+            }
+            catch (ToolException ex)
+            {
+                log.Warn(ex.Message);
+                return false;
+            }
         }
 
         private static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
@@ -316,7 +336,11 @@ namespace Win10Upgrade.Flows
             foreach (var entry in plan)
             {
                 var source = media.PackagePath(entry);
-                if (!File.Exists(source)) continue;
+                if (!File.Exists(source))
+                {
+                    log.Warn($"{entry.Title} is listed for this device but missing on the media; the finish stage goes without it.");
+                    continue;
+                }
                 log.Info($"Staging {entry.Title}");
                 Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("  copying", pct));
                 Ui.EndProgress();
@@ -342,7 +366,7 @@ namespace Win10Upgrade.Flows
                 TargetBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : 0,
             };
             state.Note(TimelineEntry.Done, "Readiness checks passed");
-            Json.WriteFile(Paths.State, state);
+            Json.WriteFileAtomic(Paths.State, state);
             Results.MarkInProgress(lane.ToString(), target, log);
             log.Detail("Prepared " + Paths.WorkDir);
         }
@@ -353,7 +377,7 @@ namespace Win10Upgrade.Flows
             if (!File.Exists(Paths.State)) return null;
             var state = Json.ReadFile<FinishState>(Paths.State);
             state.Note(kind, text);
-            Json.WriteFile(Paths.State, state);
+            Json.WriteFileAtomic(Paths.State, state);
             return state;
         }
 
@@ -405,14 +429,52 @@ namespace Win10Upgrade.Flows
                 log.Info("Restart the device to " + reason + ".");
                 return ExitCode.RestartRequired;
             }
-            if (!o.Yes)
+            try
             {
-                if (Ui.Confirm("Restart now to " + reason + "?")) Tasks.Restart(log, 15, reason);
-                else log.Info("Restart the device to " + reason + ".");
+                if (!o.Yes)
+                {
+                    if (Ui.Confirm("Restart now to " + reason + "?")) Tasks.Restart(log, 15, reason);
+                    else log.Info("Restart the device to " + reason + ".");
+                }
+                else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
+                else Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log);
             }
-            else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
-            else Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log);
+            catch (ToolException ex)
+            {
+                // E.g. a restart Windows Update already scheduled: the staged work waits for whichever restart comes.
+                log.Warn(ex.Message + " Restart the device to " + reason + ".");
+            }
             return ExitCode.RestartRequired;
+        }
+
+        /// <summary>
+        /// 'unlock' also clears the record of an upgrade nothing is working on: a run stopped before its hand-off (power loss,
+        /// a killed process) leaves state.json behind with no finish task and no Setup running, and every later run would stop
+        /// at "in progress". A staged upgrade waiting for its restart looks the same, so the operator decides.
+        /// </summary>
+        public static void ClearAbandoned(Options o, Logger log)
+        {
+            if (!File.Exists(Paths.State)) return;
+            FinishState state = null;
+            try
+            {
+                state = Json.ReadFile<FinishState>(Paths.State);
+            }
+            catch (System.Runtime.Serialization.SerializationException)
+            {
+                // Unreadable: nothing can continue from it.
+            }
+            if (state?.Terminal == true) return;
+            if (Tasks.Exists(Paths.TaskName, log) || System.Diagnostics.Process.GetProcessesByName("SetupHost").Length > 0)
+            {
+                log.Info("An upgrade is still in progress here (its task or Setup is running); its record stays.");
+                return;
+            }
+            var question = $"An upgrade record from {state?.StartedUtc ?? "an unknown time"} has no finish task and Setup isn't running: the run was " +
+                           "probably stopped. Clear it? Keep it if this device is waiting for a restart to continue an upgrade.";
+            if (!o.Yes && !Ui.Confirm(question)) return;
+            ClearStagedWork(log);
+            log.Success("The unfinished upgrade record was cleared: the upgrade can run again.");
         }
     }
 }

@@ -88,7 +88,7 @@ namespace Win10Upgrade.Platform
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    log.Detail($"Not in the bundle: {dir} ({ex.Message})");
+                    log?.Detail($"Not in the bundle: {dir} ({ex.Message})");
                 }
             }
             return files;
@@ -98,17 +98,9 @@ namespace Win10Upgrade.Platform
         public static List<KeyValuePair<string, string>> Viewable(IEnumerable<string> folders)
         {
             var files = new List<FileInfo>();
+            // Setup's folders hold subfolders only SYSTEM may list: what can be read is shown.
             foreach (var folder in folders.Where(Directory.Exists))
-            {
-                try
-                {
-                    files.AddRange(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => new FileInfo(f)));
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    // Setup's folders hold files only SYSTEM may list; show what can be read.
-                }
-            }
+                files.AddRange(FilesUnder(folder, null).Select(f => new FileInfo(f)));
             var shown = new List<KeyValuePair<string, string>>();
             foreach (var kind in new[] { new[] { "SetupDiag summary", "SetupDiagResults.xml" }, new[] { "setupact.log", "setupact.log" },
                          new[] { "setuperr.log", "setuperr.log" }, new[] { "Tool log", "WindowsUpgradeTool.log" } })

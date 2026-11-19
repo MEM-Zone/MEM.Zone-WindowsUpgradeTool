@@ -61,7 +61,15 @@ namespace Win10Upgrade.Platform
             catch (Exception ex) when (!(ex is OperationCanceledException))
             {
                 Ui.EndProgress();
-                Fs.DeleteFileIfExists(target);
+                try
+                {
+                    Fs.DeleteFileIfExists(target);
+                }
+                catch (Exception cleanup) when (cleanup is IOException || cleanup is UnauthorizedAccessException)
+                {
+                    // Still held by the service that gave up: the next way writes over it.
+                    log.Detail($"{Path.GetFileName(target)} not removed yet: {cleanup.Message}");
+                }
                 log.Warn($"{method} couldn't download {Path.GetFileName(target)} ({ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}); trying the next way.");
                 return false;
             }

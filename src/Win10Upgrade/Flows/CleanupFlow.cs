@@ -50,6 +50,8 @@ namespace Win10Upgrade.Flows
                 log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish, then clean up.");
                 return ExitCode.Blocked;
             }
+            // A local copy of a share ISO from an earlier check (5+ GB); the next run copies it again when needed.
+            Fs.DeleteDirectoryIfExists(Paths.MediaCache);
 
             bool rollbackPresent = ConfirmFlow.RollbackPresent;
             if (rollbackPresent)

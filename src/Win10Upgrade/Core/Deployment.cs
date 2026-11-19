@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Win10Upgrade.Core
@@ -8,7 +9,8 @@ namespace Win10Upgrade.Core
     {
         public const long Fat32MaxFileBytes = uint.MaxValue;
         /// <summary>A bootable stick is formatted FAT32 so UEFI firmware with Secure Boot can start it; Windows formats FAT32 up to 32 GB.</summary>
-        public const long BootPartitionMaxBytes = 32L * Thresholds.GiB;
+        /// <summary>Windows formats FAT32 up to 32 GB; one GiB under it leaves no doubt at the boundary.</summary>
+        public const long BootPartitionMaxBytes = 31L * Thresholds.GiB;
         /// <summary>A stick sold as 8 GB holds 7.45 GiB.</summary>
         public const long BootStickMinBytes = 7L * Thresholds.GiB;
 
@@ -39,6 +41,22 @@ namespace Win10Upgrade.Core
             return null;
         }
 
+        /// <summary>
+        /// A folder whose entries are all this tool's: the tool, a Results folder, built ISOs with their manifest and keys, and
+        /// half-copied files. Anything else would be shared with every device and lose its own permissions.
+        /// </summary>
+        public static bool OnlyOurs(IEnumerable<string> entryNames) =>
+            entryNames.All(n =>
+                string.Equals(n, "WindowsUpgradeTool.exe", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "WindowsUpgradeTool.exe.config", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "Results", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "desktop.ini", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "Thumbs.db", StringComparison.OrdinalIgnoreCase)
+                || n.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)
+                || n.EndsWith(".iso" + PackageIndex.ManifestSuffix, StringComparison.OrdinalIgnoreCase)
+                || n.EndsWith(".iso" + PackageIndex.EsuSuffix, StringComparison.OrdinalIgnoreCase)
+                || n.EndsWith(".partial", StringComparison.OrdinalIgnoreCase));
+
         /// <summary>The upgrade stick holds the ISO as a file, so FAT32's 4 GB file limit rules it out.</summary>
         public static string UpgradeStickProblem(string fileSystem, long freeBytes, long largestFileBytes, long totalBytes)
         {
@@ -49,10 +67,14 @@ namespace Win10Upgrade.Core
         }
 
         /// <summary>Only a USB disk that isn't the one Windows runs from may be erased.</summary>
-        public static string BootStickProblem(string busType, bool isSystemOrBoot, long diskBytes, bool holdsIso = false, long isoBytes = 0)
+        public static string BootStickProblem(string busType, bool isSystemOrBoot, long diskBytes, bool holdsIso = false, long isoBytes = 0,
+            IEnumerable<string> otherVolumes = null)
         {
             if (isSystemOrBoot) return "That disk holds the running Windows.";
             if (holdsIso) return "The ISO is on that stick, which gets erased. Copy the ISO to this computer first.";
+            var others = (otherVolumes ?? Enumerable.Empty<string>()).Where(v => !string.IsNullOrEmpty(v)).ToList();
+            if (others.Count > 0)
+                return $"That disk also holds {string.Join(", ", others.Select(v => v + ":"))}, and the whole disk is erased. Use a stick with one volume.";
             if (!string.Equals(busType, "USB", StringComparison.OrdinalIgnoreCase)) return $"Only a USB stick can be made bootable; that disk is on {busType}.";
             if (diskBytes < BootStickMinBytes) return $"Needs a stick of at least {Text.Gb(BootStickMinBytes)}.";
             // FAT32 clusters and the split image take more room than the ISO: keep 512 MiB spare.

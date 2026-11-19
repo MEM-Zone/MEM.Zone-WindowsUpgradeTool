@@ -426,7 +426,7 @@ namespace Win10Upgrade.Gui
             {
                 bool go = fix.HasFlag(PrereqFix.Gpt)
                     ? SheetWindow.Ask(this, "Convert the disk to GPT and switch the firmware to UEFI?",
-                        "Files and apps stay. It can't be undone, and the device restarts. The tool first checks that this model's firmware can be switched to UEFI, because the device wouldn't start otherwise.",
+                        "Files and apps stay. It can't be undone, and the device restarts. The tool first checks that this model's firmware can be switched to UEFI, because the device wouldn't start otherwise. At the next start the firmware may ask to confirm the boot mode change: type the code it shows, never ESC.",
                         "Convert and Restart", SheetRole.Destructive, Glyph("GlyphWarning"), SheetWindow.Facts(new[]
                         {
                             new KeyValuePair<string, string>("1", "Check the disk can be converted (MBR2GPT /validate)"),
@@ -441,8 +441,13 @@ namespace Win10Upgrade.Gui
                 if (!go) return;
             }
             _pendingFix = fix;
+            _passwordSent = biosPassword != null;
             Start(new Options { Command = Command.PrepareWin11, Fix = fix, BiosPassword = biosPassword, Yes = true, NoRestart = true });
         }
+
+        /// <summary>Passwords the firmware refused in a row: two at most from here, since HP locks after three until a restart.</summary>
+        private int _passwordRefusals;
+        private bool _passwordSent;
 
         /// <summary>After prepare-win11: ask for the firmware's password when it needs one, or offer the restart.</summary>
         private void AfterPrepareWin11(int exitCode)
@@ -451,12 +456,41 @@ namespace Win10Upgrade.Gui
             _pendingFix = PrereqFix.None;
             if (exitCode == Core.ExitCode.BiosPasswordNeeded)
             {
+                if (_passwordSent) _passwordRefusals++;
+                if (_passwordRefusals >= 2)
+                {
+                    _passwordRefusals = 0;
+                    Problem("The firmware refused the password twice",
+                        "Check the setup password before trying again: another wrong one can lock the firmware until a restart (HP locks after three).");
+                    return;
+                }
                 var password = new PasswordBox { Style = (Style)FindResource("SecretField"), Width = 300 };
-                if (SheetWindow.Ask(this, "Enter the BIOS setup password",
-                        "The firmware asks for it before changing these settings. It's used once and never saved. Several wrong tries can lock the firmware until a restart.",
+                if (SheetWindow.Ask(this, _passwordRefusals == 0 ? "Enter the BIOS setup password" : "The firmware refused that password",
+                        _passwordRefusals == 0
+                            ? "The firmware asks for it before changing these settings. It's used once and never saved. Several wrong tries can lock the firmware until a restart."
+                            : "This is the last try from here: another wrong password can lock the firmware until a restart. It's used once and never saved.",
                         "Continue", glyph: Glyph("GlyphLock"), body: SheetWindow.Group(SheetWindow.Field("Setup password", password, true)),
                         validate: () => password.Password.Length == 0 ? "Enter the password." : null))
                     PrepareWin11(fix, password.Password);
+                else _passwordRefusals = 0;
+                return;
+            }
+            _passwordRefusals = 0;
+            if (exitCode == Core.ExitCode.FirmwareSetupNeeded)
+            {
+                if (SheetWindow.Ask(this, "Turn on Secure Boot in the firmware settings",
+                        "This model's firmware can't be changed from Windows. Restart into its settings, turn Secure Boot on (Boot or Security page), then save and exit.",
+                        "Restart into Settings", glyph: Glyph("GlyphInfo"), cancel: "Later"))
+                {
+                    try
+                    {
+                        Tasks.RestartToFirmware(new Logger(Program.LogFile(new Options { Command = Command.PrepareWin11 })));
+                    }
+                    catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        Problem("The restart didn't start", ex.Message);
+                    }
+                }
                 return;
             }
             if (exitCode != Core.ExitCode.Ok && exitCode != Core.ExitCode.RestartRequired) return;

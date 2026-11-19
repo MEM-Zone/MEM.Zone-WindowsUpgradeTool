@@ -16,7 +16,7 @@ namespace Win10Upgrade.Core
             // A second run would overwrite or clear the first one's staged work and its post-upgrade task.
             if (o.InProgress != null)
                 Add("inprogress", Severity.Stop, "An upgrade is already in progress on this device",
-                    o.InProgress + " Let it finish (see Status), or go back first.");
+                    o.InProgress + " Let it finish (see Status), or go back first. If the run was stopped and nothing is running, 'WindowsUpgradeTool unlock' clears it.");
 
             if (o.Lock != null)
                 Add("lock", Severity.Stop, "The upgrade is locked after an earlier run",

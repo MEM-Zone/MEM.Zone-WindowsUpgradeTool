@@ -21,6 +21,34 @@ namespace Win10Upgrade.Core
     /// <summary>The two Setup command lines approved in the schema. Switches are parsed by the 22H2 and 26H2 setup.exe.</summary>
     public static class SetupCommand
     {
+        /// <summary>
+        /// One argument quoted by the Windows rules (CommandLineToArgvW): backslashes are literal except before a quote, so only
+        /// those, and the ones before the closing quote, are doubled; a quote becomes \".
+        /// </summary>
+        public static string Argument(string value)
+        {
+            var sb = new System.Text.StringBuilder("\"");
+            int backslashes = 0;
+            foreach (var c in value ?? "")
+            {
+                if (c == '\\')
+                {
+                    backslashes++;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    sb.Append('\\', backslashes * 2 + 1).Append('"');
+                }
+                else
+                {
+                    sb.Append('\\', backslashes).Append(c);
+                }
+                backslashes = 0;
+            }
+            return sb.Append('\\', backslashes * 2).Append('"').ToString();
+        }
+
         public static string Upgrade(SetupParameters p)
         {
             var sb = new StringBuilder("/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable");

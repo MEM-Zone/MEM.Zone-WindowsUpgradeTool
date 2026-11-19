@@ -104,6 +104,7 @@ namespace Win10Upgrade
             using (new KeepAwake())
             try
             {
+                if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) PrereqFlow.RenewBitLockerAfterConversion(log);
                 switch (o.Command)
                 {
                     case Command.Check:
@@ -126,6 +127,7 @@ namespace Win10Upgrade
                         return GoBackFlow.Run(o, log);
                     case Command.Unlock:
                         LockFile.Remove(log);
+                        UpgradeFlow.ClearAbandoned(o, log);
                         return ExitCode.Ok;
                     case Command.Share:
                         return DeployFlow.Share(o, log);
@@ -149,7 +151,7 @@ namespace Win10Upgrade
             }
             catch (OperationCanceledException)
             {
-                log.Warn("Cancelled. Partial work was cleaned up; start again when ready.");
+                log.Warn("Cancelled; see above for what was done before it stopped.");
                 return ExitCode.Cancelled;
             }
             catch (Exception ex)

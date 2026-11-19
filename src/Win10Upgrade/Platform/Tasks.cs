@@ -23,10 +23,19 @@ namespace Win10Upgrade.Platform
             log.Detail("Registered task " + name);
         }
 
+        public static bool Exists(string name, Logger log) => Proc.Run(Paths.Schtasks, $"/Query /TN \"{name}\"", log).ExitCode == 0;
+
         public static void Unregister(string name, Logger log)
         {
             var r = Proc.Run(Paths.Schtasks, $"/Delete /TN \"{name}\" /F", log);
             if (r.ExitCode != 0) log.Detail($"Task {name} not removed ({r.Hex}); it may not exist.");
+        }
+
+        /// <summary>Restarts straight into the firmware's settings (UEFI only).</summary>
+        public static void RestartToFirmware(Logger log)
+        {
+            var r = Proc.Run(Paths.Shutdown, "/r /fw /t 0", log);
+            if (r.ExitCode != 0) throw new ToolException($"Restart into the firmware settings failed ({r.Hex}).");
         }
 
         public static void Restart(Logger log, int delaySeconds, string reason)

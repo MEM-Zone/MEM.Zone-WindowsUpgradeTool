@@ -11,6 +11,10 @@ namespace Win10Upgrade.Flows
     {
         public static int Run(Logger log)
         {
+            // The keys and the task go first: nothing below may leave them behind.
+            Fs.DeleteFileIfExists(Paths.Esu);
+            Fs.DeleteDirectoryIfExists(Paths.Packages);
+            Tasks.UnregisterFinish(log);
             var state = File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State) : new FinishState { ComputerName = Environment.MachineName };
             var detail = "Setup rolled back.";
             if (File.Exists(Paths.SetupDiagResults))
@@ -35,15 +39,12 @@ namespace Win10Upgrade.Flows
                 File.Copy(Paths.SetupDiagResults, Path.Combine(target, "SetupDiagResults.xml"), true);
             }
 
-            Fs.DeleteFileIfExists(Paths.Esu);
-            Fs.DeleteDirectoryIfExists(Paths.Packages);
-            Tasks.UnregisterFinish(log);
             var build = SystemProbe.CurrentBuild(out var ubr);
             state.Terminal = true;
             state.LastError = detail;
             state.Note(TimelineEntry.Failed, detail);
             state.Note(TimelineEntry.RolledBack, $"Rolled back to {build}.{ubr}");
-            Json.WriteFile(Paths.State, state);
+            Json.WriteFileAtomic(Paths.State, state);
 
             // Setup runs this after an operator's go-back too; the previous Windows doesn't know, the results location does.
             // Only a go-back after this upgrade started: an older record is from an earlier attempt.

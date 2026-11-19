@@ -95,6 +95,9 @@ if ($existing) {{
             if (!File.Exists(iso)) throw new ToolException("ISO not found: " + iso);
 
             log.Step("Check the stick");
+            // Like Microsoft's Media Creation Tool: removable drives only; a USB hard disk reports as fixed.
+            if (new DriveInfo(o.Drive + @":\").DriveType != DriveType.Removable)
+                throw new ToolException($"{o.Drive}: isn't a removable drive. Only a USB stick is erased and made bootable.");
             var isoRoot = Path.GetPathRoot(iso);
             var isoDrive = isoRoot.Length >= 2 && isoRoot[1] == ':' ? isoRoot.Substring(0, 1) : "";
             var disk = Proc.PowerShell($@"
@@ -103,14 +106,18 @@ $d = Get-Partition -DriveLetter {o.Drive} | Get-Disk
 ""BUS=$($d.BusType)""
 ""SYSTEM=$($d.IsSystem -or $d.IsBoot)""
 ""SIZE=$($d.Size)""
+""NAME=$($d.FriendlyName)""
+""OTHERS=$((Get-Partition -DiskNumber $d.Number | Where-Object {{ $_.DriveLetter -and $_.DriveLetter -ne '{o.Drive}' }} | ForEach-Object {{ $_.DriveLetter }}) -join ',')""
 $isoDisk = if ({Proc.Ps(isoDrive)}) {{ (Get-Partition -DriveLetter {Proc.Ps(isoDrive)} -ErrorAction SilentlyContinue | Get-Disk).Number }}
 ""ISODISK=$isoDisk""", log);
-            var number = Value(disk, "NUMBER");
+            // A number, checked: it goes into the erase script.
+            var number = int.Parse(Value(disk, "NUMBER"), System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var size = long.Parse(Value(disk, "SIZE"), System.Globalization.CultureInfo.InvariantCulture);
             var problem = DeploymentRules.BootStickProblem(Value(disk, "BUS"), Value(disk, "SYSTEM") == "True", size,
-                Value(disk, "ISODISK") == number, new FileInfo(iso).Length);
+                Value(disk, "ISODISK") == number, new FileInfo(iso).Length, (Value(disk, "OTHERS") ?? "").Split(','));
             if (problem != null) throw new ToolException(problem);
-            if (!o.Yes && !Ui.Confirm($"Erase everything on {o.Drive}: ({Text.Gb(size)}) and make it a bootable Windows stick?"))
+            log.Info($"Disk {number}: {Value(disk, "NAME")}, {Text.Gb(size)}. The whole disk is erased.");
+            if (!o.Yes && !Ui.Confirm($"Erase the whole disk {Value(disk, "NAME")} ({o.Drive}:, {Text.Gb(size)}) and make it a bootable Windows stick?"))
             {
                 log.Info("Cancelled.");
                 return ExitCode.Cancelled;
@@ -146,28 +153,26 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
 
                 log.Step("Make it bootable");
                 var bootsect = Path.Combine(mounted.Root, @"boot\bootsect.exe");
-                var boot = Proc.Run(bootsect, $"/nt60 {o.Drive}: /mbr", log);
+                var boot = Proc.Run(bootsect, $"/nt60 {o.Drive}: /force /mbr", log);
                 if (boot.ExitCode != 0) log.Warn($"bootsect returned {boot.Hex}: legacy BIOS may not start the stick; UEFI does.");
             }
             log.Success($"Bootable stick ready on {o.Drive}:. For emergencies: a clean install doesn't keep apps, files or settings.");
             return ExitCode.Ok;
         }
 
-        /// <summary>New, empty, or a folder this tool shared before (it holds the tool or a Results folder and nothing foreign).</summary>
+        /// <summary>New, empty, or holding only this tool's files (<see cref="DeploymentRules.OnlyOurs"/>).</summary>
         public static bool EmptyOrOurs(string folder)
         {
             if (!Directory.Exists(folder)) return true;
-            List<string> entries;
             try
             {
-                entries = Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).ToList();
+                return DeploymentRules.OnlyOurs(Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 // A folder that can't be listed isn't one this tool made.
                 return false;
             }
-            return entries.Count == 0 || entries.Contains("Results", StringComparer.OrdinalIgnoreCase) || entries.Contains("WindowsUpgradeTool.exe", StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>The tool, the ISO, its manifest and keys. Only an ISO built by Build ISO has a manifest.</summary>
