@@ -38,8 +38,10 @@ namespace WindowsUpgradeTool.Gui
         {
             LoadDevice();
             LoadTempDrives();
-            _mediaWin10 = Existing(_settings.Media) ?? IsoFor(ExeDir, win11: false);
-            _mediaWin11 = Existing(_settings.MediaWin11) ?? IsoFor(ExeDir, win11: true);
+            // The kit the tool was started from comes first: a built ISO beside it is the one meant for this device, over one
+            // remembered from an earlier run.
+            _mediaWin10 = IsoFor(ExeDir, win11: false, builtOnly: true) ?? Existing(_settings.Media) ?? IsoFor(ExeDir, win11: false);
+            _mediaWin11 = IsoFor(ExeDir, win11: true, builtOnly: true) ?? Existing(_settings.MediaWin11) ?? IsoFor(ExeDir, win11: true);
             (_settings.Target == "Win11" ? SegWin11 : SegWin10).IsChecked = true;
             ChkIgnoreWarnings.IsChecked = _settings.IgnoreWarnings;
             PwdProKey.PasswordChanged += (s, e) => Inputs_Changed();
@@ -129,10 +131,13 @@ namespace WindowsUpgradeTool.Gui
 
         private string SelectedTempDrive() => (CmbTempDrive.SelectedItem as ComboBoxItem)?.Tag as string;
 
-        /// <summary>The newest ISO in a folder for a target, built ones first. Build ISO names them Win10_… and Win11_….</summary>
-        private static string IsoFor(string folder, bool win11)
+        /// <summary>
+        /// The newest ISO in a folder for a target, built ones first (only those with <paramref name="builtOnly"/>). Build ISO
+        /// names them Win10_… and Win11_….
+        /// </summary>
+        private static string IsoFor(string folder, bool win11, bool builtOnly = false)
         {
-            foreach (var built in new[] { true, false })
+            foreach (var built in builtOnly ? new[] { true } : new[] { true, false })
             {
                 try
                 {

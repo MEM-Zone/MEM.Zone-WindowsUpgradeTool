@@ -35,7 +35,9 @@ namespace WindowsUpgradeTool.Gui
             _sourceIsoWin10 = Existing(_settings.SourceIso) ?? StockIsoFor(ExeDir, win11: false);
             _sourceIsoWin11 = Existing(_settings.SourceIsoWin11) ?? StockIsoFor(ExeDir, win11: true);
             (_settings.BuildTarget == "Win11" ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
-            _out = Existing(_settings.Out) ?? ExeDir;
+            // Started from a deployment folder (a built ISO beside the tool): that folder is the one to show and build into.
+            bool kitHere = IsoFor(ExeDir, win11: false, builtOnly: true) != null || IsoFor(ExeDir, win11: true, builtOnly: true) != null;
+            _out = kitHere ? ExeDir : Existing(_settings.Out) ?? ExeDir;
             // Enterprise only unless the operator chose otherwise: the KMS fleet's edition.
             var strip = _settings.StripEditions ?? new List<string> { "Professional" };
             ChkKeepPro.IsChecked = !strip.Contains("Professional");
