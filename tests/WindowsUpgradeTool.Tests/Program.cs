@@ -620,6 +620,18 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Arch", "arm64" }).Error.Contains("/Arch"), "x64 or x86");
         }
 
+        public static void DynamicUpdateDescriptions()
+        {
+            string Page(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+            var setup = CatalogParser.ParseDescription(Page("catalog-details-setup-du.html"));
+            var safeOs = CatalogParser.ParseDescription(Page("catalog-details-safeos-du.html"));
+            Assert.True(setup.StartsWith("SetupUpdate", StringComparison.Ordinal), "2025-07 Dynamic Update for Windows 10: " + setup);
+            Assert.True(safeOs.StartsWith("ComponentUpdate", StringComparison.Ordinal), "2025-10 Dynamic Update for Windows 10 (KB5067017): " + safeOs);
+            Assert.True(UpdatePicker.DescribesDynamicUpdate(setup, safeOs: false) && !UpdatePicker.DescribesDynamicUpdate(setup, safeOs: true), "Setup is SetupUpdate");
+            Assert.True(UpdatePicker.DescribesDynamicUpdate(safeOs, safeOs: true) && !UpdatePicker.DescribesDynamicUpdate(safeOs, safeOs: false), "Safe OS is ComponentUpdate");
+            Assert.True(CatalogParser.ParseDescription("<html></html>") == null && !UpdatePicker.DescribesDynamicUpdate(null, false), "no description: no match");
+        }
+
         public static void DismProgressLines()
         {
             Assert.Equal(18, DismProgress.Parse("[==========                 18.0%                          ]").Value, "partial bar");

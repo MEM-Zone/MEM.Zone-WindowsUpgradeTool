@@ -23,6 +23,10 @@ namespace WindowsUpgradeTool.Platform
             return entries;
         }
 
+        /// <summary>The update's Description from its details page: how Microsoft tells Windows 10's two Dynamic Updates apart.</summary>
+        public string Description(CatalogEntry entry) =>
+            CatalogParser.ParseDescription(Get(BaseUrl + "ScopedViewInline.aspx?updateid=" + Uri.EscapeDataString(entry.UpdateId)));
+
         public List<string> DownloadUrls(CatalogEntry entry)
         {
             var html = Post(BaseUrl + "DownloadDialog.aspx", CatalogParser.DownloadRequestBody(entry.UpdateId));

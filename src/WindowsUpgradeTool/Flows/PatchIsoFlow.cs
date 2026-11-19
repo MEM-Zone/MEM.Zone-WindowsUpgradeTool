@@ -786,7 +786,8 @@ namespace WindowsUpgradeTool.Flows
             var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));
             foreach (var safeOs in new[] { false, true })
             {
-                var du = UpdatePicker.LatestDynamicUpdate(dynamicRows, arch, safeOs);
+                // Title and product narrow it down; the description on the update's page settles it, as Microsoft says.
+                var du = UpdatePicker.DynamicUpdates(dynamicRows, arch, safeOs).FirstOrDefault(e => UpdatePicker.DescribesDynamicUpdate(catalog.Description(e), safeOs));
                 if (du == null) log.Warn($"No {(safeOs ? "Safe OS" : "Setup")} Dynamic Update for {arch} in the catalog.");
                 else Add(index, catalog, safeOs ? PackageRoles.SafeOsDu : PackageRoles.SetupDu, du, updates, log);
             }

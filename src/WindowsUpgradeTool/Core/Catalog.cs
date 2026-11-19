@@ -56,6 +56,13 @@ namespace WindowsUpgradeTool.Core
             return entries;
         }
 
+        /// <summary>An update's Description on its details page (ScopedViewInline.aspx); null when the page has none.</summary>
+        public static string ParseDescription(string html)
+        {
+            var m = Regex.Match(html ?? "", @"id=""ScopedViewHandler_desc"">(?<d>.*?)</span>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups["d"].Value).Trim() : null;
+        }
+
         public static List<string> ParseDownloadUrls(string html) =>
             DownloadUrl.Matches(html ?? "").Cast<Match>().Select(m => m.Groups["url"].Value).Distinct().ToList();
 
@@ -108,8 +115,10 @@ namespace WindowsUpgradeTool.Core
         /// Newest by the month in the title, then by KB: Patch Tuesday's update and an out-of-band one share a month, and the
         /// later release has the higher KB. LastUpdated comes last, because it moves whenever Microsoft re-publishes an entry.
         /// </summary>
-        internal static CatalogEntry Newest(IEnumerable<CatalogEntry> entries) =>
-            entries.OrderByDescending(TitleMonth).ThenByDescending(KbNumber).ThenByDescending(e => e.LastUpdated).FirstOrDefault();
+        internal static CatalogEntry Newest(IEnumerable<CatalogEntry> entries) => NewestFirst(entries).FirstOrDefault();
+
+        internal static IOrderedEnumerable<CatalogEntry> NewestFirst(IEnumerable<CatalogEntry> entries) =>
+            entries.OrderByDescending(TitleMonth).ThenByDescending(KbNumber).ThenByDescending(e => e.LastUpdated);
 
         /// <summary>The KB as a number, so KB10000000 sorts after KB5000000; 0 when there's none.</summary>
         public static long KbNumber(CatalogEntry e) =>
@@ -121,12 +130,25 @@ namespace WindowsUpgradeTool.Core
         /// Newest Setup or Safe OS Dynamic Update. Both share one title; Safe OS lists "Windows Safe OS Dynamic Update" among its
         /// products. Microsoft: use the most recent published version of each, even when older than the cumulative update.
         /// </summary>
-        public static CatalogEntry LatestDynamicUpdate(IEnumerable<CatalogEntry> entries, string arch, bool safeOs)
+        public static CatalogEntry LatestDynamicUpdate(IEnumerable<CatalogEntry> entries, string arch, bool safeOs) =>
+            DynamicUpdates(entries, arch, safeOs).FirstOrDefault();
+
+        /// <summary>
+        /// Windows 10's Setup and Safe OS Dynamic Updates share their title. Microsoft tells them apart by Title, Product and
+        /// Description (Update Windows installation media with Dynamic Update): Setup is "Windows 10 and later Dynamic
+        /// Update" with SetupUpdate, Safe OS is "Windows Safe OS Dynamic Update" with ComponentUpdate. These are the
+        /// candidates by title and product, newest first; <see cref="DescribesDynamicUpdate"/> checks the description.
+        /// </summary>
+        public static List<CatalogEntry> DynamicUpdates(IEnumerable<CatalogEntry> entries, string arch, bool safeOs)
         {
             var pattern = new Regex(@"^\d{4}-\d{2} Dynamic Update for Windows 10 Version 22H2 for " + Regex.Escape(arch) + @"-based Systems \(KB\d+\)$",
                 RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-            return UpdatePicker.Newest(entries.Where(e => pattern.IsMatch(e.Title) && (e.Products ?? "").Contains("Safe OS") == safeOs));
+            return UpdatePicker.NewestFirst(entries.Where(e => pattern.IsMatch(e.Title) && (e.Products ?? "").Contains("Safe OS") == safeOs)).ToList();
         }
+
+        /// <summary>The Catalog's description starts with the kind: "SetupUpdate:" or "ComponentUpdate:" (Safe OS).</summary>
+        public static bool DescribesDynamicUpdate(string description, bool safeOs) =>
+            (description ?? "").TrimStart().StartsWith(safeOs ? "ComponentUpdate" : "SetupUpdate", StringComparison.OrdinalIgnoreCase);
 
         public static CatalogEntry LatestDotNet(IEnumerable<CatalogEntry> entries, string arch)
         {
