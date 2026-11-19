@@ -16,18 +16,31 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>A transfer that moves no bytes for this long is given up.</summary>
         private static readonly TimeSpan Stall = TimeSpan.FromMinutes(5);
 
-        /// <summary>Set after Delivery Optimization fails once: the rest of the run goes straight to BITS.</summary>
+        /// <summary>
+        /// Set after Delivery Optimization fails outright, or stays paused past its limit on two files running: the rest of the
+        /// run goes straight to BITS. One long pause only sends that file to BITS.
+        /// </summary>
         private static volatile bool _deliveryOptimizationFailed;
+
+        private static int _deliveryOptimizationPauses;
 
         public static void Download(string url, string target, string label, Logger log)
         {
             Prepare(target);
             if (!_deliveryOptimizationFailed)
             {
-                if (Try("Delivery Optimization", () => DeliveryOptimization.Download(url, target, label), target, log)) return;
-                _deliveryOptimizationFailed = true;
+                if (Try("Delivery Optimization", () => DeliveryOptimization.Download(url, target, label), target, log, out var failure))
+                {
+                    _deliveryOptimizationPauses = 0;
+                    return;
+                }
+                if (!(failure is PausedException) || ++_deliveryOptimizationPauses >= 2)
+                {
+                    _deliveryOptimizationFailed = true;
+                    log.Detail("Delivery Optimization is off for the rest of this run.");
+                }
             }
-            if (Try("BITS", () => Bits.Transfer(url, target, label), target, log)) return;
+            if (Try("BITS", () => Bits.Transfer(url, target, label), target, log, out _)) return;
             log.Detail("Direct download: " + url);
             Http(url, target, label);
         }
@@ -35,7 +48,7 @@ namespace WindowsUpgradeTool.Platform
         public static void CopyFromShare(string source, string target, string label, Logger log)
         {
             Prepare(target);
-            if (Try("BITS", () => Bits.Transfer(source, target, label), target, log)) return;
+            if (Try("BITS", () => Bits.Transfer(source, target, label), target, log, out _)) return;
             log.Detail("Plain copy: " + source);
             Fs.CopyFile(source, target, p => Ui.Progress(label, p));
             Ui.EndProgress();
@@ -48,8 +61,9 @@ namespace WindowsUpgradeTool.Platform
             Fs.DeleteFileIfExists(target);
         }
 
-        private static bool Try(string method, Action transfer, string target, Logger log)
+        private static bool Try(string method, Action transfer, string target, Logger log, out Exception failure)
         {
+            failure = null;
             try
             {
                 transfer();
@@ -60,6 +74,7 @@ namespace WindowsUpgradeTool.Platform
             // a cancel means "try the next way", and the log keeps the HRESULT.
             catch (Exception ex) when (!(ex is OperationCanceledException))
             {
+                failure = ex;
                 Ui.EndProgress();
                 try
                 {
@@ -153,10 +168,21 @@ namespace WindowsUpgradeTool.Platform
             public TransferException(string message) : base(message) { }
         }
 
+        /// <summary>Delivery Optimization stayed paused past its limit: this file goes the next way, and DO stays on.</summary>
+        private sealed class PausedException : Exception
+        {
+            public PausedException(string message) : base(message) { }
+        }
+
         private static class DeliveryOptimization
         {
             private const int PropertyUri = 1, PropertyDisplayName = 3, PropertyLocalPath = 4, PropertyNoProgressTimeout = 10, PropertyForeground = 11;
             private const int Transferred = 2, Aborted = 4, Paused = 5;
+
+            /// <summary>Shorter than <see cref="Stall"/>, so a pause normally ends here, as a pause, rather than as a stall.</summary>
+            private static readonly TimeSpan PauseLimit = TimeSpan.FromMinutes(2);
+
+            private static readonly TimeSpan ResumeEvery = TimeSpan.FromSeconds(15);
 
             public static void Download(string url, string target, string label)
             {
@@ -183,6 +209,9 @@ namespace WindowsUpgradeTool.Platform
                     Marshal.FreeHGlobal(ranges);
                 }
                 Status status = default;
+                DateTime? pausedSince = null;
+                var lastResume = DateTime.MinValue;
+                Exception resumeFailure = null;
                 Poll(() => (long)status.BytesTransferred, () =>
                 {
                     download.GetStatus(out status);
@@ -191,7 +220,34 @@ namespace WindowsUpgradeTool.Platform
                         download.Abort();
                         throw new TransferException($"error 0x{status.Error:X8} (extended 0x{status.ExtendedError:X8})");
                     }
-                    if (status.State == Paused) download.Start(IntPtr.Zero);
+                    if (status.State == Paused)
+                    {
+                        var now = DateTime.UtcNow;
+                        pausedSince ??= now;
+                        if (now - pausedSince.Value > PauseLimit)
+                        {
+                            // Aborted first, so DO stops writing the file the next way writes.
+                            download.Abort();
+                            throw new PausedException($"paused for over {PauseLimit.TotalMinutes:0} minutes (extended 0x{status.ExtendedError:X8})" +
+                                                      (resumeFailure != null ? $"; resuming failed: {resumeFailure.Message}" : ""));
+                        }
+                        // A pause with an extended error is a transient error, which Microsoft's own DO SDK waits out without
+                        // resuming. A pause without one is resumed, every 15 seconds rather than every poll.
+                        if (status.ExtendedError == 0 && now - lastResume >= ResumeEvery)
+                        {
+                            lastResume = now;
+                            try
+                            {
+                                download.Start(IntPtr.Zero);
+                            }
+                            // Any COM failure: a refused resume is tried again until the limit, and the limit's message names it.
+                            catch (Exception ex) when (!(ex is OperationCanceledException))
+                            {
+                                resumeFailure = ex;
+                            }
+                        }
+                    }
+                    else pausedSince = null;
                     Ui.Progress(label, Percent(status.BytesTransferred, status.BytesTotal));
                     return status.State == Transferred;
                 }, download.Abort);
