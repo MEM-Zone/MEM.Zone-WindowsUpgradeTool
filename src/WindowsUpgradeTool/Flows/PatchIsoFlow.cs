@@ -250,6 +250,7 @@ namespace WindowsUpgradeTool.Flows
                     log.Success($"Patched ISO: {isoPath}");
                 }
 
+                RemoveUnusedDownloads(updates, packages, target, warnings, log);
                 try
                 {
                     Fs.DeleteDirectoryIfExists(work);
@@ -518,6 +519,33 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
             Json.WriteFile(Path.Combine(toolDir, "packages.json"), onMedia);
+        }
+
+        /// <summary>
+        /// After a good build: this Windows's downloads the build didn't use (last month's, superseded ones) go, so the updates
+        /// folder doesn't grow build after build. One that can't go yet is a warning: the build itself is done.
+        /// </summary>
+        private static void RemoveUnusedDownloads(string updates, PackageIndex packages, Target target, List<string> warnings, Logger log)
+        {
+            var files = Directory.GetFiles(updates, "*", SearchOption.AllDirectories).Select(f => f.Substring(updates.Length + 1));
+            var removed = new List<string>();
+            foreach (var file in UpdatePicker.Unused(packages, files, target))
+            {
+                var path = Path.Combine(updates, file);
+                try
+                {
+                    File.Delete(path);
+                    removed.Add(file);
+                    // A Windows 11 cumulative update's own folder (KB…\) goes with its last file.
+                    var folder = Path.GetDirectoryName(path);
+                    if (!Fs.SamePath(folder, updates) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    warnings.Add($"Couldn't remove {path}, which this build didn't use ({ex.Message}); delete it once nothing uses it.");
+                }
+            }
+            if (removed.Count > 0) log.Info($"Removed {removed.Count} download(s) this build didn't use from {updates}: {string.Join(", ", removed)}");
         }
 
         /// <summary>

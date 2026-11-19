@@ -1340,6 +1340,39 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(1, UpdatePicker.MissingRoles(catalog, index, noDotNet: false).Count, "the folder's checkpoints never pair with the Catalog's LCU");
         }
 
+        public static void UnusedDownloadsAreTheSameWindowsOnly()
+        {
+            var files = new[]
+            {
+                @"KB5132061\windows11.0-kb5132061-x64_b.msu", @"KB5132061\WINDOWS11.0-KB5043080-X64_A.MSU", @"KB5128000\windows11.0-kb5128000-x64_d.msu",
+                "windows11.0-kb5127694-x64-ndp481_c.msu", "Windows11.0-kb5120000-x64-ndp481_e.msu",
+                "windows10.0-kb5066791-x64_f.msu", "windows10.0-kb5072653-x64_g.msu", "windows10.0-kb5131096-x64_h.msu", "windows10.0-kb5136493-x64_i.msu.partial",
+                "updates.json", "19045.2006.220908-0225.22h2_release_svc_refresh_CLIENTBUSINESS_VOL_x64FRE_en-us.esd", "notes.txt",
+            };
+            var win11 = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.LatestLcu, File = @"KB5132061\windows11.0-kb5132061-x64_b.msu" },
+                    new PackageEntry { Role = PackageRoles.Checkpoint, File = @"KB5132061\windows11.0-kb5043080-x64_a.msu" },
+                    new PackageEntry { Role = PackageRoles.DotNet, File = "windows11.0-kb5127694-x64-ndp481_c.msu" },
+                },
+            };
+            Assert.Equal(@"KB5128000\windows11.0-kb5128000-x64_d.msu|Windows11.0-kb5120000-x64-ndp481_e.msu",
+                string.Join("|", UpdatePicker.Unused(win11, files, Target.Win11)), "last month's LCU and .NET go, matched in any case; Windows 10's and the rest stay");
+
+            var win10 = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.BaseLcu, File = "windows10.0-kb5066791-x64_f.msu" },
+                    new PackageEntry { Role = PackageRoles.EsuPrep, File = "windows10.0-kb5072653-x64_g.msu" },
+                },
+            };
+            Assert.Equal("windows10.0-kb5131096-x64_h.msu|windows10.0-kb5136493-x64_i.msu.partial",
+                string.Join("|", UpdatePicker.Unused(win10, files, Target.Win10)), "an older LCU and a half copy go; Windows 11's and the rest stay");
+        }
+
         public static void StagingWin11CarriesCheckpointsNoEsu()
         {
             var media = new PackageIndex

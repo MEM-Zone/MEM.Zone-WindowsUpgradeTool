@@ -165,6 +165,20 @@ namespace WindowsUpgradeTool.Core
             return entry.Role != PackageRoles.Checkpoint && !name.StartsWith("windows11.0-", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Downloads a finished build didn't use, among <paramref name="files"/> (paths relative to the updates folder, as the
+        /// index records them): only this Windows's (windows10.0-… or windows11.0-…), so the other Windows's downloads,
+        /// updates.json and anything else stay.
+        /// </summary>
+        public static List<string> Unused(PackageIndex used, IEnumerable<string> files, Target target)
+        {
+            var prefix = target == Target.Win11 ? "windows11.0-" : "windows10.0-";
+            var keep = new HashSet<string>(used.Packages.Where(p => p.File != null).Select(p => p.File), StringComparer.OrdinalIgnoreCase);
+            // Split by hand: the files are Windows paths, which Path.GetFileName splits only on Windows.
+            return files.Where(f => f.Substring(f.LastIndexOfAny(new[] { '\\', '/' }) + 1).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                                    && !keep.Contains(f)).ToList();
+        }
+
         private static readonly Regex Sha1InFileName = new Regex(@"_(?<sha1>[0-9a-f]{40})\.(msu|cab)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>Windows Update names its files after their SHA-1 (…-x64_&lt;sha1&gt;.msu); null when the name has none.</summary>
