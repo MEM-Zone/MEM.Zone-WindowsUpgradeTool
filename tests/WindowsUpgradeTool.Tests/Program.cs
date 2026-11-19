@@ -114,8 +114,8 @@ namespace WindowsUpgradeTool.Tests
             HasBaseLcuPackage = true, HasEsuPrepPackage = true,
             Images = new List<ImageInfo>
             {
-                new ImageInfo { Index = 3, EditionId = "Enterprise", Architecture = "x64", Build = 19045, SpBuild = 6575, Languages = { "en-US" } },
-                new ImageInfo { Index = 5, EditionId = "Professional", Architecture = "x64", Build = 19045, SpBuild = 6575, Languages = { "en-US" } },
+                new ImageInfo { Index = 3, EditionId = "Enterprise", Architecture = "x64", Build = 19045, SpBuild = 6575, Languages = { "en-US" }, DefaultLanguage = "en-US" },
+                new ImageInfo { Index = 5, EditionId = "Professional", Architecture = "x64", Build = 19045, SpBuild = 6575, Languages = { "en-US" }, DefaultLanguage = "en-US" },
             },
         };
 
@@ -173,6 +173,20 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(Routing.SelectImage(images, "Professional", "x86", "en-US").Problem.Contains("architecture"), "arch");
             Assert.True(Routing.SelectImage(images, "Professional", "x64", "de-DE").Problem.Contains("language"), "language");
             Assert.True(Routing.SelectImage(images, "Education", "x64", "en-US").Problem.Contains("no Education image"), "edition");
+        }
+
+        public static void SelectImageNeedsTheDefaultLanguage()
+        {
+            var multi = new List<ImageInfo>
+            {
+                new ImageInfo { Index = 1, EditionId = "Professional", Architecture = "x64", Build = 19045, Languages = { "en-US", "de-DE" }, DefaultLanguage = "en-US" },
+            };
+            Assert.Equal(1, Routing.SelectImage(multi, "Professional", "x64", "en-US").Image?.Index ?? 0, "default language matches");
+            var german = Routing.SelectImage(multi, "Professional", "x64", "de-DE");
+            Assert.True(!german.Ok && german.Problem.Contains("default language en-US"), "a language the image only contains isn't enough: " + german.Problem);
+            multi[0].DefaultLanguage = null;
+            var unknown = Routing.SelectImage(multi, "Professional", "x64", "en-US");
+            Assert.True(!unknown.Ok && unknown.Problem.Contains("don't say which is the default"), "no default reported: " + unknown.Problem);
         }
 
         // ---- Preflight ----
@@ -372,6 +386,11 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(19045, images[1].Build, "build");
             Assert.Equal(6575, images[1].SpBuild, "sp build");
             Assert.Equal("en-US|de-DE", string.Join("|", images[1].Languages), "languages");
+            Assert.Equal("en-US", images[1].DefaultLanguage, "the language DISM marks");
+            Assert.Equal("en-US", images[0].DefaultLanguage, "the only language");
+            var more = Parsers.ParseImageLines("IMG|1|Professional|x64|10.0.19045|6575|de-DE,en-US (Default)\nIMG|2|Professional|x64|10.0.19045|6575|de-DE,en-US\n");
+            Assert.Equal("en-US", more[0].DefaultLanguage, "marked, not first");
+            Assert.True(more[1].DefaultLanguage == null, "several, none marked: unknown");
             Assert.Equal("x86", Parsers.NormalizeArchitecture("0"), "x86");
         }
 
@@ -1153,8 +1172,8 @@ namespace WindowsUpgradeTool.Tests
             ManifestFound = true, HashMatches = true, HasSetupExe = true,
             Images = new List<ImageInfo>
             {
-                new ImageInfo { Index = 1, EditionId = "Enterprise", Architecture = "x64", Build = 26300, SpBuild = 9974, Languages = { "en-US" } },
-                new ImageInfo { Index = 2, EditionId = "Professional", Architecture = "x64", Build = 26300, SpBuild = 9974, Languages = { "en-US" } },
+                new ImageInfo { Index = 1, EditionId = "Enterprise", Architecture = "x64", Build = 26300, SpBuild = 9974, Languages = { "en-US" }, DefaultLanguage = "en-US" },
+                new ImageInfo { Index = 2, EditionId = "Professional", Architecture = "x64", Build = 26300, SpBuild = 9974, Languages = { "en-US" }, DefaultLanguage = "en-US" },
             },
         };
 

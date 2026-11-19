@@ -151,9 +151,13 @@ namespace WindowsUpgradeTool.Core
                     ? $"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {Thresholds.TargetBuild} (22H2)."
                     : $"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {build} ({Targets.Name(target)}).");
 
-            var sameLanguage = sameBuild.Where(i => i.Languages.Any(l => Eq(l, uiLanguage))).ToList();
+            // Setup keeps apps and settings only when the image's default language is the device's; one it merely contains doesn't count.
+            var sameLanguage = sameBuild.Where(i => Eq(i.DefaultLanguage, uiLanguage)).ToList();
+            var defaults = sameBuild.Select(i => i.DefaultLanguage).Where(l => l != null).ToList();
             if (sameLanguage.Count == 0)
-                return Fail($"Media language {Describe(sameBuild.SelectMany(i => i.Languages))} doesn't match the device UI language {uiLanguage}; apps and settings would be lost.");
+                return Fail(defaults.Count == 0
+                    ? $"Media languages {Describe(sameBuild.SelectMany(i => i.Languages))} don't say which is the default; Setup keeps apps and settings only when the default is the device UI language {uiLanguage}. Use media whose default language is {uiLanguage}."
+                    : $"Media default language {Describe(defaults)} doesn't match the device UI language {uiLanguage}; apps and settings would be lost.");
 
             return new ImageSelection { Image = sameLanguage[0] };
         }

@@ -47,6 +47,9 @@ namespace WindowsUpgradeTool.Core
                 if (!line.StartsWith("IMG|", StringComparison.Ordinal)) continue;
                 var f = line.Split('|');
                 if (f.Length < 7) throw new FormatException("Malformed image line: " + line);
+                var listed = f[6].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+                string Plain(string language) => language.Replace("(Default)", "").Trim();
+                var marked = listed.FirstOrDefault(l => l.Contains("(Default)"));
                 images.Add(new ImageInfo
                 {
                     Index = int.Parse(f[1], CultureInfo.InvariantCulture),
@@ -54,10 +57,9 @@ namespace WindowsUpgradeTool.Core
                     Architecture = NormalizeArchitecture(f[3]),
                     Build = BuildFromVersion(f[4]),
                     SpBuild = string.IsNullOrEmpty(f[5]) ? 0 : int.Parse(f[5], CultureInfo.InvariantCulture),
-                    Languages = f[6].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(l => l.Replace("(Default)", "").Trim())
-                        .Where(l => l.Length > 0)
-                        .ToList(),
+                    Languages = listed.Select(Plain).Where(l => l.Length > 0).ToList(),
+                    // An image with one language can only default to it.
+                    DefaultLanguage = marked != null ? Plain(marked) : listed.Count == 1 ? Plain(listed[0]) : null,
                 });
             }
             return images;
