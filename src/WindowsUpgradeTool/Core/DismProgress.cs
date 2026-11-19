@@ -17,20 +17,46 @@ namespace WindowsUpgradeTool.Core
             return (int)Math.Min(100, double.Parse(m.Groups["pct"].Value, CultureInfo.InvariantCulture));
         }
 
-        /// <summary>What the progress bar says DISM is doing, from its arguments.</summary>
+        /// <summary>What DISM is doing, in words, from its arguments: the line under the step and the console's progress label.</summary>
         public static string Label(string arguments)
         {
             bool Has(string option) => arguments.IndexOf(option, StringComparison.OrdinalIgnoreCase) >= 0;
-            if (Has("/Add-Package")) return "DISM: adding a package";
-            if (Has("/Export-Image")) return "DISM: exporting an image";
-            if (Has("/Apply-Image")) return "DISM: applying the image";
-            if (Has("/Mount-Image")) return "DISM: mounting the image";
-            if (Has("/Unmount-Image")) return Has("/Commit") ? "DISM: saving the image" : "DISM: unmounting the image";
-            if (Has("/RestoreHealth")) return "DISM: repairing the component store";
-            if (Has("/StartComponentCleanup")) return "DISM: cleaning up the component store";
-            if (Has("/Remove-OSUninstall")) return "DISM: removing the rollback files";
-            if (Has("/Initiate-OSUninstall")) return "DISM: preparing to go back";
-            return "DISM";
+            string File(string option) => Leaf(Value(arguments, option));
+            var index = Value(arguments, "/Index:") ?? Value(arguments, "/SourceIndex:");
+            var image = index == null ? "" : $" (image {index})";
+            if (Has("/Add-Package")) return "Adding " + Package(File("/PackagePath:"));
+            if (Has("/Export-Image")) return $"Exporting {File("/SourceImageFile:")}{image} into {File("/DestinationImageFile:")}";
+            if (Has("/Apply-Image")) return $"Applying {File("/ImageFile:")}{image}";
+            if (Has("/Mount-Image")) return $"Mounting {File("/ImageFile:")}{image}" + (Has("/ReadOnly") ? ", read-only" : "");
+            if (Has("/Unmount-Image")) return Has("/Commit") ? "Saving the changes and unmounting the image" : "Unmounting the image without saving";
+            if (Has("/Split-Image")) return "Splitting the image for FAT32";
+            if (Has("/RestoreHealth")) return "Repairing the component store";
+            if (Has("/StartComponentCleanup")) return "Cleaning up the component store";
+            if (Has("/Cleanup-Mountpoints") || Has("/Cleanup-Wim")) return "Cleaning up leftover mounts";
+            if (Has("/Remove-OSUninstall")) return "Removing the rollback files";
+            if (Has("/Initiate-OSUninstall")) return "Preparing to go back";
+            if (Has("/Set-OSUninstallWindow")) return "Setting the rollback window";
+            return "Running DISM";
         }
+
+        /// <summary>"KB5136493"; the two .NET files share one KB, so they add ".NET 4.8" or ".NET 4.8.1".</summary>
+        private static string Package(string file)
+        {
+            var kb = Regex.Match(file, @"kb(\d{6,8})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var ndp = Regex.Match(file, @"-ndp(\d)(\d)(\d?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var name = kb.Success ? "KB" + kb.Groups[1].Value : file;
+            if (ndp.Success) name += $" (.NET {ndp.Groups[1].Value}.{ndp.Groups[2].Value}{(ndp.Groups[3].Length > 0 ? "." + ndp.Groups[3].Value : "")})";
+            return name;
+        }
+
+        private static string Value(string arguments, string option)
+        {
+            var m = Regex.Match(arguments, Regex.Escape(option) + @"(?:""(?<v>[^""]*)""|(?<v>\S+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return m.Success ? m.Groups["v"].Value : null;
+        }
+
+        /// <summary>The file name of a Windows path, on any OS (the tests run off Windows).</summary>
+        private static string Leaf(string path) =>
+            path == null ? "" : path.Substring(Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/')) + 1);
     }
 }

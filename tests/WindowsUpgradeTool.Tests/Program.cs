@@ -579,9 +579,36 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(0, DismProgress.Parse("[                           0.0%                           ]").Value, "empty bar");
             Assert.True(DismProgress.Parse("The operation completed successfully.") == null, "ordinary line");
             Assert.True(DismProgress.Parse("Image Version: 10.0.19045.7850") == null, "version line");
-            Assert.Equal("DISM: adding a package", DismProgress.Label("/Image:\"C:\\m\" /Add-Package /PackagePath:\"x.msu\""), "add");
-            Assert.Equal("DISM: saving the image", DismProgress.Label("/Unmount-Image /MountDir:\"m\" /Commit"), "commit");
-            Assert.Equal("DISM: repairing the component store", DismProgress.Label("/Online /Cleanup-Image /RestoreHealth"), "repair");
+            Assert.Equal("Adding KB5136493", DismProgress.Label("/Image:\"C:\\m\" /Add-Package /PackagePath:\"C:\\temp\\updates\\windows10.0-kb5136493-x64_11be8880831b3f254f40a9a917.msu\""), "add");
+            Assert.Equal("Adding KB5066128 (.NET 4.8.1)", DismProgress.Label("/Image:\"m\" /Add-Package /PackagePath:\"C:\\u\\windows10.0-kb5066128-x64-ndp481_0a1b.msu\""), ".NET 4.8.1");
+            Assert.Equal("Adding KB5066128 (.NET 4.8)", DismProgress.Label("/Image:\"m\" /Add-Package /PackagePath:\"C:\\u\\windows10.0-kb5066128-x64-ndp48_0a1b.msu\""), ".NET 4.8");
+            Assert.Equal("Mounting install.wim (image 1), read-only", DismProgress.Label("/Mount-Image /ImageFile:\"C:\\w\\install.wim\" /Index:1 /MountDir:\"C:\\w\\m\" /ReadOnly"), "mount");
+            Assert.Equal("Exporting install.wim (image 2) into install-final.wim",
+                DismProgress.Label("/Export-Image /SourceImageFile:\"C:\\w\\install.wim\" /SourceIndex:2 /DestinationImageFile:\"C:\\w\\install-final.wim\" /Compress:max"), "export");
+            Assert.Equal("Saving the changes and unmounting the image", DismProgress.Label("/Unmount-Image /MountDir:\"m\" /Commit"), "commit");
+            Assert.Equal("Unmounting the image without saving", DismProgress.Label("/Unmount-Image /MountDir:\"m\" /Discard"), "discard");
+            Assert.Equal("Repairing the component store", DismProgress.Label("/Online /Cleanup-Image /RestoreHealth"), "repair");
+        }
+
+        public static void StepPartsOnlyMoveForward()
+        {
+            var s = new StepParts(4);
+            s.Start();
+            Assert.Equal(0, s.Value, "the first part starts at 0");
+            s.Progress(50);
+            Assert.Equal(12, s.Value, "half of the first quarter");
+            s.Progress(null);
+            Assert.Equal(12, s.Value, "a full DISM bar holds");
+            s.Progress(10);
+            Assert.Equal(12, s.Value, "a second bar in the same run doesn't go back");
+            s.Start();
+            Assert.True(s.Number == 2 && s.Value == 25, "the next part starts at its slice");
+            s.Start();
+            s.Start();
+            s.Progress(100);
+            Assert.Equal(99, s.Value, "never 100 while a part runs");
+            s.Start();
+            Assert.True(s.Number == 4 && s.Value == 99, "a recovery run past the count stays on the last part");
         }
 
         public static void PatchLevelParsers()

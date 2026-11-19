@@ -148,7 +148,7 @@ namespace WindowsUpgradeTool.Flows
                 var serviced = Path.Combine(work, "install.wim");
                 using (new KeepAwake())
                 {
-                    log.Step("Export the kept images");
+                    log.Step("Export the kept images", selected.Count);
                     var exportKey = mediaKey + "|" + string.Join(",", selected.Select(i => $"{i.Index}:{i.EditionId}"));
                     if (Reusable(work, ExportMark, exportKey) && File.Exists(serviced)) log.Info("Reusing the exported images from the last build.");
                     else
@@ -167,7 +167,7 @@ namespace WindowsUpgradeTool.Flows
                         ServiceImage(serviced, index, selected[index - 1], target, packages, updates, mount, winre, applied, warnings, log);
                 }
 
-                log.Step("Recompress the images");
+                log.Step("Recompress the images", selected.Count);
                 var final = Path.Combine(work, "install-final.wim");
                 for (int index = 1; index <= selected.Count; index++)
                     Dism($"/Export-Image /SourceImageFile:\"{serviced}\" /SourceIndex:{index} /DestinationImageFile:\"{final}\" /Compress:max /CheckIntegrity", log);
@@ -292,7 +292,13 @@ namespace WindowsUpgradeTool.Flows
         private static void ServiceImage(string wim, int index, ImageInfo original, Target target, PackageIndex packages, string updates, string mount,
             string winre, List<string> applied, List<string> warnings, Logger log)
         {
-            log.Step("Service " + Targets.ProductName(target, original.EditionId));
+            // One part per DISM run: mount, the cumulative update(s), clean-up, the .NET files, save. A run that turns out
+            // not to happen leaves the step short of its count, which is fine.
+            int lcus = packages.FindAll(PackageRoles.LatestLcu).Count(e => PatchNeeds.Lcu(e, original.SpBuild));
+            bool baseLcu = lcus == 0 && target == Target.Win10 && PatchNeeds.BaseLcu(original.SpBuild);
+            bool cleansUp = lcus > 0 || baseLcu || winre != null;
+            int parts = 1 + lcus + (baseLcu ? 1 : 0) + (cleansUp ? 1 : 0) + packages.FindAll(PackageRoles.DotNet).Count + 1;
+            log.Step("Service " + Targets.ProductName(target, original.EditionId), parts);
             log.Info($"  {original.EditionId} is at {original.Build}.{original.SpBuild}");
             Directory.CreateDirectory(mount);
             Dism($"/Mount-Image /ImageFile:\"{wim}\" /Index:{index} /MountDir:\"{mount}\"", log);
@@ -362,7 +368,10 @@ namespace WindowsUpgradeTool.Flows
         private static string UpdateWinRe(string wim, PackageIndex packages, string updates, string work, string mount, List<string> applied,
             List<string> warnings, Logger log)
         {
-            log.Step("Update the recovery environment");
+            // The servicing stack comes with the cumulative update: the newest, else KB5066791.
+            var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
+            // Mount and unmount Windows to copy WinRE out, mount WinRE, the updates, clean-up, save, export.
+            log.Step("Update the recovery environment", lcu != null ? 8 : 7);
             var original = Path.Combine(work, "winre.wim");
             var updated = Path.Combine(work, "winre-updated.wim");
             var reMount = Path.Combine(work, "winre-mount");
@@ -390,9 +399,8 @@ namespace WindowsUpgradeTool.Flows
             bool committed = false;
             try
             {
-                // The servicing stack comes with the cumulative update: the newest, else KB5066791. 0x8007007E is Microsoft's
-                // known, ignorable result here and 0x800F081E means it doesn't apply; any other failure stops the build.
-                var lcu = packages.FindAll(PackageRoles.LatestLcu).FirstOrDefault() ?? packages.Find(PackageRoles.BaseLcu);
+                // 0x8007007E is Microsoft's known, ignorable result here and 0x800F081E means it doesn't apply; any other
+                // failure stops the build.
                 if (lcu != null)
                 {
                     var r = Proc.Dism($"/Image:\"{reMount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, lcu.File)}\"", log);

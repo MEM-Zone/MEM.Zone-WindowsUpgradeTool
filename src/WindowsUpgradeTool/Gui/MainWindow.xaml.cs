@@ -76,6 +76,8 @@ namespace WindowsUpgradeTool.Gui
         private DateTime _stepStarted;
         /// <summary>The furthest the current step got: DISM reports several 0–100% runs per step, the overall bar only moves forward.</summary>
         private int _stepPeak;
+        /// <summary>The current step's parts, when its flow counted them; null: each DISM run has its own bar.</summary>
+        private StepParts _parts;
         private string _lastProblem;
 
         /// <summary>The exit code of the last command, returned when the window closes.</summary>
@@ -521,10 +523,11 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"));
 
-        private void BeginStep(string name)
+        private void BeginStep(string name, int parts)
         {
             CloseStep();
             _stepName = name;
+            _parts = parts > 0 ? new StepParts(parts) : null;
             _stepStarted = DateTime.Now;
             if (!_stepOrder.Contains(name)) _stepOrder.Add(name);
             _stepIndex = _plan?.IndexOf(name) ?? -1;
@@ -548,6 +551,21 @@ namespace WindowsUpgradeTool.Gui
         }
 
         private string StepOf() => _stepIndex >= 0 ? $"Step {_stepIndex + 1} of {_plan.Count}" : "";
+
+        /// <summary>"Step 4 of 10 · Adding KB5136493 · part 4 of 8": the step, what runs now, and how far into the step.</summary>
+        private string Detail(string what)
+        {
+            var part = _parts != null && _parts.Number > 0 ? $"part {_parts.Number} of {_parts.Count}" : null;
+            return string.Join(" · ", new[] { StepOf(), what?.Trim(), part }.Where(s => !string.IsNullOrEmpty(s)));
+        }
+
+        private void ShowParts()
+        {
+            PbProgress.IsIndeterminate = false;
+            PbProgress.Value = _parts.Value;
+            TxtPercent.Text = _parts.Value + "%";
+            _stepPeak = _parts.Value;
+        }
 
         /// <summary>The card's bar is the current step: empty and pulsing until the step reports progress.</summary>
         private void ResetStepBar()
@@ -727,7 +745,20 @@ namespace WindowsUpgradeTool.Gui
             AppendOutput((level == MessageLevel.Error ? "Error: " : level == MessageLevel.Warning ? "Warning: " : "") + text);
         }));
 
-        void IUiSink.Step(string name) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name)));
+        void IUiSink.Step(string name, int parts) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name, parts)));
+
+        void IUiSink.Part(string what) => Dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (!_busy) return;
+            if (_parts != null)
+            {
+                _parts.Start();
+                ShowParts();
+            }
+            else ResetStepBar();
+            if (!Cancellation.Requested) TxtStepDetail.Text = Detail(what);
+            ShowOverall();
+        }));
 
         void IUiSink.Plan(IList<string> steps)
         {
@@ -752,7 +783,12 @@ namespace WindowsUpgradeTool.Gui
         void IUiSink.Progress(string label, int? percent) => Dispatcher.BeginInvoke((Action)(() =>
         {
             if (!_busy) return;
-            if (percent == null)
+            if (_parts != null)
+            {
+                _parts.Progress(percent);
+                ShowParts();
+            }
+            else if (percent == null)
             {
                 PbProgress.IsIndeterminate = true;
                 TxtPercent.Text = "";
@@ -765,13 +801,14 @@ namespace WindowsUpgradeTool.Gui
                 TxtPercent.Text = value + "%";
                 _stepPeak = Math.Max(_stepPeak, value);
             }
-            if (!Cancellation.Requested) TxtStepDetail.Text = _stepIndex >= 0 ? $"{StepOf()} · {label.Trim()}" : label.Trim();
+            if (!Cancellation.Requested) TxtStepDetail.Text = Detail(label);
             ShowOverall();
         }));
 
         void IUiSink.EndProgress() => Dispatcher.BeginInvoke((Action)(() =>
         {
-            if (!_busy) return;
+            // A counted step's bar carries on into its next part.
+            if (!_busy || _parts != null) return;
             ResetStepBar();
             if (!Cancellation.Requested) TxtStepDetail.Text = StepOf();
         }));

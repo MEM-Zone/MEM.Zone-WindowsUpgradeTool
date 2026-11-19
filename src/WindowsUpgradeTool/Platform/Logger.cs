@@ -31,11 +31,12 @@ namespace WindowsUpgradeTool.Platform
         }
 
         /// <summary>A step boundary is also where a requested cancel takes effect.</summary>
-        public void Step(string name)
+        /// <param name="parts">How many DISM runs the step makes, when known; see <see cref="IUiSink.Step"/>.</param>
+        public void Step(string name, int parts = 0)
         {
             Cancellation.ThrowIfRequested();
             Write("STEP", name, null);
-            Ui.Step(name);
+            Ui.Step(name, parts);
         }
 
         private void Write(string level, string message, MessageLevel? shown)

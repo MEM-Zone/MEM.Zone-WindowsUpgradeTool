@@ -32,7 +32,11 @@ namespace WindowsUpgradeTool.Platform
             log.Detail($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
             // In the window's details, each DISM run starts with its command: an earlier run's "completed successfully"
             // otherwise reads as the end of the one still working.
-            if (progressLabel != null) Ui.Output($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
+            if (progressLabel != null)
+            {
+                Ui.Output($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
+                Ui.Part(progressLabel);
+            }
             var psi = new ProcessStartInfo(file, arguments)
             {
                 UseShellExecute = false,
@@ -45,7 +49,6 @@ namespace WindowsUpgradeTool.Platform
             var gate = new object();
             using (var p = new Process { StartInfo = psi })
             {
-                bool progressShown = false;
                 DataReceivedEventHandler collect = (s, e) =>
                 {
                     if (e.Data == null) return;
@@ -54,7 +57,6 @@ namespace WindowsUpgradeTool.Platform
                         // DISM draws a full bar when it has staged a package, then keeps working, sometimes for many minutes:
                         // while it runs, a full bar means nothing left to measure, not done.
                         Ui.Progress(progressLabel, percent < 100 ? percent : (int?)null);
-                        progressShown = true;
                         return;
                     }
                     lock (gate) output.AppendLine(e.Data);
@@ -74,7 +76,7 @@ namespace WindowsUpgradeTool.Platform
                     throw new OperationCanceledException("Cancelled.");
                 }
                 p.WaitForExit();
-                if (progressShown) Ui.EndProgress();
+                if (progressLabel != null) Ui.EndProgress();
                 var result = new ProcResult { ExitCode = p.ExitCode, Output = output.ToString() };
                 log.Detail($"< {Path.GetFileName(file)} exit {result.Hex}");
                 return result;

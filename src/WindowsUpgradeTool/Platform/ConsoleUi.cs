@@ -13,7 +13,11 @@ namespace WindowsUpgradeTool.Platform
         bool Interactive { get; }
         void Message(MessageLevel level, string text);
         /// <summary>The start of a named step; the window times each one.</summary>
-        void Step(string name);
+        /// <param name="parts">How many DISM runs the step makes, when the flow knows: the window then shows "part N of M"
+        /// and one bar for the whole step. 0: each run has its own bar.</param>
+        void Step(string name, int parts);
+        /// <summary>A DISM run starts, described in words.</summary>
+        void Part(string what);
         /// <param name="percent">Null: still working, with nothing left to measure.</param>
         void Progress(string label, int? percent);
         void EndProgress();
@@ -33,7 +37,8 @@ namespace WindowsUpgradeTool.Platform
 
         public static bool Interactive => Sink.Interactive;
         public static void Message(MessageLevel level, string text) => Sink.Message(level, text);
-        public static void Step(string name) => Sink.Step(name);
+        public static void Step(string name, int parts) => Sink.Step(name, parts);
+        public static void Part(string what) => Sink.Part(what);
         public static void Progress(string label, int? percent) => Sink.Progress(label, percent);
         public static void EndProgress() => Sink.EndProgress();
         public static bool Confirm(string question) => Sink.Confirm(question, null);
@@ -79,7 +84,9 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        public void Step(string name)
+        public void Part(string what) => Progress(what, null);
+
+        public void Step(string name, int parts)
         {
             lock (_gate)
             {
