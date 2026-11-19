@@ -1,0 +1,777 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Platform;
+
+namespace WindowsUpgradeTool.Gui
+{
+    internal enum Page { Device, Status, ResultsSetup, Results, DeviceDetail, BuildSetup, BuildRunning, BuildReady }
+
+    internal sealed class IssueRow
+    {
+        public ImageSource Glyph { get; set; }
+        public string Title { get; set; }
+        public string Detail { get; set; }
+        public Visibility DetailVisibility => string.IsNullOrEmpty(Detail) ? Visibility.Collapsed : Visibility.Visible;
+        public CheckFix Fix { get; set; }
+        public string FixLabel => CheckFixes.Label(Fix);
+        public Visibility FixVisibility => Fix == CheckFix.None ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal sealed class TimelineRow
+    {
+        public ImageSource Glyph { get; set; }
+        public string Text { get; set; }
+        public string When { get; set; }
+        public FontWeight Weight { get; set; } = FontWeights.Normal;
+    }
+
+    internal sealed class StepRow
+    {
+        public string Name { get; set; }
+        public ImageSource Glyph { get; set; }
+        public string Took { get; set; }
+        public FontWeight Weight { get; set; } = FontWeights.Normal;
+        public Brush Brush { get; set; }
+    }
+
+    /// <summary>
+    /// The window for the technician's commands. Each command runs Program.Execute on one worker thread, start to finish
+    /// (KeepAwake and the finish mutex belong to that thread); messages, progress, checks and prompts come back through
+    /// this sink and the Dispatcher. Choices are remembered per user; keys live in PasswordBoxes only and are never saved.
+    /// </summary>
+    internal partial class MainWindow : Window, IUiSink
+    {
+        private readonly Options _launch;
+        private readonly WindowSettings _settings = WindowSettings.Load();
+        private readonly DispatcherTimer _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        private readonly DispatcherTimer _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        private readonly ObservableCollection<StepRow> _steps = new ObservableCollection<StepRow>();
+        private readonly Dictionary<string, TimeSpan> _stepTook = new Dictionary<string, TimeSpan>();
+        /// <summary>Steps in the order they started, for commands without a plan.</summary>
+        private readonly List<string> _stepOrder = new List<string>();
+        private Page _page = Page.Device;
+        private string _logFile;
+        private bool _busy;
+        private DateTime _runStarted;
+        private List<string> _plan;
+        private int _stepIndex = -1;
+        private string _stepName;
+        private DateTime _stepStarted;
+        /// <summary>The furthest the current step got: DISM reports several 0–100% runs per step, the overall bar only moves forward.</summary>
+        private int _stepPeak;
+        private string _lastProblem;
+
+        /// <summary>The exit code of the last command, returned when the window closes.</summary>
+        public int ExitCode { get; private set; }
+
+        public static int Run(Options launch)
+        {
+            // Started from Explorer: the console subsystem gave us a console window nobody needs.
+            if (ConsoleSink.OwnsConsole()) Native.FreeConsole();
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            // An exception on the UI thread must not end the process while Setup or DISM runs on the worker.
+            app.DispatcherUnhandledException += (s, e) =>
+            {
+                try
+                {
+                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"), $"{DateTime.Now:s} {e.Exception}{Environment.NewLine}");
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // Nowhere to write it; the message below still shows.
+                }
+                MessageBox.Show(e.Exception.Message, "Windows Upgrade Tool", MessageBoxButton.OK, MessageBoxImage.Error);
+                e.Handled = true;
+            };
+            try
+            {
+                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/WindowsUpgradeTool;component/Gui/Theme.xaml") });
+                var window = new MainWindow(launch);
+                Ui.Sink = window;
+                app.Run(window);
+                return window.ExitCode;
+            }
+            catch (Exception ex)
+            {
+                // The console is gone, so this is the only place a startup failure can show.
+                MessageBox.Show("The window couldn't start:\n\n" + ex, "Windows Upgrade Tool", MessageBoxButton.OK, MessageBoxImage.Error);
+                return Core.ExitCode.Error;
+            }
+        }
+
+        private MainWindow(Options launch)
+        {
+            _launch = launch;
+            InitializeComponent();
+            TxtVersion.Text = "MEM.Zone · v" + Program.Version;
+            LstSteps.ItemsSource = _steps;
+            InitDevice();
+            InitBuild();
+            InitResults();
+            if (Enum.TryParse(_settings.Page, out Page remembered) && remembered != Page.BuildRunning && remembered != Page.DeviceDetail)
+                _page = remembered;
+            if (launch != null) Prefill(launch);
+            _clock.Tick += (s, e) => TxtElapsed.Text = Words(DateTime.Now - _runStarted) + " so far";
+            // The finish task works in the background: keep Status current while it's on screen.
+            _statusTimer.Tick += (s, e) =>
+            {
+                if (!_busy && _page == Page.Status) RefreshStatus();
+            };
+            _statusTimer.Start();
+            Loaded += (s, e) =>
+            {
+                FitScreen();
+                ShowPage(_page == Page.Results && !ResultsConfigured ? Page.ResultsSetup : _page);
+                AutoRun();
+            };
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (_busy)
+            {
+                Problem("Still working", "Use Cancel to stop and clean up first. Windows Setup can't be stopped once it runs.");
+                e.Cancel = true;
+            }
+            else SaveSettings();
+            base.OnClosing(e);
+        }
+
+        /// <summary>
+        /// The progress card never takes more than about half the column: the page below keeps room and scrolls, and the
+        /// card's own details scroll inside it.
+        /// </summary>
+        private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e) =>
+            RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * 0.55);
+
+        /// <summary>WPF doesn't keep a window on screen: on a small display the window shrinks and its pages scroll.</summary>
+        private void FitScreen()
+        {
+            var area = SystemParameters.WorkArea;
+            Width = Math.Min(Width, area.Width);
+            Height = Math.Min(Height, area.Height);
+            Left = area.Left + (area.Width - Width) / 2;
+            Top = area.Top + (area.Height - Height) / 2;
+        }
+
+        #region Pages
+
+        private void Nav_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            if (sender == NavDevice && _page != Page.Device) ShowPage(Page.Device);
+            else if (sender == NavStatus && _page != Page.Status) ShowPage(Page.Status);
+            else if (sender == NavResults && _page != Page.Results && _page != Page.ResultsSetup && _page != Page.DeviceDetail)
+                ShowPage(ResultsConfigured ? Page.Results : Page.ResultsSetup);
+            else if (sender == NavBuild && _page != Page.BuildSetup && _page != Page.BuildRunning && _page != Page.BuildReady)
+                ShowPage(BuildPage());
+        }
+
+        private void ShowPage(Page page)
+        {
+            _page = page;
+            var nav = page == Page.Device ? NavDevice : page == Page.Status ? NavStatus
+                : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults : NavBuild;
+            if (nav.IsChecked != true) nav.IsChecked = true;
+
+            PageDevice.Visibility = Show(page == Page.Device);
+            PageStatus.Visibility = Show(page == Page.Status);
+            PageResultsSetup.Visibility = Show(page == Page.ResultsSetup);
+            PageResults.Visibility = Show(page == Page.Results);
+            PageDeviceDetail.Visibility = Show(page == Page.DeviceDetail);
+            PageBuildSetup.Visibility = Show(page == Page.BuildSetup);
+            PageBuildRunning.Visibility = Show(page == Page.BuildRunning);
+            PageBuildReady.Visibility = Show(page == Page.BuildReady);
+
+            TxtTitle.Text = page == Page.Device ? "This Device" : page == Page.Status ? "Status"
+                : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : page == Page.DeviceDetail ? _detailComputer : "Build ISO";
+            BtnBack.Visibility = TagReadOnly.Visibility = BtnDeviceExport.Visibility = Show(page == Page.DeviceDetail);
+            BtnCheck.Visibility = Show(page == Page.Device);
+            BtnExportLogs.Visibility = BtnShowLog.Visibility = Show(page == Page.Status);
+            BoxSearch.Visibility = BtnResultsRefresh.Visibility = Show(page == Page.Results);
+            BtnNewBuild.Visibility = Show(page == Page.BuildReady);
+            BtnLastBuild.Visibility = Show(page == Page.BuildSetup && LastBuild() != null);
+
+            Footer.Visibility = Show(page == Page.Device || page == Page.BuildSetup);
+            BtnUpgrade.Visibility = Show(page == Page.Device);
+            BtnBuild.Visibility = Show(page == Page.BuildSetup);
+            UpdateFooter();
+
+            if (page == Page.Status) RefreshStatus();
+            if (page == Page.Results) LoadResults();
+            if (page == Page.ResultsSetup) PrepareResultsSetup();
+            if (page == Page.BuildSetup) RefreshBuildSetup();
+            if (page == Page.BuildReady) RefreshBuildReady();
+        }
+
+        private void UpdateFooter()
+        {
+            if (_page == Page.Device) TxtFooter.Text = DeviceFooter();
+            else if (_page == Page.BuildSetup) TxtFooter.Text = "About 45 minutes. Downloads are kept for the next build.";
+        }
+
+        private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+
+        #endregion
+
+        #region Remembered choices and the command line
+
+        private static string ExeDir => Path.GetDirectoryName(Paths.RunningExe);
+
+        private static string Existing(string path) =>
+            !string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path)) ? path : null;
+
+        private static string Optional(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+        /// <summary>The newest ISO in a folder: a built one (with its manifest) for upgrading, a stock one for building.</summary>
+        private static string IsoIn(string folder, bool built)
+        {
+            try
+            {
+                return !string.IsNullOrEmpty(folder) && Directory.Exists(folder)
+                    ? Directory.GetFiles(folder, "*.iso").Where(f => File.Exists(f + PackageIndex.ManifestSuffix) == built)
+                        .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+                    : null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private void SaveSettings()
+        {
+            _settings.Page = _page.ToString();
+            SaveDeviceSettings();
+            SaveBuildSettings();
+            _settings.Save();
+        }
+
+        /// <summary>Command-line values win over remembered ones.</summary>
+        private void Prefill(Options o)
+        {
+            switch (o.Command)
+            {
+                case Command.Confirm:
+                    // The confirm task: show the rollback, but leave the decision to the operator.
+                    _page = Page.Status;
+                    return;
+                case Command.PatchIso:
+                    _page = Page.BuildSetup;
+                    PrefillBuild(o);
+                    return;
+                default:
+                    _page = Page.Device;
+                    PrefillDevice(o);
+                    return;
+            }
+        }
+
+        /// <summary>A command on the command line runs once the window is up, with its /Yes and /NoRestart. Confirm waits for a click.</summary>
+        private void AutoRun()
+        {
+            if (_launch == null) return;
+            switch (_launch.Command)
+            {
+                case Command.Check:
+                case Command.Scan:
+                case Command.Upgrade:
+                    RunDevice(_launch.Command, _launch);
+                    break;
+                case Command.Cleanup:
+                    Start(new Options { Command = Command.Cleanup });
+                    break;
+                case Command.PatchIso:
+                    RunBuild(_launch.FromMicrosoft, _launch);
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region Running a command
+
+        private async void Start(Options o)
+        {
+            if (_busy) return;
+            var error = CommandLine.Validate(o);
+            if (error != null)
+            {
+                Problem("That can't start", error);
+                return;
+            }
+
+            Logger log;
+            try
+            {
+                log = new Logger(Program.LogFile(o));
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException
+                                       || ex is ArgumentException || ex is NotSupportedException)
+            {
+                Problem("The log can't be written", ex.Message);
+                return;
+            }
+
+            SaveSettings();
+            _logFile = log.File;
+            _lastProblem = null;
+            _plan = null;
+            _stepIndex = -1;
+            _stepName = null;
+            _stepTook.Clear();
+            _stepOrder.Clear();
+            _steps.Clear();
+            TxtOutput.Clear();
+            Cancellation.Reset();
+            SetBusy(true);
+            _runStarted = DateTime.Now;
+            RunGlyph.Source = Glyph("GlyphRunning");
+            TxtStep.Text = "Starting…";
+            TxtStepDetail.Text = "";
+            TxtElapsed.Text = "";
+            _clock.Start();
+            _buildRunning = o.Command == Command.PatchIso;
+            if (_buildRunning)
+            {
+                ShowBuildFacts(o);
+                ShowPage(Page.BuildRunning);
+            }
+            log.Detail($"Windows Upgrade Tool {Program.Version} {o.Command} (window) on {Environment.MachineName}");
+            try
+            {
+                ExitCode = await Task.Run(() => Program.Execute(o, log));
+            }
+            finally
+            {
+                // The window comes back first: nothing after this may leave it busy.
+                _buildRunning = false;
+                CloseStep();
+                _clock.Stop();
+                SetBusy(false);
+                log.Detail("Log: " + log.File);
+                RefreshSteps();
+                ShowOutcome(o.Command, ExitCode);
+                AfterRun(o.Command, ExitCode);
+            }
+        }
+
+        private void SetBusy(bool busy)
+        {
+            _busy = busy;
+            foreach (var element in new UIElement[] { PageDevice, PageStatus, PageResultsSetup, PageBuildSetup, PageBuildReady, BtnCheck, BtnBuild, BtnNewBuild, BtnLastBuild, BtnExportLogs, BtnDeviceExport })
+                element.IsEnabled = !busy;
+            UpdateGate();
+            RunCard.Visibility = Visibility.Visible;
+            BtnCancel.Visibility = Show(busy);
+            BtnCancel.IsEnabled = busy;
+            BtnDismiss.Visibility = Show(!busy);
+            PbProgress.Visibility = Show(busy);
+            ResetStepBar();
+            ShowOverall();
+            if (!busy) UpdateFooter();
+        }
+
+        private static string StoppedDetail(Command command)
+        {
+            switch (command)
+            {
+                case Command.PatchIso: return "No image left mounted and no half-written ISO; downloads are kept. Start again when ready.";
+                case Command.BootStick: return "The stick may be half written: make it again before using it.";
+                case Command.Stick: return "The copy on the stick may be incomplete: copy it again before using it.";
+                case Command.Share: return "The folder may be half copied or not shared yet: create the share again.";
+                default: return "See the details for what was done before it stopped.";
+            }
+        }
+
+        /// <summary>The card says how the run ended, in a glyph and words, until it's dismissed or the next run starts.</summary>
+        private void ShowOutcome(Command command, int exitCode)
+        {
+            string glyph, title, detail;
+            switch (exitCode)
+            {
+                case Core.ExitCode.Ok:
+                    // A run can succeed with something to look at (a warning): it stays on the card.
+                    glyph = "GlyphPassed"; title = Done(command); detail = _lastProblem ?? ""; break;
+                case Core.ExitCode.RestartRequired:
+                    glyph = "GlyphPassed"; title = Done(command); detail = "Restart the device to continue."; break;
+                case Core.ExitCode.Cancelled:
+                    glyph = "GlyphWarning"; title = "Stopped"; detail = StoppedDetail(command); break;
+                case Core.ExitCode.Blocked:
+                    glyph = "GlyphAction"; title = "Blocked"; detail = _lastProblem ?? "Fix the problems shown, then try again."; break;
+                case Core.ExitCode.BiosPasswordNeeded:
+                    glyph = "GlyphLock"; title = "The firmware needs its setup password"; detail = _lastProblem ?? ""; break;
+                case Core.ExitCode.FirmwareSetupNeeded:
+                    glyph = "GlyphAction"; title = "Change it in the firmware settings"; detail = _lastProblem ?? ""; break;
+                default:
+                    glyph = "GlyphProblem";
+                    title = command == Command.Scan ? "The compatibility scan found problems" : $"{CommandName(command)} didn't finish";
+                    detail = _lastProblem ?? "See the details and the log.";
+                    break;
+            }
+            RunGlyph.Source = Glyph(glyph);
+            TxtStep.Text = title;
+            TxtStepDetail.Text = detail;
+            TxtElapsed.Text = "Took " + Words(DateTime.Now - _runStarted);
+        }
+
+        private static string CommandName(Command c)
+        {
+            switch (c)
+            {
+                case Command.Check: return "The check";
+                case Command.Scan: return "The compatibility scan";
+                case Command.Upgrade: return "The upgrade";
+                case Command.Cleanup: return "Freeing up space";
+                case Command.PatchIso: return "The build";
+                case Command.Finish: return "The post-upgrade steps";
+                case Command.Confirm: return "Removing the rollback";
+                case Command.GoBack: return "Going back";
+                case Command.Unlock: return "Removing the lock";
+                case Command.Share: return "Creating the share";
+                case Command.Stick: return "Copying to the stick";
+                case Command.BootStick: return "Making the bootable stick";
+                case Command.ExportLogs: return "Exporting the logs";
+                case Command.PrepareWin11: return "Preparing for Windows 11";
+                default: return c.ToString();
+            }
+        }
+
+        private static string Done(Command c)
+        {
+            switch (c)
+            {
+                case Command.Check: return "Check finished";
+                case Command.Scan: return "No compatibility problems found";
+                case Command.Upgrade: return "Upgrade started";
+                case Command.Cleanup: return "Space freed";
+                case Command.PatchIso: return "ISO built";
+                case Command.Finish: return "Post-upgrade steps ran";
+                case Command.Confirm: return "Rollback removed";
+                case Command.GoBack: return "Going back to the previous Windows";
+                case Command.Unlock: return "Lock removed";
+                case Command.Share: return "Share created";
+                case Command.Stick: return "Upgrade stick ready";
+                case Command.BootStick: return "Bootable stick ready";
+                case Command.ExportLogs: return "Logs exported";
+                case Command.PrepareWin11: return "Firmware changes made";
+                default: return "Done";
+            }
+        }
+
+        private void AfterRun(Command command, int exitCode)
+        {
+            LoadDevice();
+            RefreshStatus();
+            if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
+            if (command == Command.Cleanup || command == Command.Unlock) MarkChecksStale();
+            if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok) _readyIso = LastBuild();
+            if (command == Command.PatchIso) ShowPage(exitCode == Core.ExitCode.Ok && _readyIso != null ? Page.BuildReady : Page.BuildSetup);
+            if (command == Command.Share && exitCode == Core.ExitCode.Ok) AfterShareCreated();
+            if (command == Command.PrepareWin11) AfterPrepareWin11(exitCode);
+            if (_page == Page.Results) LoadResults();
+            if (_page == Page.BuildReady) RefreshBuildReady();
+        }
+
+        private void BtnCancel_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Cancellation.Request(out var message))
+            {
+                AppendOutput(message);
+                TxtStepDetail.Text = message;
+                return;
+            }
+            BtnCancel.IsEnabled = false;
+            TxtStep.Text = "Cancelling…";
+            TxtStepDetail.Text = message;
+        }
+
+        private void BtnDismiss_Click(object sender, RoutedEventArgs e) => RunCard.Visibility = Visibility.Collapsed;
+
+        private void TglDetails_Changed(object sender, RoutedEventArgs e)
+        {
+            bool open = TglDetails.IsChecked == true;
+            PnlDetails.Visibility = Show(open);
+            TglDetails.Content = open ? "Hide Details" : "Show Details";
+            // As in the mockup: the build's own lists fold away while the output is open.
+            TglSteps.IsChecked = TglThisBuild.IsChecked = !open;
+        }
+
+        private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"));
+
+        private void BeginStep(string name)
+        {
+            CloseStep();
+            _stepName = name;
+            _stepStarted = DateTime.Now;
+            if (!_stepOrder.Contains(name)) _stepOrder.Add(name);
+            _stepIndex = _plan?.IndexOf(name) ?? -1;
+            if (!Cancellation.Requested)
+            {
+                TxtStep.Text = name;
+                TxtStepDetail.Text = StepOf();
+            }
+            _stepPeak = 0;
+            ResetStepBar();
+            ShowOverall();
+            AppendOutput("▸ " + name);
+            RefreshSteps();
+        }
+
+        private void CloseStep()
+        {
+            if (_stepName == null) return;
+            _stepTook[_stepName] = DateTime.Now - _stepStarted;
+            _stepName = null;
+        }
+
+        private string StepOf() => _stepIndex >= 0 ? $"Step {_stepIndex + 1} of {_plan.Count}" : "";
+
+        /// <summary>The card's bar is the current step: empty and pulsing until the step reports progress.</summary>
+        private void ResetStepBar()
+        {
+            PbProgress.IsIndeterminate = _busy;
+            PbProgress.Value = 0;
+            TxtPercent.Text = "";
+        }
+
+        /// <summary>The details' first row: the whole command when it has a plan, else just the step's name.</summary>
+        private void ShowOverall()
+        {
+            bool plan = _busy && _plan != null && _stepIndex >= 0;
+            PbInner.Visibility = Show(plan);
+            if (!plan)
+            {
+                TxtInner.Text = _busy ? _stepName ?? "Working…" : "";
+                TxtInnerSub.Text = "";
+                TxtInnerPercent.Text = "";
+                return;
+            }
+            var overall = (int)((_stepIndex + _stepPeak / 100.0) * 100 / _plan.Count);
+            TxtInner.Text = "All steps";
+            TxtInnerSub.Text = $"{StepOf()} · {_stepTook.Count(t => _plan.Contains(t.Key))} done";
+            TxtInnerPercent.Text = overall + "%";
+            PbInner.IsIndeterminate = false;
+            PbInner.Value = overall;
+        }
+
+        private void RefreshSteps()
+        {
+            _steps.Clear();
+            var label = (Brush)FindResource("Label");
+            var secondary = (Brush)FindResource("Secondary");
+            // Steps that ran but the plan doesn't name (it was refined) still show, in the order they ran.
+            var names = _plan == null ? _stepOrder : _stepOrder.Where(s => !_plan.Contains(s)).Concat(_plan).ToList();
+            foreach (var name in names)
+            {
+                bool current = _busy && name == _stepName;
+                bool done = _stepTook.ContainsKey(name) && !current;
+                _steps.Add(new StepRow
+                {
+                    Name = name,
+                    Glyph = Glyph(current ? "GlyphRunning" : done ? "GlyphPassed" : "GlyphWaiting"),
+                    Took = done ? Clock(_stepTook[name]) : current ? "now" : "",
+                    Weight = current ? FontWeights.SemiBold : FontWeights.Normal,
+                    Brush = done || current ? label : secondary,
+                });
+            }
+        }
+
+        private void AppendOutput(string line)
+        {
+            // Keep the box light: a long DISM run writes thousands of lines. (LineCount is -1 while the box is hidden.)
+            if (TxtOutput.Text.Length > 400_000) TxtOutput.Text = TxtOutput.Text.Substring(TxtOutput.Text.IndexOf('\n', 100_000) + 1);
+            TxtOutput.AppendText((TxtOutput.Text.Length > 0 ? "\n" : "") + $"{DateTime.Now:HH:mm:ss}  {line}");
+            if (ChkFollow.IsChecked == true) TxtOutput.ScrollToEnd();
+        }
+
+        #endregion
+
+        #region Shared helpers
+
+        public static ImageSource Glyph(string key) => (ImageSource)Application.Current.FindResource(key);
+
+        private static string Clock(TimeSpan t) =>
+            t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+
+        private static string Words(TimeSpan t)
+        {
+            if (t.TotalMinutes < 1) return $"{Math.Max(1, t.Seconds)} second{(t.Seconds == 1 ? "" : "s")}";
+            var minutes = $"{t.Minutes} minute{(t.Minutes == 1 ? "" : "s")}";
+            if (t.TotalHours < 1) return $"{minutes} {t.Seconds} second{(t.Seconds == 1 ? "" : "s")}";
+            return $"{(int)t.TotalHours} hour{((int)t.TotalHours == 1 ? "" : "s")} {minutes}";
+        }
+
+        /// <summary>"just now", "3 minutes ago", "2 hours ago", "yesterday at 09:12", "16 November at 11:46".</summary>
+        private static string Ago(DateTime? utc)
+        {
+            if (utc == null) return "";
+            var local = utc.Value.ToLocalTime();
+            var span = DateTime.Now - local;
+            if (span.TotalMinutes < 1) return "just now";
+            if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} minute{((int)span.TotalMinutes == 1 ? "" : "s")} ago";
+            if (local.Date == DateTime.Today) return $"{(int)span.TotalHours} hour{((int)span.TotalHours == 1 ? "" : "s")} ago";
+            if (local.Date == DateTime.Today.AddDays(-1)) return "yesterday at " + local.ToString("HH:mm");
+            if (span.TotalDays < 7) return $"{(int)Math.Ceiling(span.TotalDays)} days ago";
+            return local.ToString("d MMMM 'at' HH:mm");
+        }
+
+        private static string At(DateTime? utc) => utc == null ? "" : utc.Value.ToLocalTime().ToString(utc.Value.ToLocalTime().Date == DateTime.Today ? "HH:mm" : "d MMM HH:mm");
+
+        private static DateTime? Utc(string value)
+        {
+            try
+            {
+                return FinishPlanner.ParseUtc(value);
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+
+        private void Problem(string title, string message) =>
+            SheetWindow.Ask(this, title, message, "OK", glyph: Glyph("GlyphWarning"), cancel: null);
+
+        private void Open(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !(File.Exists(path) || Directory.Exists(path)))
+            {
+                Problem("Not there yet", path ?? "");
+                return;
+            }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+
+        private static void ShowInExplorer(string path)
+        {
+            var args = File.Exists(path) ? "/select,\"" + path + "\"" : "\"" + path + "\"";
+            Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = false });
+        }
+
+        private static string PickFolder(string start, string description)
+        {
+            using (var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = description, SelectedPath = Directory.Exists(start) ? start : ExeDir })
+                return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
+        }
+
+        /// <summary>Images are chosen as .iso files only; a typed name that isn't one is refused.</summary>
+        private string PickIso(string start, string title)
+        {
+            var folder = Directory.Exists(start) ? start : File.Exists(start) ? Path.GetDirectoryName(start) : ExeDir;
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = title,
+                Filter = "Disc image (*.iso)|*.iso",
+                DefaultExt = ".iso",
+                CheckFileExists = true,
+                Multiselect = false,
+                InitialDirectory = folder,
+            };
+            if (dialog.ShowDialog(this) != true) return null;
+            if (string.Equals(Path.GetExtension(dialog.FileName), ".iso", StringComparison.OrdinalIgnoreCase)) return dialog.FileName;
+            Problem("Choose an ISO file", Path.GetFileName(dialog.FileName) + " isn't a disc image (.iso).");
+            return null;
+        }
+
+        private string PickZip(string name)
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Export Logs", Filter = "Zip archive (*.zip)|*.zip", FileName = name };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        }
+
+        /// <summary>The end of a log for the log boxes; a file another process writes is read as it stands.</summary>
+        private static string ReadLog(string path)
+        {
+            try
+            {
+                return LogBundle.Tail(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return "Can't read " + path + ": " + ex.Message;
+            }
+        }
+
+        #endregion
+
+        #region IUiSink: called from the worker thread
+
+        bool IUiSink.Interactive => true;
+
+        void IUiSink.Message(MessageLevel level, string text) => Dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (level == MessageLevel.Error || level == MessageLevel.Warning) _lastProblem = text;
+            AppendOutput((level == MessageLevel.Error ? "Error: " : level == MessageLevel.Warning ? "Warning: " : "") + text);
+        }));
+
+        void IUiSink.Step(string name) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name)));
+
+        void IUiSink.Plan(IList<string> steps)
+        {
+            // A copy now: the flow keeps changing its list after this returns.
+            var copy = steps.ToList();
+            Dispatcher.BeginInvoke((Action)(() => ShowPlan(copy)));
+        }
+
+        private void ShowPlan(List<string> steps)
+        {
+            _plan = steps;
+            _stepIndex = _stepName == null ? -1 : _plan.IndexOf(_stepName);
+            // Steps that ran before the plan was known count as done.
+            foreach (var earlier in _plan.Take(Math.Max(0, _stepIndex)).Where(s => !_stepTook.ContainsKey(s))) _stepTook[earlier] = TimeSpan.Zero;
+            TxtStepDetail.Text = StepOf();
+            ShowOverall();
+            RefreshSteps();
+        }
+
+        void IUiSink.Output(string line) => Dispatcher.BeginInvoke((Action)(() => AppendOutput(line)));
+
+        void IUiSink.Progress(string label, int percent) => Dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (!_busy) return;
+            percent = Math.Max(0, Math.Min(100, percent));
+            PbProgress.IsIndeterminate = false;
+            PbProgress.Value = percent;
+            TxtPercent.Text = percent + "%";
+            if (!Cancellation.Requested) TxtStepDetail.Text = _stepIndex >= 0 ? $"{StepOf()} · {label.Trim()}" : label.Trim();
+            _stepPeak = Math.Max(_stepPeak, percent);
+            ShowOverall();
+        }));
+
+        void IUiSink.EndProgress() => Dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (!_busy) return;
+            ResetStepBar();
+            if (!Cancellation.Requested) TxtStepDetail.Text = StepOf();
+        }));
+
+        bool IUiSink.Confirm(string question, string details) => Dispatcher.Invoke(() =>
+            details == null
+                ? SheetWindow.Ask(this, question, null, question.StartsWith("Restart", StringComparison.Ordinal) ? "Restart" : "Continue",
+                    glyph: Glyph(question.StartsWith("Restart", StringComparison.Ordinal) ? "GlyphWarning" : "GlyphInfo"), cancel: "Not Now")
+            : question.StartsWith("Start the upgrade", StringComparison.Ordinal) ? ConfirmUpgrade(details)
+            : SheetWindow.Ask(this, question, null, "Continue", body: SheetWindow.Facts(Facts(details))));
+
+        /// <summary>A flow's "Label: value" lines.</summary>
+        private static List<KeyValuePair<string, string>> Facts(string details) =>
+            details.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.IndexOf(':') > 0)
+                .Select(l => new KeyValuePair<string, string>(l.Substring(0, l.IndexOf(':')), l.Substring(l.IndexOf(':') + 1).Trim())).ToList();
+
+        string IUiSink.ReadSecret(string prompt) => throw new ToolException("Type the key in the window, then run again.");
+
+        void IUiSink.Checks(IList<CheckResult> checks) => Dispatcher.BeginInvoke((Action)(() => ShowChecks(checks)));
+
+        #endregion
+    }
+}

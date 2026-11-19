@@ -1,0 +1,480 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Principal;
+using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Platform;
+
+namespace WindowsUpgradeTool.Flows
+{
+    /// <summary>check, scan and upgrade.</summary>
+    internal static class UpgradeFlow
+    {
+        public static int Run(Options o, Logger log)
+        {
+            var target = o.Target ?? Target.Win10;
+            // Setup runs with the media as its working folder: a relative driver path must be made absolute here.
+            var reflect = o.ReflectDrivers == null ? null : Path.GetFullPath(o.ReflectDrivers);
+            if (reflect != null && !Directory.Exists(reflect)) throw new ToolException("Encryption driver folder not found: " + reflect);
+            var preflightOptions = new PreflightOptions
+            {
+                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = LockFile.Read(), ReflectDrivers = reflect,
+                InProgress = UnfinishedUpgrade(),
+                Target = target,
+            };
+            if (o.TempDrive != null)
+            {
+                var drive = new DriveInfo(o.TempDrive + @":\");
+                preflightOptions.TempDriveFreeBytes = drive.IsReady ? drive.AvailableFreeSpace : 0;
+                preflightOptions.TempDriveRemovable = drive.DriveType == DriveType.Removable;
+            }
+            if (o.Command == Command.Check) return Evaluate(o, preflightOptions, log);
+
+            // One scan or upgrade at a time: two would race for the same work folder and Setup.
+            using (var mutex = new System.Threading.Mutex(false, @"Global\WindowsUpgradeTool.Upgrade"))
+            {
+                bool owned;
+                try { owned = mutex.WaitOne(0); }
+                catch (System.Threading.AbandonedMutexException) { owned = true; }
+                if (!owned)
+                {
+                    log.Error("Another scan or upgrade is running on this device.");
+                    return ExitCode.Blocked;
+                }
+                try { return Evaluate(o, preflightOptions, log); }
+                finally { mutex.ReleaseMutex(); }
+            }
+        }
+
+        /// <summary>state.json of an upgrade whose post-upgrade stage hasn't ended, described; null when there's none.</summary>
+        private static string UnfinishedUpgrade()
+        {
+            if (!File.Exists(Paths.State)) return null;
+            try
+            {
+                var state = Json.ReadFile<FinishState>(Paths.State);
+                return state.Terminal ? null : $"Started {state.StartedUtc} ({state.Lane} lane){(string.IsNullOrEmpty(state.LastError) ? "" : ": " + state.LastError)}.";
+            }
+            catch (System.Runtime.Serialization.SerializationException)
+            {
+                return "Its state.json is unreadable.";
+            }
+        }
+
+        private static int Evaluate(Options o, PreflightOptions preflightOptions, Logger log)
+        {
+            var target = preflightOptions.Target;
+            log.Step($"Open the media {o.Iso}");
+            using (var media = MediaAccess.Open(o.Iso, log))
+            {
+                log.Step("Check the device");
+                var device = SystemProbe.Collect(log);
+                if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
+                    log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
+                var report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+
+                bool keyMissing = report.Route.NeedsTypedKey && report.Route.Lane == Lane.Iso && string.IsNullOrWhiteSpace(o.ProKey);
+                if (keyMissing && o.Command != Command.Check && Ui.Interactive)
+                {
+                    preflightOptions.HomeProKey = Ui.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
+                    report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+                }
+
+                Ui.PrintChecks(report.Checks);
+                foreach (var check in report.Checks) log.Detail(check.ToString());
+
+                if (o.Command == Command.Check)
+                {
+                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), Results.Root(media.Manifest), log);
+                    log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
+                    media.KeepCopy = !report.HasStops;
+                    return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
+                }
+                if (!report.CanProceed)
+                {
+                    log.Error("Blocked: fix the [STOP] items first.");
+                    return ExitCode.Blocked;
+                }
+
+                if (o.Command == Command.Scan)
+                {
+                    if (!report.CanScan)
+                    {
+                        log.Error($"The compatibility scan only applies to the ISO lane; this device takes the {report.Route.Lane} lane.");
+                        return ExitCode.Blocked;
+                    }
+                    return Scan(o, media, device, report, preflightOptions, log);
+                }
+
+                // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
+                var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),
+                    kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), target);
+                if (!Confirm(o, device, media, report, preflightOptions, plan, log)) return ExitCode.Cancelled;
+
+                switch (report.Route.Lane)
+                {
+                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, plan, log);
+                    case Lane.Fast: return FastLane(o, device, media, report, plan, log);
+                    default: return FinishOnly(o, device, media, report, plan, log);
+                }
+            }
+        }
+
+        private static int Scan(Options o, MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, Logger log)
+        {
+            Directory.CreateDirectory(Path.Combine(Paths.Logs, "Setup"));
+            var key = report.SetupKey(pfo);
+            var p = new SetupParameters
+            {
+                ImageIndex = report.Image.Index, ProductKey = key, WorkDir = Paths.WorkDir, IgnoreWarnings = o.IgnoreWarnings,
+                TempDrive = o.TempDrive, ReflectDrivers = pfo.ReflectDrivers, AcceptEula = pfo.Target == Target.Win11,
+            };
+            var args = SetupCommand.ScanOnly(p);
+            log.Step("Compatibility scan");
+            var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
+            WinSetup.Report(outcome, log);
+            var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
+            media.KeepCopy = outcome.CompatPassed;
+            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
+            return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
+        }
+
+        private static bool Confirm(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo,
+            List<PackageEntry> plan, Logger log)
+        {
+            var lines = new List<string>
+            {
+                $"Device: {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}",
+                $"Plan: {report.Route.Summary}",
+            };
+            if (report.Image != null) lines.Add($"Image: {report.Image}");
+            if (report.Route.Lane == Lane.Iso) lines.Add($"Key: {Keys.Mask(report.SetupKey(pfo))}");
+            lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "no updates needed"));
+            if (Targets.HasEsu(pfo.Target))
+                lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
+            var warnings = report.Checks.Count(c => c.Severity == Severity.Warn);
+            if (warnings > 0) lines.Add($"Warnings: {warnings}, see the checks");
+            foreach (var line in lines) log.Info(line);
+            if (o.Yes) return true;
+            if (!Ui.Interactive)
+            {
+                log.Error("Unattended run: pass /Yes to confirm.");
+                return false;
+            }
+            var go = Ui.Confirm("Start the upgrade?", string.Join("\n", lines));
+            if (!go) log.Info("Cancelled.");
+            return go;
+        }
+
+        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log)
+        {
+            var key = report.SetupKey(pfo);
+            bool handedOff = false;
+            try
+            {
+                Prepare(o, Lane.Iso, d, media, report, plan, log);
+                var p = new SetupParameters
+                {
+                    ImageIndex = report.Image.Index,
+                    ProductKey = key,
+                    IgnoreWarnings = o.IgnoreWarnings,
+                    WorkDir = Paths.WorkDir,
+                    TempDrive = o.TempDrive,
+                    ReflectDrivers = pfo.ReflectDrivers,
+                    AcceptEula = pfo.Target == Target.Win11,
+                };
+                var args = SetupCommand.Upgrade(p);
+                log.Step("Run Setup");
+                var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), false, log);
+                // A success code alone isn't proof: restarting into nothing leaves the device without the finish stage.
+                if (outcome.Success && !WinSetup.Staged(o.TempDrive))
+                {
+                    outcome.Success = false;
+                    outcome.Title = "Setup reported success but staged nothing";
+                    outcome.Detail = @"No $WINDOWS.~BT folder was created; see the Setup logs.";
+                }
+                WinSetup.Report(outcome, log);
+                if (!outcome.Success)
+                {
+                    var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex, pfo.Target);
+                    failed.Timeline = Note(TimelineEntry.Failed, "Setup stopped before the restart: " + outcome.Title)?.Timeline ?? failed.Timeline;
+                    Results.Publish(failed, Results.Root(media.Manifest), log);
+                    return ExitCode.Failed;
+                }
+                handedOff = true;
+                media.KeepCopy = true;
+                using (Cancellation.Recovering())
+                {
+                    Note(TimelineEntry.Done, "Setup prepared the upgrade");
+                    // Before the restart the task only waits, and restarts when the ISO's policy allows (e.g. once nobody is
+                    // signed in); setupcomplete.cmd registers it again on the new Windows.
+                    if (!TryRegisterFinish(log)) log.Warn("The device continues once someone restarts it.");
+                }
+            }
+            finally
+            {
+                if (!handedOff) ClearStagedWork(log);
+            }
+
+            using (Cancellation.Recovering())
+            {
+                media.Dispose();
+                SayStickNotNeeded(o, log);
+                log.Success("Upgrade staged. Setup finishes over 2–3 restarts; updates and activation follow automatically.");
+                return OfferRestart(o, log, $"continue the {Targets.Name(pfo.Target)} upgrade");
+            }
+        }
+
+        private static int FastLane(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
+        {
+            bool handedOff = false;
+            try
+            {
+                Prepare(o, Lane.Fast, d, media, report, plan, log);
+                var enablement = media.Packages.Find(PackageRoles.Enablement);
+                log.Step("Install the 22H2 enablement package");
+                try
+                {
+                    PackageInstaller.Online(media.PackagePath(enablement), log, allowNotApplicable: false);
+                }
+                catch (ToolException ex)
+                {
+                    // Recorded and locked like a failed Setup: a deployment mustn't repeat the same failing install.
+                    var failed = Result(d, report, "Failed", "The enablement package didn't install: " + ex.Message, null, Target.Win10);
+                    failed.Timeline = Note(TimelineEntry.Failed, "The enablement package didn't install")?.Timeline ?? failed.Timeline;
+                    Results.Publish(failed, Results.Root(media.Manifest), log);
+                    log.Error(ex.Message);
+                    return ExitCode.Failed;
+                }
+                // Installed: the device becomes 22H2 at the next start whatever happens next, so the staged work stays.
+                handedOff = true;
+                Note(TimelineEntry.Done, "Enablement package installed");
+                // Nothing else registers the task on this lane (no setupcomplete.cmd): once more, then say so plainly.
+                using (Cancellation.Recovering())
+                {
+                    if (!TryRegisterFinish(log) && !TryRegisterFinish(log))
+                    {
+                        log.Error("The finish task couldn't be registered. Restart, then run 'WindowsUpgradeTool finish' for the updates and activation.");
+                        return ExitCode.Error;
+                    }
+                }
+            }
+            finally
+            {
+                if (!handedOff) ClearStagedWork(log);
+            }
+            using (Cancellation.Recovering())
+            {
+                media.Dispose();
+                SayStickNotNeeded(o, log);
+                log.Success("Enablement package installed. After the restart the device is 22H2; updates and ESU follow automatically.");
+                return OfferRestart(o, log, "switch to Windows 10 22H2");
+            }
+        }
+
+        private static bool TryRegisterFinish(Logger log)
+        {
+            try
+            {
+                Tasks.RegisterFinish(log);
+                return true;
+            }
+            catch (ToolException ex)
+            {
+                log.Warn(ex.Message);
+                return false;
+            }
+        }
+
+        private static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
+        {
+            bool handedOff = false;
+            try
+            {
+                Prepare(o, Lane.FinishOnly, d, media, report, plan, log);
+                Tasks.RegisterFinish(log);
+                handedOff = true;
+            }
+            finally
+            {
+                if (!handedOff) ClearStagedWork(log);
+            }
+            media.Dispose();
+            return FinishFlow.Run(log, interactive: !o.Yes && Ui.Interactive, noRestart: o.NoRestart);
+        }
+
+        /// <summary>
+        /// Everything the post-upgrade stage needs, under the SYSTEM/Administrators-only work folder:
+        /// a copy of this exe, Setup hook scripts, the ESU blob, servicing packages and state.json.
+        /// </summary>
+        private static void Prepare(Options o, Lane lane, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
+        {
+            log.Step("Prepare the device");
+            Fs.EnsureSecureDir(Paths.WorkDir);
+            foreach (var dir in new[] { Paths.Logs, Paths.PostOobe, Paths.Rollback, Paths.Packages })
+                Directory.CreateDirectory(dir);
+
+            if (!Fs.SamePath(Paths.RunningExe, Paths.ExeCopy)) File.Copy(Paths.RunningExe, Paths.ExeCopy, true);
+
+            if (lane == Lane.Iso)
+            {
+                File.WriteAllText(Path.Combine(Paths.PostOobe, "setupcomplete.cmd"), TaskXml.SetupCompleteCmd(Paths.ExeCopy));
+                File.WriteAllText(Path.Combine(Paths.Rollback, "setuprollback.cmd"), TaskXml.SetupRollbackCmd(Paths.ExeCopy));
+            }
+
+            var target = o.Target ?? Target.Win10;
+            bool esu = EsuWanted(media, target);
+            if (esu)
+            {
+                EsuBlob.Unprotect(File.ReadAllText(media.EsuPath));
+                File.Copy(media.EsuPath, Paths.Esu, true);
+            }
+
+            var staged = new PackageIndex();
+            // Only what the device lacks: an up-to-date device copies nothing and the finish stage goes straight to activation.
+            foreach (var entry in plan)
+            {
+                var source = media.PackagePath(entry);
+                if (!File.Exists(source))
+                {
+                    log.Warn($"{entry.Title} is listed for this device but missing on the media; the finish stage goes without it.");
+                    continue;
+                }
+                log.Info($"Staging {entry.Title}");
+                Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("  copying", pct));
+                Ui.EndProgress();
+                staged.Packages.Add(entry);
+            }
+            Json.WriteFile(Path.Combine(Paths.Packages, "packages.json"), staged);
+
+            var state = new FinishState
+            {
+                Lane = lane.ToString(),
+                ComputerName = d.ComputerName,
+                StartedUtc = Json.UtcNow(),
+                SourceBuild = d.Build,
+                SourceUbr = d.Ubr,
+                SourceEdition = d.EditionId,
+                TargetEdition = report.Route.TargetEdition,
+                EsuRequested = esu,
+                ResultShare = Results.Root(media.Manifest, lasting: true),
+                UnattendedRestart = media.Manifest?.UnattendedRestart,
+                NoRestart = o.NoRestart,
+                Target = target.ToString(),
+                // The chosen image's build is where Setup lands; the finish stage compares against it.
+                TargetBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : 0,
+            };
+            state.Note(TimelineEntry.Done, "Readiness checks passed");
+            Json.WriteFileAtomic(Paths.State, state);
+            Results.MarkInProgress(lane.ToString(), target, log);
+            log.Detail("Prepared " + Paths.WorkDir);
+        }
+
+        /// <summary>Adds a line to "What happened" in state.json; returns the state, or null before Prepare wrote it.</summary>
+        private static FinishState Note(string kind, string text)
+        {
+            if (!File.Exists(Paths.State)) return null;
+            var state = Json.ReadFile<FinishState>(Paths.State);
+            state.Note(kind, text);
+            Json.WriteFileAtomic(Paths.State, state);
+            return state;
+        }
+
+        /// <summary>Setup copied what it needs to C:, so a stick the media came from can go: left in, it only risks confusion.</summary>
+        private static void SayStickNotNeeded(Options o, Logger log)
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(o.Iso));
+            if (root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(root).DriveType != DriveType.Removable) return;
+            if (o.TempDrive != null && root.StartsWith(o.TempDrive, StringComparison.OrdinalIgnoreCase)) return;
+            log.Info($"The installation media on {root.TrimEnd('\\')} isn't needed any more: you can unplug the stick.");
+        }
+
+        /// <summary>Nothing was handed to Setup or the task: remove the ESU blob, packages, hooks and state.</summary>
+        private static void ClearStagedWork(Logger log)
+        {
+            using var recovering = Cancellation.Recovering();
+            Tasks.UnregisterFinish(log);
+            Fs.DeleteFileIfExists(Paths.Esu);
+            Fs.DeleteDirectoryIfExists(Paths.Packages);
+            Fs.DeleteDirectoryIfExists(Paths.PostOobe);
+            Fs.DeleteDirectoryIfExists(Paths.Rollback);
+            Fs.DeleteFileIfExists(Paths.State);
+            Results.MarkNotStarted(log);
+            log.Detail("Cleared staged work after the failed start.");
+        }
+
+        /// <summary>ESU keys beside the media count only for Windows 10: Windows 11 has no ESU.</summary>
+        private static bool EsuWanted(MediaSession media, Target target) => media.Facts.EsuKeyOnMedia && Targets.HasEsu(target);
+
+        private static UpgradeResult Result(DeviceFacts d, PreflightReport report, string outcome, string detail, string exitCode, Target target) => new UpgradeResult
+        {
+            Target = target.ToString(),
+            ComputerName = d.ComputerName,
+            Outcome = outcome,
+            Detail = detail,
+            Lane = report.Route.Lane.ToString(),
+            SourceEdition = d.EditionId,
+            SourceBuild = $"{d.Build}.{d.Ubr}",
+            TargetEdition = report.Route.TargetEdition,
+            FinalBuild = $"{d.Build}.{d.Ubr}",
+            SetupExitCode = exitCode,
+            FinishedUtc = Json.UtcNow(),
+        };
+
+        public static int OfferRestart(Options o, Logger log, string reason)
+        {
+            if (o.NoRestart)
+            {
+                log.Info("Restart the device to " + reason + ".");
+                return ExitCode.RestartRequired;
+            }
+            try
+            {
+                if (!o.Yes)
+                {
+                    if (Ui.Confirm("Restart now to " + reason + "?")) Tasks.Restart(log, 15, reason);
+                    else log.Info("Restart the device to " + reason + ".");
+                }
+                else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
+                else Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log);
+            }
+            catch (ToolException ex)
+            {
+                // E.g. a restart Windows Update already scheduled: the staged work waits for whichever restart comes.
+                log.Warn(ex.Message + " Restart the device to " + reason + ".");
+            }
+            return ExitCode.RestartRequired;
+        }
+
+        /// <summary>
+        /// 'unlock' also clears the record of an upgrade nothing is working on: a run stopped before its hand-off (power loss,
+        /// a killed process) leaves state.json behind with no finish task and no Setup running, and every later run would stop
+        /// at "in progress". A staged upgrade waiting for its restart looks the same, so the operator decides.
+        /// </summary>
+        public static void ClearAbandoned(Options o, Logger log)
+        {
+            if (!File.Exists(Paths.State)) return;
+            FinishState state = null;
+            try
+            {
+                state = Json.ReadFile<FinishState>(Paths.State);
+            }
+            catch (System.Runtime.Serialization.SerializationException)
+            {
+                // Unreadable: nothing can continue from it.
+            }
+            if (state?.Terminal == true) return;
+            if (Tasks.Exists(Paths.TaskName, log) || System.Diagnostics.Process.GetProcessesByName("SetupHost").Length > 0)
+            {
+                log.Info("An upgrade is still in progress here (its task or Setup is running); its record stays.");
+                return;
+            }
+            var question = $"An upgrade record from {state?.StartedUtc ?? "an unknown time"} has no finish task and Setup isn't running: the run was " +
+                           "probably stopped. Clear it? Keep it if this device is waiting for a restart to continue an upgrade.";
+            if (!o.Yes && !Ui.Confirm(question)) return;
+            ClearStagedWork(log);
+            log.Success("The unfinished upgrade record was cleared: the upgrade can run again.");
+        }
+    }
+}

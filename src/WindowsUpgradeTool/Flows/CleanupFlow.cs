@@ -1,0 +1,467 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Platform;
+
+namespace WindowsUpgradeTool.Flows
+{
+    /// <summary>
+    /// Frees space before an upgrade: a port of Start-WindowsCleanup's Windows 10 "Recommended" profile, in its order.
+    /// A failed step is recorded and the next one still runs. Shadow copies, /ResetBase and Windows.old are not touched.
+    /// </summary>
+    internal static class CleanupFlow
+    {
+        internal sealed class StepResult
+        {
+            public string Status { get; set; }
+            public string Detail { get; set; }
+        }
+
+        internal const string Completed = "Completed", Skipped = "Skipped", Failed = "Failed";
+
+        private static readonly string[] PendingRebootKeys =
+        {
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending",
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootInProgress",
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
+        };
+
+        public static int Run(Logger log)
+        {
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("cleanup needs an elevated prompt.");
+                return ExitCode.Blocked;
+            }
+            // Disk Cleanup's setup handlers delete $WINDOWS.~BT: a staged upgrade or its post-upgrade stage would break.
+            if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+            {
+                log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish, then clean up.");
+                return ExitCode.Blocked;
+            }
+            // A local copy of a share ISO from an earlier check (5+ GB); the next run copies it again when needed.
+            Fs.DeleteDirectoryIfExists(Paths.MediaCache);
+
+            bool rollbackPresent = ConfirmFlow.RollbackPresent;
+            if (rollbackPresent)
+                log.Info("Windows.old is present: the rollback files stay until the upgrade is confirmed ('WindowsUpgradeTool confirm' or the Status tab).");
+
+            var before = FixedVolumes();
+            bool rebootRequired = false;
+            var steps = new List<KeyValuePair<string, Func<StepResult>>>
+            {
+                Step("Component store repair", () =>
+                {
+                    var problem = RepairSourceProblem(log);
+                    return problem == null
+                        ? Dism("/RestoreHealth", "Component store repair", log, ref rebootRequired)
+                        : new StepResult { Status = Skipped, Detail = "Repair needs Windows Update: " + problem };
+                }),
+                Step("Disk Cleanup", () => VolumeCache(CleanupRules.HandlersFor(rollbackPresent), log)),
+                Step("Windows Update download cache", () => UpdateCache(log)),
+                Step("Component store cleanup", () =>
+                {
+                    if (!RebootPending()) return Dism("/StartComponentCleanup", "Component store cleanup", log, ref rebootRequired);
+                    rebootRequired = true;
+                    return new StepResult { Status = Skipped, Detail = "Restart pending, component cleanup would fail. Restart and run again." };
+                }),
+                Step("ConfigMgr cache", () => CcmCache(log)),
+            };
+
+            // Every step is optional maintenance: one that doesn't complete is a warning, never the run's result.
+            int incomplete = 0;
+            using (new KeepAwake())
+            {
+                for (int i = 0; i < steps.Count; i++)
+                {
+                    log.Step($"{steps[i].Key} ({i + 1}/{steps.Count})");
+                    StepResult result;
+                    try
+                    {
+                        result = steps[i].Value();
+                    }
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
+                    {
+                        // Recoverable by design: the remaining steps still run, as in Start-WindowsCleanup.
+                        log.Detail(ex.ToString());
+                        result = new StepResult { Status = Failed, Detail = ex.Message };
+                    }
+                    if (result.Status == Failed) { incomplete++; log.Warn("  Didn't complete: " + result.Detail); }
+                    else if (result.Status == Skipped) log.Warn("  Skipped: " + result.Detail);
+                    else log.Success("  " + result.Detail);
+                }
+            }
+
+            foreach (var after in FixedVolumes())
+            {
+                if (!before.TryGetValue(after.Key, out var free)) continue;
+                log.Info($"{after.Key} {Text.Gb(after.Value)} free, reclaimed {Text.Gb(after.Value - free)}");
+            }
+            if (incomplete > 0) log.Warn($"{incomplete} step(s) didn't complete; the others ran. Details are in the log.");
+            if (rebootRequired)
+            {
+                log.Warn("Component store changes apply after a restart. Restart before upgrading.");
+                return ExitCode.RestartRequired;
+            }
+            return ExitCode.Ok;
+        }
+
+        private static KeyValuePair<string, Func<StepResult>> Step(string name, Func<StepResult> run) =>
+            new KeyValuePair<string, Func<StepResult>>(name, run);
+
+        private static Dictionary<string, long> FixedVolumes() =>
+            DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+                .ToDictionary(d => d.Name.TrimEnd('\\'), d => d.AvailableFreeSpace, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Why /RestoreHealth can't reach its source, or null. It repairs from Windows Update unless policy gives a local
+        /// source; WSUS has no repair content unless policy sends repairs to Windows Update directly.
+        /// </summary>
+        private static string RepairSourceProblem(Logger log)
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var servicing = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing"))
+            using (var au = hklm.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"))
+            {
+                if (!string.IsNullOrWhiteSpace(servicing?.GetValue("LocalSourcePath") as string)) return null;
+                if (servicing?.GetValue("UseWindowsUpdate") as int? == 2) return "policy doesn't allow Windows Update as a repair source";
+                if (au?.GetValue("UseWUServer") as int? == 1 && servicing?.GetValue("RepairContentServerSource") as int? != 2)
+                    return "the device uses WSUS, which has no repair content, and repairs aren't allowed to go to Windows Update";
+            }
+            return Network.HttpReachable("https://fe3.delivery.mp.microsoft.com/", log) ? null : "Windows Update isn't reachable";
+        }
+
+        private static bool RebootPending()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            {
+                foreach (var path in PendingRebootKeys)
+                    using (var key = hklm.OpenSubKey(path))
+                        if (key != null) return true;
+            }
+            return false;
+        }
+
+        #region Component store
+
+        private static StepResult Dism(string operation, string description, Logger log, ref bool rebootRequired)
+        {
+            var r = DismWithBoost("/Online /Cleanup-Image " + operation, log);
+            switch (r.Code)
+            {
+                case 0:
+                    return new StepResult { Status = Completed, Detail = description + " completed" };
+                case 3010:
+                    rebootRequired = true;
+                    return new StepResult { Status = Completed, Detail = description + " completed, restart required" };
+                default:
+                    var dismLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Logs\DISM\dism.log");
+                    return new StepResult { Status = Failed, Detail = $"DISM exited with {r.Hex}, see {dismLog}" };
+            }
+        }
+
+        /// <summary>Runs DISM and raises TiWorker.exe to High priority once it appears; gives up after two minutes.</summary>
+        private static ProcResult DismWithBoost(string arguments, Logger log)
+        {
+            using (var stop = new CancellationTokenSource())
+            {
+                var boost = Task.Run(() => BoostWorker(stop.Token, log));
+                try
+                {
+                    return Proc.Dism(arguments, log);
+                }
+                finally
+                {
+                    stop.Cancel();
+                    boost.Wait();
+                }
+            }
+        }
+
+        private static void BoostWorker(CancellationToken stop, Logger log)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(120);
+            while (!stop.IsCancellationRequested && DateTime.UtcNow < deadline)
+            {
+                var workers = Process.GetProcessesByName("TiWorker");
+                try
+                {
+                    foreach (var worker in workers)
+                    {
+                        try
+                        {
+                            worker.PriorityClass = ProcessPriorityClass.High;
+                            log.Detail($"TiWorker (PID {worker.Id}) raised to High priority");
+                        }
+                        catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+                        {
+                            log.Detail($"Couldn't raise TiWorker (PID {worker.Id}): {ex.Message}");
+                        }
+                    }
+                    if (workers.Length > 0) return;
+                }
+                finally
+                {
+                    foreach (var worker in workers) worker.Dispose();
+                }
+                stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+            }
+        }
+
+        #endregion
+
+        #region Disk Cleanup
+
+        /// <summary>
+        /// Enables only the allowlisted handlers for one sageset profile, runs cleanmgr /sagerun and clears the profile again.
+        /// The profile is cleared from every handler first, so a leftover flag can't re-enable Recycle Bin.
+        /// </summary>
+        internal static StepResult VolumeCache(string[] handlers, Logger log)
+        {
+            var cleanmgr = Path.Combine(Paths.System32, "cleanmgr.exe");
+            if (!File.Exists(cleanmgr)) return new StepResult { Status = Failed, Detail = "cleanmgr.exe not found" };
+            var flag = CleanupRules.StateFlagsName(CleanupRules.SageSet);
+
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var caches = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches", writable: true))
+            {
+                if (caches == null) return new StepResult { Status = Failed, Detail = "No Disk Cleanup handlers registered" };
+                var present = caches.GetSubKeyNames();
+                ClearProfile(caches, present, flag);
+                try
+                {
+                    var enabled = new List<string>();
+                    var missing = new List<string>();
+                    foreach (var handler in handlers)
+                    {
+                        var name = present.FirstOrDefault(p => string.Equals(p, handler, StringComparison.OrdinalIgnoreCase));
+                        if (name == null) { missing.Add(handler); continue; }
+                        using (var key = caches.OpenSubKey(name, writable: true)) key.SetValue(flag, 2, RegistryValueKind.DWord);
+                        enabled.Add(handler);
+                    }
+                    if (missing.Count > 0) log.Detail("Disk Cleanup handlers not on this build, skipped: " + string.Join(", ", missing));
+                    if (enabled.Count == 0) return new StepResult { Status = Failed, Detail = "None of the Disk Cleanup handlers exist on this system" };
+                    log.Detail("Disk Cleanup handlers: " + string.Join(", ", enabled));
+
+                    var psi = new ProcessStartInfo(cleanmgr, "/sagerun:" + CleanupRules.SageSet)
+                        { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
+                    int exitCode;
+                    using (var p = Process.Start(psi))
+                    {
+                        WaitOrCancel(p);
+                        exitCode = p.ExitCode;
+                    }
+                    // cleanmgr can hand off to a second instance and return early.
+                    foreach (var other in Process.GetProcessesByName("cleanmgr"))
+                        using (other) WaitOrCancel(other);
+                    if (exitCode != 0) log.Warn($"cleanmgr.exe exited with {exitCode}.");
+                    return new StepResult { Status = Completed, Detail = $"{enabled.Count} handler(s) run" };
+                }
+                finally
+                {
+                    // Never leave the profile behind for a later manual /sagerun.
+                    ClearProfile(caches, present, flag);
+                }
+            }
+        }
+
+        /// <summary>Disk Cleanup only deletes cache files, so stopping it is safe; the finally block clears its profile.</summary>
+        private static void WaitOrCancel(Process p)
+        {
+            while (!p.WaitForExit(500))
+            {
+                if (!Cancellation.Requested) continue;
+                Proc.KillTree(p.Id);
+                p.WaitForExit();
+                throw new OperationCanceledException("Cancelled.");
+            }
+        }
+
+        private static void ClearProfile(RegistryKey caches, IEnumerable<string> handlers, string flag)
+        {
+            foreach (var name in handlers)
+                using (var key = caches.OpenSubKey(name, writable: true))
+                    key?.DeleteValue(flag, throwOnMissingValue: false);
+        }
+
+        #endregion
+
+        #region Windows Update download cache
+
+        /// <summary>
+        /// Stops the update orchestrator, the update agent and BITS, empties SoftwareDistribution\Download item by item and
+        /// restarts only what it stopped. DataStore is left alone, so the update history survives.
+        /// </summary>
+        private static StepResult UpdateCache(Logger log)
+        {
+            var download = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"SoftwareDistribution\Download");
+            if (!Directory.Exists(download)) return new StepResult { Status = Skipped, Detail = "Download cache folder not present" };
+
+            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var service in ServiceController.GetServices())
+                using (service) installed.Add(service.ServiceName);
+            var stopped = new List<string>();
+            try
+            {
+                foreach (var name in new[] { "usosvc", "wuauserv", "bits" })
+                {
+                    if (!installed.Contains(name)) continue;
+                    using (var service = new ServiceController(name))
+                    {
+                        if (service.Status != ServiceControllerStatus.Running) continue;
+                        try
+                        {
+                            service.Stop();
+                            service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromMinutes(2));
+                            stopped.Add(name);
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException || ex is System.ServiceProcess.TimeoutException)
+                        {
+                            log.Warn($"Couldn't stop {name}: {ex.Message}");
+                        }
+                    }
+                }
+
+                int removed = 0, locked = 0;
+                foreach (var entry in new DirectoryInfo(download).EnumerateFileSystemInfos())
+                {
+                    Cancellation.ThrowIfRequested();
+                    try
+                    {
+                        if (entry is DirectoryInfo dir) dir.Delete(true);
+                        else entry.Delete();
+                        removed++;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        locked++;
+                        log.Detail($"Couldn't remove {entry.FullName}: {ex.Message}");
+                    }
+                }
+                return new StepResult { Status = Completed, Detail = $"{removed} item(s) removed" + (locked > 0 ? $", {locked} in use" : "") };
+            }
+            finally
+            {
+                stopped.Reverse();
+                foreach (var name in stopped)
+                {
+                    using (var service = new ServiceController(name))
+                    {
+                        try { service.Start(); }
+                        catch (InvalidOperationException ex) { log.Warn($"Couldn't start {name}: {ex.Message}"); }
+                    }
+                }
+            }
+        }
+
+        #endregion
+
+        #region ConfigMgr cache
+
+        /// <summary>
+        /// Deletes unreferenced, non-persisted cache items older than the age limit through the client SDK, so the client's
+        /// metadata matches the disk, then folders the client no longer tracks. Files at the cache root (skpswi.dat) stay.
+        /// </summary>
+        private static StepResult CcmCache(Logger log)
+        {
+            var type = Type.GetTypeFromProgID("UIResource.UIResourceMgr");
+            if (type == null) return new StepResult { Status = Skipped, Detail = "ConfigMgr client not installed" };
+
+            object manager = Activator.CreateInstance(type);
+            object cacheInfo = null;
+            try
+            {
+                cacheInfo = Invoke(manager, "GetCacheInfo");
+                var root = ((Get(cacheInfo, "Location") as string) ?? "").TrimEnd('\\');
+                if (root.Length == 0) return new StepResult { Status = Failed, Detail = "ConfigMgr cache location is empty" };
+
+                var itemCutoff = DateTime.Now.AddDays(-CleanupRules.CcmCacheAgeDays);
+                var orphanCutoff = DateTime.Now.AddHours(-CleanupRules.CcmOrphanMinAgeHours);
+                int removed = 0, kept = 0, orphans = 0, failed = 0;
+                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                using (var searcher = new ManagementObjectSearcher(@"root\ccm\SoftMgmtAgent", "SELECT * FROM CacheInfoEx"))
+                using (var items = searcher.Get())
+                {
+                    foreach (ManagementObject item in items)
+                    {
+                        Cancellation.ThrowIfRequested();
+                        using (item)
+                        {
+                            var location = (Property(item, "Location") as string ?? "").TrimEnd('\\');
+                            if (location.Length > 0) known.Add(location);
+                            var lastReferenced = Property(item, "LastReferenced") as string;
+                            var removable = CleanupRules.CcmItemRemovable(
+                                Property(item, "PersistInCache") as bool?,
+                                Property(item, "ReferenceCount") == null ? (long?)null : Convert.ToInt64(Property(item, "ReferenceCount")),
+                                string.IsNullOrEmpty(lastReferenced) ? (DateTime?)null : ManagementDateTimeConverter.ToDateTime(lastReferenced),
+                                itemCutoff);
+                            if (!removable) { kept++; continue; }
+                            try
+                            {
+                                Invoke(cacheInfo, "DeleteCacheElement", Property(item, "CacheId") as string);
+                                removed++;
+                                log.Detail($"Deleted cache item {Property(item, "ContentId")} at {location}");
+                            }
+                            catch (TargetInvocationException ex) when (ex.InnerException is COMException)
+                            {
+                                failed++;
+                                log.Detail($"Couldn't delete cache item {Property(item, "ContentId")}: {ex.InnerException.Message}");
+                            }
+                        }
+                    }
+                }
+
+                if (Directory.Exists(root))
+                {
+                    foreach (var folder in new DirectoryInfo(root).EnumerateDirectories())
+                    {
+                        if (known.Contains(folder.FullName.TrimEnd('\\')) || folder.LastWriteTime > orphanCutoff) continue;
+                        try
+                        {
+                            folder.Delete(true);
+                            orphans++;
+                            log.Detail("Removed orphaned cache folder " + folder.FullName);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            failed++;
+                            log.Detail($"Couldn't remove orphaned folder {folder.FullName}: {ex.Message}");
+                        }
+                    }
+                }
+
+                var detail = $"{removed} item(s) removed, {kept} kept, {orphans} orphaned folder(s) removed" + (failed > 0 ? $", {failed} failed" : "");
+                return new StepResult { Status = failed > 0 ? Failed : Completed, Detail = detail };
+            }
+            finally
+            {
+                if (cacheInfo != null) Marshal.ReleaseComObject(cacheInfo);
+                Marshal.ReleaseComObject(manager);
+            }
+        }
+
+        private static object Invoke(object com, string method, params object[] args) =>
+            com.GetType().InvokeMember(method, BindingFlags.InvokeMethod, null, com, args);
+
+        private static object Get(object com, string property) =>
+            com.GetType().InvokeMember(property, BindingFlags.GetProperty, null, com, null);
+
+        /// <summary>Null when the client version doesn't have the property.</summary>
+        private static object Property(ManagementObject item, string name) =>
+            item.Properties.Cast<PropertyData>().Any(p => p.Name == name) ? item[name] : null;
+
+        #endregion
+    }
+}
