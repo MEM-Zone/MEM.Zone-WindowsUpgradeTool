@@ -21,6 +21,8 @@ namespace WindowsUpgradeTool.Core
         /// and its UBR numbering, so the same UBR is the floor for 19041 to 19045.
         /// </summary>
         public const int Win11SourceFirstBuild = 19041;
+        /// <summary>Windows 11 21H2, the first Windows 11 build: a device from this build on already runs Windows 11.</summary>
+        public const int Win11DeviceFirstBuild = 22000;
         public const int Win11SourceMinUbr = 1237;
         public const string Win11SourceMinKb = "5005565";
 
@@ -34,6 +36,15 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>ESU exists for Windows 10 only: no ESU checks, keys or activation for Windows 11.</summary>
         public static bool HasEsu(Target target) => target == Target.Win10;
+
+        /// <summary>
+        /// The separate compatibility scan is for Windows 10 → Windows 11 only. A Windows 10 upgrade runs the same check when
+        /// Setup starts and stops before the first restart if anything blocks it; Windows 11 sources are refused outright.
+        /// </summary>
+        public static bool HasScan(Target target) => target == Target.Win11;
+
+        /// <summary>For a known device: one already on Windows 11 isn't a Windows 10 source.</summary>
+        public static bool HasScan(Target target, int deviceBuild) => HasScan(target) && deviceBuild < Win11DeviceFirstBuild;
 
         /// <summary>Media declares what it is: any Windows 11 image makes it Windows 11 media.</summary>
         public static Target OfImages(IEnumerable<ImageInfo> images) =>

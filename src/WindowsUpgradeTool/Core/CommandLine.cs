@@ -76,8 +76,8 @@ unless /Silent; the other commands run in the console.
 
 Usage:
   WindowsUpgradeTool check   /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>]
-  WindowsUpgradeTool scan    /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
-                             [/ReflectDrivers <folder>]                   Setup compatibility scan, no changes
+  WindowsUpgradeTool scan    /ISO <iso|folder> /Target Win11 [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
+                             [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>] [/Yes] [/NoRestart]
   WindowsUpgradeTool prepare-win11 [/Fix Tpm|SecureBoot|Gpt|All] [/BiosPassword <password>] [/Yes] [/NoRestart]
@@ -267,6 +267,8 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.Editions != null && o.Editions.Count == 0) return "Keep at least one edition: Pro or Enterprise.";
             bool targeted = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
             if (o.Target != null && !targeted) return "/Target applies to check, scan, upgrade and patch-iso.";
+            if (o.Command == Command.Scan && !Targets.HasScan(o.Target ?? Target.Win10))
+                return "scan is for upgrades to Windows 11 (/Target Win11). A Windows 10 upgrade runs the same check when Setup starts, and stops before the first restart if anything blocks it.";
             if (o.Target == Target.Win11 && o.FromMicrosoft)
                 return "/FromMicrosoft is Windows 10 only: Microsoft publishes no Windows 11 26H2 image to download. Build from a Windows 11 26H2 ISO with /ISO.";
             if (o.Target == Target.Win11 && o.Esu) return "/Esu is Windows 10 only: Windows 11 has no ESU.";

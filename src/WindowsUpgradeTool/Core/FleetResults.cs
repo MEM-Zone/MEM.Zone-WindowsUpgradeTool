@@ -25,10 +25,10 @@ namespace WindowsUpgradeTool.Core
         /// <summary>"Win10" or "Win11", the target checked against; readiness from before 2.1.0 has none and is Windows 10.</summary>
         [DataMember(Order = 12)] public string Target { get; set; }
 
-        /// <summary>A check doesn't scan: it carries the previous scan forward.</summary>
+        /// <summary>A check doesn't scan: it carries the previous scan forward, for the same target only.</summary>
         public void KeepScan(ReadinessResult previous)
         {
-            if (ScanResult != null || previous?.ScanResult == null) return;
+            if (ScanResult != null || previous?.ScanResult == null || Targets.FromStored(previous.Target) != Targets.FromStored(Target)) return;
             ScanResult = previous.ScanResult;
             ScanUtc = previous.ScanUtc;
         }

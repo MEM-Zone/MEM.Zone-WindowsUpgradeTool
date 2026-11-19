@@ -22,6 +22,9 @@ namespace WindowsUpgradeTool.Gui
         private string _mediaWin11;
         /// <summary>The last check passed and nothing it depends on changed since: Upgrade unlocks.</summary>
         private bool _checkPassed;
+        // What ShowScan last got, kept for switching the target.
+        private ReadinessResult _readiness;
+        private readonly int _deviceBuild = SystemProbe.CurrentBuild(out _);
         private bool _checksStale;
         private List<CheckResult> _checks;
         private DateTime? _checkedUtc;
@@ -148,6 +151,7 @@ namespace WindowsUpgradeTool.Gui
             SetMedia(_win11 ? _mediaWin11 : _mediaWin10);
             // The last check was for the other target.
             MarkChecksStale();
+            ShowScan(_readiness);
         }
 
         private void SetMedia(string path)
@@ -290,13 +294,20 @@ namespace WindowsUpgradeTool.Gui
 
         private void ShowScan(ReadinessResult readiness)
         {
-            var scan = readiness?.ScanResult;
+            _readiness = readiness;
+            var target = _win11 ? Target.Win11 : Target.Win10;
+            // A check or scan for the other target says nothing about this one.
+            if (readiness != null && Targets.FromStored(readiness.Target) != target) readiness = null;
+            bool hasScan = Targets.HasScan(target, _deviceBuild);
+            var scan = hasScan ? readiness?.ScanResult : null;
             ImgScan.Source = Glyph(scan == null ? "GlyphWaiting" : scan.StartsWith("Passed", StringComparison.Ordinal) ? "GlyphPassed" : "GlyphProblem");
             bool setupLane = readiness == null || readiness.Lane == null || readiness.Lane == nameof(Lane.Iso);
-            TxtScanSub.Text = !setupLane ? "Only for upgrades with Windows Setup; this device takes another way."
+            TxtScanSub.Text = _deviceBuild >= Targets.Win11DeviceFirstBuild ? "This device already runs Windows 11; it gets feature updates from Windows Update or WSUS."
+                : !hasScan ? "Only for upgrades to Windows 11. A Windows 10 upgrade runs the same check when it starts."
+                : !setupLane ? "Only for upgrades with Windows Setup; this device takes another way."
                 : scan == null ? "Not run yet · takes about 20 minutes and changes nothing"
                 : $"{scan.Replace("Passed: ", "").Replace("Failed: ", "")} · last run {Ago(Utc(readiness.ScanUtc))} · takes about 20 minutes";
-            BtnScan.IsEnabled = setupLane;
+            BtnScan.IsEnabled = hasScan && setupLane;
         }
 
         private void RefreshReadiness(Command command, int exitCode)

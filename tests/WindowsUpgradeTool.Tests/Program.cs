@@ -938,6 +938,9 @@ namespace WindowsUpgradeTool.Tests
             var rescan = ReadinessResult.From("PC1", "scan", Evaluate(Device(), Media()), Device(), "Failed: blocked");
             rescan.KeepScan(scan);
             Assert.Equal("Failed: blocked", rescan.ScanResult, "a new scan wins");
+            var win11Check = ReadinessResult.From("PC1", "check", Evaluate(Device(), Media()), Device(), null, Target.Win11);
+            win11Check.KeepScan(scan);
+            Assert.True(win11Check.ScanResult == null && win11Check.ScanUtc == null, "a scan for the other target isn't carried");
         }
 
         public static void StickAndShareRules()
@@ -1501,6 +1504,11 @@ namespace WindowsUpgradeTool.Tests
             var win11 = CommandLine.Parse(new[] { "check", "/ISO", "w.iso", "/Target", "win11" });
             Assert.True(win11.Error == null && win11.Target == Target.Win11, "check /Target Win11");
             Assert.True(CommandLine.Parse(new[] { "scan", "/ISO", "w.iso", "/Target", "Win12" }).Error.Contains("/Target"), "bad target");
+            Assert.True(CommandLine.Parse(new[] { "scan", "/ISO", "w.iso" }).Error.Contains("Windows 11"), "no scan for Windows 10 → Windows 10");
+            Assert.True(CommandLine.Parse(new[] { "scan", "/ISO", "w.iso", "/Target", "Win10" }).Error.Contains("Windows 11"), "nor with /Target Win10");
+            Assert.True(CommandLine.Parse(new[] { "scan", "/ISO", "w.iso", "/Target", "Win11" }).Error == null, "scan for Windows 11");
+            Assert.True(Targets.HasScan(Target.Win11, 19045), "Windows 10 → Windows 11 scans");
+            Assert.True(!Targets.HasScan(Target.Win11, 26100) && !Targets.HasScan(Target.Win10, 19045), "same Windows doesn't");
             Assert.True(CommandLine.Parse(new[] { "cleanup", "/Target", "Win11" }).Error.Contains("/Target applies"), "only where it means something");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Target", "Win11" }).Error.Contains("Windows 10 only"), "no Microsoft image for Windows 11");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Target", "Win11", "/Esu" }).Error.Contains("no ESU"), "no ESU for Windows 11");
