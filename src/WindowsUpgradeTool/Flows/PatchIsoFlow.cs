@@ -82,7 +82,7 @@ namespace WindowsUpgradeTool.Flows
                     {
                         Invalidate(work, MediaMark);
                         Fs.DeleteDirectoryIfExists(media);
-                        using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media);
+                        using (var iso = MediaAccess.Mount(source, log)) Fs.CopyDirectory(iso.Root, media, cancellable: true);
                         Mark(work, MediaMark, mediaKey);
                     }
                 }

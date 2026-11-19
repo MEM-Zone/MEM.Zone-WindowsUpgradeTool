@@ -62,7 +62,11 @@ namespace WindowsUpgradeTool.Platform
             File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
         }
 
-        public static void CopyDirectory(string source, string destination)
+        /// <param name="cancellable">
+        /// Copy chunk by chunk and stop on a cancel, even inside a 5 GB install.wim. Off for the log copies, which must finish
+        /// after a cancel too.
+        /// </param>
+        public static void CopyDirectory(string source, string destination, bool cancellable = false)
         {
             foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
                 Directory.CreateDirectory(destination + dir.Substring(source.TrimEnd('\\').Length));
@@ -70,6 +74,12 @@ namespace WindowsUpgradeTool.Platform
             foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
             {
                 var target = destination + file.Substring(source.TrimEnd('\\').Length);
+                if (cancellable)
+                {
+                    // A new file, so not read-only like the ISO's; a cancelled one's .partial is deleted.
+                    CopyFile(file, target, null);
+                    continue;
+                }
                 File.Copy(file, target, true);
                 File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
             }
