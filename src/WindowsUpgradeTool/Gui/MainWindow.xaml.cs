@@ -78,6 +78,8 @@ namespace WindowsUpgradeTool.Gui
         private int _stepPeak;
         /// <summary>The current step's parts, when its flow counted them; null: each DISM run has its own bar.</summary>
         private StepParts _parts;
+        /// <summary>When the running DISM last showed activity; null when none runs.</summary>
+        private DateTime? _dismActive;
         private string _lastProblem;
 
         /// <summary>The exit code of the last command, returned when the window closes.</summary>
@@ -132,7 +134,8 @@ namespace WindowsUpgradeTool.Gui
             if (launch != null) Prefill(launch);
             _clock.Tick += (s, e) =>
             {
-                TxtElapsed.Text = Words(DateTime.Now - _runStarted) + " so far";
+                TxtElapsed.Text = Words(DateTime.Now - _runStarted) + " so far"
+                                  + (_dismActive is DateTime active ? " · " + DismActivity.Describe(DateTime.UtcNow - active) : "");
                 var running = _busy ? _steps.FirstOrDefault(r => r.Name == _stepName) : null;
                 if (running != null) running.Took = Clock(DateTime.Now - _stepStarted);
             };
@@ -746,6 +749,8 @@ namespace WindowsUpgradeTool.Gui
         }));
 
         void IUiSink.Step(string name, int parts) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name, parts)));
+
+        void IUiSink.Activity(DateTime? lastActiveUtc) => Dispatcher.BeginInvoke((Action)(() => _dismActive = _busy ? lastActiveUtc : null));
 
         void IUiSink.Part(string what) => Dispatcher.BeginInvoke((Action)(() =>
         {

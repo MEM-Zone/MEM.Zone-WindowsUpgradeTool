@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
@@ -67,13 +68,26 @@ namespace WindowsUpgradeTool.Platform
                 p.Start();
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
-                while (!p.WaitForExit(500))
+                var activity = progressLabel != null ? new DismActivity(DateTime.UtcNow) : null;
+                try
                 {
-                    if (!killable || !Cancellation.Requested) continue;
-                    log.Detail($"Cancelled: stopping {Path.GetFileName(file)}");
-                    KillTree(p.Id);
-                    p.WaitForExit();
-                    throw new OperationCanceledException("Cancelled.");
+                    for (int wait = 1; !p.WaitForExit(500); wait++)
+                    {
+                        if (activity != null && wait % 10 == 0)
+                        {
+                            activity.Sample(DateTime.UtcNow, ServicingCpu(p), ServicingLogBytes());
+                            Ui.Activity(activity.LastActiveUtc);
+                        }
+                        if (!killable || !Cancellation.Requested) continue;
+                        log.Detail($"Cancelled: stopping {Path.GetFileName(file)}");
+                        KillTree(p.Id);
+                        p.WaitForExit();
+                        throw new OperationCanceledException("Cancelled.");
+                    }
+                }
+                finally
+                {
+                    if (activity != null) Ui.Activity(null);
                 }
                 p.WaitForExit();
                 if (progressLabel != null) Ui.EndProgress();
@@ -81,6 +95,43 @@ namespace WindowsUpgradeTool.Platform
                 log.Detail($"< {Path.GetFileName(file)} exit {result.Hex}");
                 return result;
             }
+        }
+
+        /// <summary>CPU time of DISM, its DismHost workers and TiWorker (which does online servicing).</summary>
+        private static TimeSpan ServicingCpu(Process dism)
+        {
+            var total = CpuOf(dism);
+            foreach (var name in new[] { "DismHost", "TiWorker" })
+                foreach (var process in Process.GetProcessesByName(name))
+                    using (process) total += CpuOf(process);
+            return total;
+        }
+
+        private static TimeSpan CpuOf(Process process)
+        {
+            try
+            {
+                return process.TotalProcessorTime;
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is NotSupportedException)
+            {
+                return TimeSpan.Zero;
+            }
+        }
+
+        private static long ServicingLogBytes()
+        {
+            long total = 0;
+            foreach (var log in new[] { @"Logs\DISM\dism.log", @"Logs\CBS\CBS.log" })
+            {
+                try
+                {
+                    var info = new FileInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), log));
+                    if (info.Exists) total += info.Length;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            }
+            return total;
         }
 
         public static string PowerShell(string script, Logger log)

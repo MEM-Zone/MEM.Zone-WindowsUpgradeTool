@@ -590,6 +590,25 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("Repairing the component store", DismProgress.Label("/Online /Cleanup-Image /RestoreHealth"), "repair");
         }
 
+        public static void DismActivityTellsWorkingFromStuck()
+        {
+            var start = new DateTime(2026, 11, 19, 14, 39, 37, DateTimeKind.Utc);
+            var a = new DismActivity(start);
+            a.Sample(start.AddSeconds(5), TimeSpan.FromSeconds(10), 1000);
+            Assert.Equal(start, a.LastActiveUtc, "the first sample is only a baseline");
+            a.Sample(start.AddSeconds(10), TimeSpan.FromSeconds(10), 1000);
+            Assert.Equal(start, a.LastActiveUtc, "no CPU, no log: quiet");
+            a.Sample(start.AddSeconds(15), TimeSpan.FromSeconds(10), 1200);
+            Assert.Equal(start.AddSeconds(15), a.LastActiveUtc, "the log grew");
+            a.Sample(start.AddSeconds(20), TimeSpan.FromSeconds(11), 1200);
+            Assert.Equal(start.AddSeconds(20), a.LastActiveUtc, "CPU went up");
+            a.Sample(start.AddSeconds(25), TimeSpan.FromSeconds(9), 1200);
+            Assert.Equal(start.AddSeconds(20), a.LastActiveUtc, "a worker exiting lowers CPU: not activity");
+            Assert.True(DismActivity.Describe(TimeSpan.FromSeconds(4)).StartsWith("DISM is working", StringComparison.Ordinal), "working");
+            Assert.Equal("No DISM activity for 3 minutes", DismActivity.Describe(TimeSpan.FromMinutes(3.5)), "quiet");
+            Assert.True(DismActivity.Describe(TimeSpan.FromMinutes(16)).Contains("may be stuck"), "stuck");
+        }
+
         public static void StepPartsOnlyMoveForward()
         {
             var s = new StepParts(4);

@@ -18,6 +18,8 @@ namespace WindowsUpgradeTool.Platform
         void Step(string name, int parts);
         /// <summary>A DISM run starts, described in words.</summary>
         void Part(string what);
+        /// <summary>When the running DISM last showed activity (CPU or log writes); null when it has ended.</summary>
+        void Activity(DateTime? lastActiveUtc);
         /// <param name="percent">Null: still working, with nothing left to measure.</param>
         void Progress(string label, int? percent);
         void EndProgress();
@@ -39,6 +41,7 @@ namespace WindowsUpgradeTool.Platform
         public static void Message(MessageLevel level, string text) => Sink.Message(level, text);
         public static void Step(string name, int parts) => Sink.Step(name, parts);
         public static void Part(string what) => Sink.Part(what);
+        public static void Activity(DateTime? lastActiveUtc) => Sink.Activity(lastActiveUtc);
         public static void Progress(string label, int? percent) => Sink.Progress(label, percent);
         public static void EndProgress() => Sink.EndProgress();
         public static bool Confirm(string question) => Sink.Confirm(question, null);
@@ -85,6 +88,8 @@ namespace WindowsUpgradeTool.Platform
         }
 
         public void Part(string what) => Progress(what, null);
+
+        public void Activity(DateTime? lastActiveUtc) { }
 
         public void Step(string name, int parts)
         {
