@@ -52,7 +52,6 @@
               <TextBlock Text="This Device" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
-          <TextBlock Text="Tools" Style="{StaticResource SidebarHeader}"/>
           <RadioButton x:Name="NavResults" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="All Devices">
             <DockPanel Width="182">
               <TextBlock x:Name="TxtAttention" DockPanel.Dock="Right" FontSize="11" FontWeight="Normal" Foreground="{StaticResource Secondary}" VerticalAlignment="Center"/>
@@ -60,6 +59,7 @@
               <TextBlock Text="All Devices" VerticalAlignment="Center"/>
             </DockPanel>
           </RadioButton>
+          <TextBlock Text="Tools" Style="{StaticResource SidebarHeader}"/>
           <RadioButton x:Name="NavBuild" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Build ISO">
             <StackPanel Orientation="Horizontal">
               <Border Style="{StaticResource NavTile}" Background="#C2410C"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconDisc}"/></Border>
