@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso }
 
     public static class ExitCode
     {
@@ -100,6 +100,7 @@ Usage:
   WindowsUpgradeTool stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
   WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
   WindowsUpgradeTool update-boot /ISO <built iso>                          Service a built ISO's boot image only, for the bootable stick
+  WindowsUpgradeTool write-iso /ISO <media folder>                         Write the media folder a build kept as its ISO, without building again
   WindowsUpgradeTool patch-iso /ISO <stock 22H2 or 26H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
                                /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                                [/NoDotNet] [/BootImage] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
@@ -268,6 +269,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
         {
             bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
                             || o.Command == Command.Stick || o.Command == Command.BootStick || o.Command == Command.UpdateBoot
+                            || o.Command == Command.WriteIso
                             || (o.Command == Command.PatchIso && !o.FromMicrosoft);
             if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
                 return o.Command == Command.PatchIso ? "/ISO is required (or /FromMicrosoft as a last resort)." : "/ISO is required.";
@@ -311,6 +313,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "stick": command = Command.Stick; return true;
                 case "boot-stick": command = Command.BootStick; return true;
                 case "update-boot": command = Command.UpdateBoot; return true;
+                case "write-iso": command = Command.WriteIso; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
                 case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "help": command = Command.Help; return true;

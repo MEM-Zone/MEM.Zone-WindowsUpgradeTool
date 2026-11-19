@@ -23,15 +23,13 @@ namespace WindowsUpgradeTool.Flows
             }
             var iso = Path.GetFullPath(o.Iso);
             if (Directory.Exists(iso))
-                throw new ToolException("update-boot rewrites an ISO; a media folder (built without the ADK's oscdimg.exe) can't be. Install the ADK's Deployment Tools and build again with the boot image option.");
+                throw new ToolException("update-boot rewrites an ISO. For a media folder a build kept, run write-iso on it first, then update-boot on the ISO.");
             if (!File.Exists(iso)) throw new ToolException($"ISO not found: {iso}");
             var manifestPath = iso + PackageIndex.ManifestSuffix;
             if (!File.Exists(manifestPath))
                 throw new ToolException($"{Path.GetFileName(iso)} has no {Path.GetFileName(manifestPath)} beside it: update-boot takes an ISO this tool built.");
             var manifest = Json.ReadFile<MediaManifest>(manifestPath);
             var target = Enum.TryParse(manifest.Target, out Target t) ? t : Target.Win10;
-            var oscdimg = PatchIsoFlow.FindOscdimg()
-                          ?? throw new ToolException("Windows ADK Deployment Tools (oscdimg.exe) not found: they write the ISO again. Install them, then try again.");
 
             var outDir = Path.GetDirectoryName(iso);
             // The build's lock: a build into this folder and this update would share its work folder.
@@ -56,7 +54,6 @@ namespace WindowsUpgradeTool.Flows
             var media = Path.Combine(bootWork, "media");
             log.Plan(new[] { "Copy the ISO", "Update the boot image", "Write the ISO", "Verify the ISO" });
             PatchIsoFlow.ResetWorkFolder(work, mount, log);
-            string partialIso = null;
             try
             {
                 log.Step("Copy the ISO");
@@ -76,16 +73,7 @@ namespace WindowsUpgradeTool.Flows
                 if (!applied.Any(a => a.StartsWith("WinPE:", StringComparison.Ordinal)))
                     throw new ToolException(warnings.LastOrDefault() ?? "The boot image wasn't updated.");
 
-                log.Step("Write the ISO");
-                partialIso = iso + ".partial";
-                PatchIsoFlow.BuildIso(oscdimg, media, partialIso, bootWork, manifest.Architecture, target, warnings, log);
-                log.Step("Verify the ISO");
-                var sha = Fs.Sha256(partialIso, p => Ui.Progress("SHA-256", p));
-                Ui.EndProgress();
-                Fs.DeleteFileIfExists(iso);
-                File.Move(partialIso, iso);
-                partialIso = null;
-                manifest.Sha256 = sha;
+                manifest.Sha256 = PatchIsoFlow.WriteVerifiedIso(media, iso, bootWork, manifest.Architecture, target, warnings, log);
                 manifest.UpdatesApplied = manifest.UpdatesApplied.Where(u => !u.StartsWith("WinPE:", StringComparison.Ordinal)).Concat(applied).Distinct().ToList();
                 manifest.Warnings = manifest.Warnings.Where(w => !w.StartsWith("Boot image not updated", StringComparison.Ordinal)).Concat(warnings).ToList();
                 Json.WriteFile(manifestPath, manifest);
@@ -102,14 +90,12 @@ namespace WindowsUpgradeTool.Flows
                     log.Warn("Cancelled: discarding the mounted image; the ISO is as it was.");
                     Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
                     Proc.Dism("/Cleanup-Mountpoints", log);
-                    if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
                 }
                 throw;
             }
             finally
             {
                 // However it ended: nothing resumes from the copy, and it's the size of the ISO.
-                if (partialIso != null) Fs.DeleteFileIfExists(partialIso);
                 var left = new List<string>();
                 RemoveBootWork(work, bootWork, left);
                 foreach (var w in left) log.Warn(w);

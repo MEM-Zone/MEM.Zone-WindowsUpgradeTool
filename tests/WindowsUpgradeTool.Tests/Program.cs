@@ -620,6 +620,20 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/FromMicrosoft", "/Out", "o", "/Arch", "arm64" }).Error.Contains("/Arch"), "x64 or x86");
         }
 
+        public static void MediaFolderBecomesItsIso()
+        {
+            Assert.Equal(@"D:\Out\Win10_22H2_en-us_x64_19045.6456.iso", BuiltMedia.IsoFor(@"D:\Out\Win10_22H2_en-us_x64_19045.6456\"),
+                "the folder's name plus .iso, its UBR's dot kept");
+            var manifest = new MediaManifest
+            {
+                IsoFile = "Win10_22H2_en-us_x64_19045.6456",
+                Warnings = new List<string> { "WinRE not updated: no Safe OS Dynamic Update was found.", "ADK oscdimg.exe not found: produced a media folder instead of an ISO (not hash-checked)." },
+            };
+            BuiltMedia.AsIso(manifest, "Win10_22H2_en-us_x64_19045.6456.iso", "ABC");
+            Assert.Equal("Win10_22H2_en-us_x64_19045.6456.iso|ABC|1", $"{manifest.IsoFile}|{manifest.Sha256}|{manifest.Warnings.Count}",
+                "the ISO's name and hash; only the folder warning goes");
+        }
+
         public static void BootImageTakesTheImagesUpdate()
         {
             var win10 = new PackageIndex();

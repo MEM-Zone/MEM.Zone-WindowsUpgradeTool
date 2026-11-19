@@ -4,6 +4,7 @@ using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using Microsoft.Win32;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Platform;
 
@@ -224,25 +225,37 @@ namespace WindowsUpgradeTool.Flows
                     Target = target.ToString(),
                 };
 
+                // The ADK's oscdimg.exe when it's installed, else Windows' own writer.
                 var oscdimg = FindOscdimg();
-                if (oscdimg == null)
+                log.Step("Write the ISO");
+                // Written under another name until it's verified: a failed write never leaves a half ISO under the real one,
+                // and an earlier good build keeps its name, manifest and keys until then.
+                partialIso = isoPath + ".partial";
+                string notWritten = null;
+                try
+                {
+                    BuildIso(oscdimg, media, partialIso, work, arch, target, warnings, log);
+                }
+                // Windows' writer failing after hours of servicing: the media is kept as a folder, which write-iso turns into the ISO.
+                catch (ToolException ex) when (oscdimg == null)
+                {
+                    Fs.DeleteFileIfExists(partialIso);
+                    partialIso = null;
+                    notWritten = ex.Message;
+                }
+                if (notWritten != null)
                 {
                     var folder = Path.Combine(outDir, Path.GetFileNameWithoutExtension(isoName));
                     Fs.DeleteDirectoryIfExists(folder);
                     Directory.Move(media, folder);
                     manifest.IsoFile = Path.GetFileName(folder);
-                    manifest.Warnings.Add("ADK oscdimg.exe not found: produced a media folder instead of an ISO (not hash-checked).");
+                    manifest.Warnings.Add($"{notWritten} Produced a media folder instead of an ISO (not hash-checked).");
                     Json.WriteFile(folder + PackageIndex.ManifestSuffix, manifest);
                     PlaceBeside(folder, outDir, esuMaks, log);
-                    log.Warn($"Windows ADK Deployment Tools (oscdimg.exe) not found. Patched media folder: {folder}");
+                    log.Warn($"{notWritten} Patched media folder: {folder}. To make the ISO without building again: WindowsUpgradeTool write-iso /ISO \"{folder}\"");
                 }
                 else
                 {
-                    log.Step("Write the ISO");
-                    // Written under another name until it's verified: a failed write never leaves a half ISO under the real one,
-                    // and an earlier good build keeps its name, manifest and keys until then.
-                    partialIso = isoPath + ".partial";
-                    BuildIso(oscdimg, media, partialIso, work, arch, target, warnings, log);
                     log.Step("Verify the ISO");
                     manifest.IsoFile = isoName;
                     manifest.Sha256 = Fs.Sha256(partialIso, p => Ui.Progress("SHA-256", p));
@@ -715,15 +728,48 @@ namespace WindowsUpgradeTool.Flows
             return order;
         }
 
+        /// <summary>The ADK's oscdimg.exe: where the ADK says it's installed (KitsRoot10), else its default folder; null without it.</summary>
         internal static string FindOscdimg()
         {
+            var roots = new List<string>();
+            foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
+                using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                using (var key = machine.OpenSubKey(@"SOFTWARE\Microsoft\Windows Kits\Installed Roots"))
+                    if (key?.GetValue("KitsRoot10") is string root && root.Length > 0) roots.Add(root);
             var programFiles = Environment.GetEnvironmentVariable("ProgramFiles(x86)") ?? Environment.GetEnvironmentVariable("ProgramFiles");
-            foreach (var arch in new[] { "amd64", "x86", "arm64" })
-            {
-                var path = Path.Combine(programFiles, @"Windows Kits\10\Assessment and Deployment Kit\Deployment Tools", arch, @"Oscdimg\oscdimg.exe");
-                if (File.Exists(path)) return path;
-            }
+            roots.Add(Path.Combine(programFiles, @"Windows Kits\10"));
+            foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var arch in new[] { "amd64", "x86", "arm64" })
+                {
+                    var path = Path.Combine(root, @"Assessment and Deployment Kit\Deployment Tools", arch, @"Oscdimg\oscdimg.exe");
+                    if (File.Exists(path)) return path;
+                }
             return null;
+        }
+
+        /// <summary>
+        /// The media written as an ISO under .partial, hashed, then put in the ISO's place; the hash is returned. A failure
+        /// leaves no .partial and the ISO as it was.
+        /// </summary>
+        internal static string WriteVerifiedIso(string media, string iso, string work, string arch, Target target, List<string> warnings, Logger log)
+        {
+            var oscdimg = FindOscdimg();
+            var partial = iso + ".partial";
+            try
+            {
+                log.Step("Write the ISO");
+                BuildIso(oscdimg, media, partial, work, arch, target, warnings, log);
+                log.Step("Verify the ISO");
+                var sha = Fs.Sha256(partial, p => Ui.Progress("SHA-256", p));
+                Ui.EndProgress();
+                Fs.DeleteFileIfExists(iso);
+                File.Move(partial, iso);
+                return sha;
+            }
+            finally
+            {
+                Fs.DeleteFileIfExists(partial);
+            }
         }
 
         internal static void BuildIso(string oscdimg, string media, string isoPath, string work, string arch, Target target, List<string> warnings, Logger log)
@@ -739,6 +785,12 @@ namespace WindowsUpgradeTool.Flows
             Fs.DeleteFileIfExists(isoPath);
             log.Info("Writing the ISO…");
             var label = target == Target.Win11 ? "W11_26H2_" : "W10_22H2_";
+            if (oscdimg == null)
+            {
+                // No ADK: Windows' own writer. Without a boot order file, which only a DVD of an image over 4.5 GB needs.
+                IsoWriter.Write(media, isoPath, label + arch.ToUpperInvariant(), File.Exists(etfs) ? etfs : null, File.Exists(efi) ? efi : null, log);
+                return;
+            }
             var r = Proc.Run(oscdimg, $"-m -o -u2 -udfver102 -yo\"{order}\" -l{label}{arch.ToUpperInvariant()} {boot} \"{media}\" \"{isoPath}\"", log);
             if (r.ExitCode != 0)
             {

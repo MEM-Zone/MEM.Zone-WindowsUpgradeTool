@@ -111,6 +111,9 @@ namespace WindowsUpgradeTool.Gui
             TxtBuildResults.Text = !ResultsConfigured ? "Next to the tool · set in All Devices"
                 : _settings.ResultsKind == KindShare ? ResultsRoot + " · set in All Devices" : "Next to the tool on each device · set in All Devices";
             BtnLastBuild.Visibility = Show(_page == Page.BuildSetup && LastBuild() != null);
+            var mediaFolder = LastMediaFolder();
+            RowMediaFolder.Visibility = Show(mediaFolder != null);
+            if (mediaFolder != null) TxtMediaFolder.Text = $"The last build kept its media as a folder: {Path.GetFileName(mediaFolder)}";
             RefreshEsuReuse();
             RefreshBuildHero();
         }
@@ -219,7 +222,49 @@ namespace WindowsUpgradeTool.Gui
         private Page BuildPage() => _buildRunning ? Page.BuildRunning
             : _readyIso != null && File.Exists(_readyIso) ? Page.BuildReady : Page.BuildSetup;
 
-        private string LastBuild() => IsoIn(_out, built: true);
+        /// <summary>The newest build in the output folder, by its manifest: an ISO, or the media folder a build kept.</summary>
+        private string NewestBuild()
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(_out) || !Directory.Exists(_out)) return null;
+                return Directory.GetFiles(_out, "*" + PackageIndex.ManifestSuffix)
+                    .Select(m => new { Manifest = m, Media = m.Substring(0, m.Length - PackageIndex.ManifestSuffix.Length) })
+                    .Where(b => File.Exists(b.Media) || Directory.Exists(b.Media))
+                    .OrderByDescending(b => File.GetLastWriteTimeUtc(b.Manifest))
+                    .Select(b => b.Media)
+                    .FirstOrDefault();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>The newest build when it's an ISO: an older ISO isn't offered when the newest build is a folder.</summary>
+        private string LastBuild()
+        {
+            var build = NewestBuild();
+            return build != null && File.Exists(build) ? build : null;
+        }
+
+        private string LastMediaFolder()
+        {
+            var build = NewestBuild();
+            return build != null && Directory.Exists(build) ? build : null;
+        }
+
+        private void BtnWriteIso_Click(object sender, RoutedEventArgs e)
+        {
+            var folder = LastMediaFolder();
+            if (folder == null) return;
+            if (!SheetWindow.Ask(this, "Write the ISO from the media folder?",
+                    $"{Path.GetFileName(folder)} becomes {Path.GetFileName(BuiltMedia.IsoFor(folder))}, with its settings and keys, as the build " +
+                    "would have made it. Nothing is serviced again. The folder is removed once the ISO is verified.",
+                    "Write ISO", glyph: Glyph("GlyphInfo")))
+                return;
+            Start(new Options { Command = Command.WriteIso, Iso = folder });
+        }
 
         private void MsuFolder_Changed(object sender, RoutedEventArgs e)
         {

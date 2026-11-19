@@ -646,6 +646,19 @@
               </StackPanel>
             </DockPanel>
           </Border>
+          <!-- The last build kept its media as a folder: one step turns it into the ISO. -->
+          <Border x:Name="RowMediaFolder" Style="{StaticResource Group}" Margin="0,0,0,8" Visibility="Collapsed">
+            <Border Style="{StaticResource FirstRow}">
+              <DockPanel>
+                <Image Source="{StaticResource GlyphWarning}" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Write ISO" Margin="12,0,0,0" VerticalAlignment="Center" Click="BtnWriteIso_Click"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtMediaFolder" TextWrapping="Wrap"/>
+                  <TextBlock Text="Write ISO makes the ISO from it, with its settings and keys, without building again." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+          </Border>
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
