@@ -1297,7 +1297,14 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(Severity.Stop, Only(f => f.CpuModel = 94, "cpu").Severity, "Skylake");
             Assert.Equal(Severity.Stop, Only(f => f.InstalledRamBytes = 3 * Thresholds.GiB, "ram").Severity, "3 GB");
             Assert.Equal(Severity.Stop, Only(f => f.SystemDriveBytes = 32 * Thresholds.GiB, "storage").Severity, "32 GB");
-            Assert.Equal(Severity.Pass, Only(f => f.SystemDriveBytes = 60 * Thresholds.GiB, "storage").Severity, "a 64 GB disk as sold");
+            var short64 = Only(f => f.SystemDriveBytes = 64_000_000_000L - 1, "storage");
+            Assert.True(short64.Severity == Severity.Stop && short64.Detail.Contains("C: has 63.9 billion"), "just under 64 GB: " + short64.Detail);
+            var setupMinimum = Only(f => f.SystemDriveBytes = 64_000_000_000L, "storage");
+            Assert.True(setupMinimum.Severity == Severity.Warn && setupMinimum.Detail.Contains("Hardware Readiness"), "64 GB: Setup's minimum, under the script's");
+            Assert.Equal(Severity.Warn, Only(f => f.SystemDriveBytes = 64 * Thresholds.GiB - 1, "storage").Severity, "just under 64 GiB");
+            Assert.Equal(Severity.Pass, Only(f => f.SystemDriveBytes = 64 * Thresholds.GiB, "storage").Severity, "64 GiB");
+            Assert.True(Win11Rules.Evaluate(Tweak(f => f.SystemDriveBytes = 64_000_000_000L)).LikelyEligible, "the Windows 10 hint uses Setup's minimum");
+            Assert.True(!Win11Rules.Evaluate(Tweak(f => f.SystemDriveBytes = 64_000_000_000L - 1)).LikelyEligible, "below it, missing");
         }
 
         private static Win11Facts Tweak(Action<Win11Facts> change)

@@ -16,8 +16,13 @@ namespace WindowsUpgradeTool.Core
     public static class Win11Rules
     {
         public const long MinRamBytes = 4 * Thresholds.GiB;
-        /// <summary>Windows 11 asks for 64 GB of storage; a "64 GB" disk as sold holds 59.6 GiB, so 60 GiB is the floor.</summary>
-        public const long MinSystemDriveBytes = 60 * Thresholds.GiB;
+        /// <summary>
+        /// Windows 11's documented minimum, 64 GB, read as decimal (59.6 GiB). This is the size of C:, which on a disk sold as
+        /// "64 GB" is smaller still once the boot and recovery partitions are taken, so such a disk doesn't reach it.
+        /// </summary>
+        public const long MinSystemDriveBytes = 64_000_000_000L;
+        /// <summary>Microsoft's Hardware Readiness script wants C: at 64 GB counted in GiB ($MinOSDiskSizeGB = 64, Size / 1GB).</summary>
+        public const long ReadinessSystemDriveBytes = 64 * Thresholds.GiB;
 
         public static Win11Verdict Evaluate(Win11Facts f)
         {
@@ -99,8 +104,15 @@ namespace WindowsUpgradeTool.Core
             else
                 Add("ram", Severity.Pass, $"{Text.Gb(f.InstalledRamBytes)} of memory");
 
+            // Text.Gb counts in GiB; Windows 11's 64 GB is decimal, so the messages give C: in billions of bytes as well, rounded
+            // down so a C: just short of 64 billion doesn't read as 64.0.
+            var decimalGb = (System.Math.Floor(f.SystemDriveBytes / 1e8) / 10).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
             if (f.SystemDriveBytes < MinSystemDriveBytes)
-                Add("storage", Severity.Stop, $"C: is {Text.Gb(f.SystemDriveBytes)}", "Windows 11 needs a 64 GB system drive.");
+                Add("storage", Severity.Stop, $"C: is {Text.Gb(f.SystemDriveBytes)}",
+                    $"Windows 11 needs a 64 GB system drive (64 billion bytes); C: has {decimalGb} billion. Extend C: if its disk has room; otherwise this device stays on Windows 10.");
+            else if (f.SystemDriveBytes < ReadinessSystemDriveBytes)
+                Add("storage", Severity.Warn, $"C: is {Text.Gb(f.SystemDriveBytes)}",
+                    $"Above Windows 11's 64 GB minimum ({decimalGb} billion bytes), but under the 64 GiB (68.7 billion bytes) Microsoft's Hardware Readiness script checks for, so that script reports this device as not ready. If Setup stops on storage, extend C:.");
             else
                 Add("storage", Severity.Pass, $"C: is {Text.Gb(f.SystemDriveBytes)}");
 
