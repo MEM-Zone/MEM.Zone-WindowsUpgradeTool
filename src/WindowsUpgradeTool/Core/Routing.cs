@@ -99,19 +99,15 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>
         /// Every Windows 10 source takes the full-media lane: the 26H2 enablement package can't move Windows 10 to Windows 11,
-        /// and a device already on 26H2 isn't a Windows 10 source. Home becomes Pro with a typed key; LTSB/LTSC has no
-        /// in-place path to Windows 11.
+        /// and a device already on 26H2 isn't a Windows 10 source. Home becomes Pro with a typed key. LTSC becomes Windows 11
+        /// Enterprise: Microsoft supports LTSC to the General Availability channel in place "when upgrading to the same or a
+        /// newer build", with setup.exe /pkey and a GA key so apps stay (Windows upgrade paths); Windows 11's minimum source,
+        /// 2004, leaves LTSC 2021 the only one that qualifies.
         /// </summary>
         private static RouteDecision RouteWin11(RouteDecision route)
         {
-            if (route.Family == Family.Ltsc)
-            {
-                route.Lane = Lane.None;
-                route.Summary = "LTSB/LTSC can't be upgraded to Windows 11";
-                return route;
-            }
             route.Lane = Lane.Iso;
-            route.TargetEdition = route.Family == Family.Enterprise ? "Enterprise" : "Professional";
+            route.TargetEdition = route.Family == Family.Enterprise || route.Family == Family.Ltsc ? "Enterprise" : "Professional";
             switch (route.Family)
             {
                 case Family.Home:
@@ -121,6 +117,10 @@ namespace WindowsUpgradeTool.Core
                 case Family.Pro:
                     route.VolumeKey = Keys.ProGvlk;
                     route.Summary = "ISO upgrade to Windows 11 26H2, Pro with the Pro KMS client key";
+                    break;
+                case Family.Ltsc:
+                    route.VolumeKey = Keys.EnterpriseGvlk;
+                    route.Summary = "ISO upgrade to Windows 11 26H2, LTSC → Enterprise with the Enterprise KMS client key";
                     break;
                 default:
                     route.VolumeKey = Keys.EnterpriseGvlk;

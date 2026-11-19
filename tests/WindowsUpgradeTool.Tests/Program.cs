@@ -1211,7 +1211,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(Keys.ProGvlk, pro.VolumeKey, "same Pro KMS key");
             var enterprise = Routing.Route(Device("Enterprise", 19044, 2006), Win11Media(), Target.Win11);
             Assert.True(enterprise.Lane == Lane.Iso && enterprise.VolumeKey == Keys.EnterpriseGvlk && enterprise.TargetEdition == "Enterprise", "Enterprise stays");
-            Assert.Equal(Lane.None, Routing.Route(Device("EnterpriseS", 19044, 5000), Win11Media(), Target.Win11).Lane, "LTSC has no path");
+            var ltsc = Routing.Route(Device("EnterpriseS", 19044, 5000), Win11Media(), Target.Win11);
+            Assert.True(ltsc.Lane == Lane.Iso && ltsc.TargetEdition == "Enterprise", "LTSC goes to Windows 11 Enterprise, as Microsoft documents LTSC to GA");
             Assert.Equal(Lane.FinishOnly, Routing.Route(Device("Professional", 19045), Media()).Lane, "Windows 10 routing unchanged");
         }
 
@@ -1256,11 +1257,16 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!Evaluate(Device(), Media()).Checks.Any(c => c.Id == "target"), "matching media adds nothing");
         }
 
-        public static void PreflightWin11LtscStops()
+        public static void PreflightWin11LtscGoesToEnterprise()
         {
+            // Microsoft: LTSC to the General Availability channel in place, to the same or a newer build, with /pkey.
             var r = Evaluate(Win11Device("EnterpriseS", 19044, 5000), Win11Media(), ToWin11);
-            Assert.True(Has(r, "edition", Severity.Stop), "LTSC can't go to Windows 11");
-            Assert.True(!r.CanProceed, "blocked");
+            Assert.True(!Has(r, "edition", Severity.Stop), "LTSC 2021 can go to Windows 11");
+            Assert.True(r.Route.Lane == Lane.Iso && r.Route.TargetEdition == "Enterprise" && r.Route.VolumeKey == Keys.EnterpriseGvlk,
+                "as Enterprise, with the Enterprise KMS client key so apps stay: " + r.Route.Summary);
+            Assert.True(Has(r, "ltsc", Severity.Warn), "says it leaves LTSC's lifecycle while LTSC 2021 is still supported");
+            var older = Evaluate(Win11Device("EnterpriseS", 17763, 5000), Win11Media(), ToWin11);
+            Assert.True(Has(older, "oslevel", Severity.Stop), "LTSC 2019 is below Windows 11's minimum source, 2004");
         }
 
         public static void Win11HardwareChecksAndFixes()

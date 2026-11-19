@@ -56,18 +56,16 @@ namespace WindowsUpgradeTool.Core
             if (route.Family == Family.Other)
                 Add("edition", Severity.Stop, $"Edition '{d.EditionId}' not in scope",
                     "Supported: Home (Core), Pro, Enterprise, LTSB/LTSC. Education, N, Single Language, China and IoT editions are not handled.");
-            else if (win11 && route.Family == Family.Ltsc)
-                Add("edition", Severity.Stop, $"{Routing.LtscRelease(d.Build)} can't be upgraded to Windows 11",
-                    "LTSB/LTSC has no in-place path to Windows 11. Choose the Windows 10 target (Enterprise 22H2), or install Windows 11 clean.");
             else
                 Add("edition", Severity.Info, $"{d.EditionId} → {route.TargetEdition} {Targets.Release(target)}", route.Summary);
 
-            if (!win11 && route.Family == Family.Ltsc)
+            if (route.Family == Family.Ltsc)
             {
                 var end = Routing.LtscSupportEnd(d.Build);
                 if (end != null)
                     Add("ltsc", Severity.Warn, $"{Routing.LtscRelease(d.Build)} is still supported until {end}",
-                        "Upgrading moves it to Enterprise 22H2, which needs paid ESU for updates.");
+                        win11 ? "Upgrading moves it to Windows 11 Enterprise 26H2, the General Availability channel: feature updates every year instead of LTSC's ten years."
+                              : "Upgrading moves it to Enterprise 22H2, which needs paid ESU for updates.");
             }
 
             bool mediaOk = m != null && m.LoadError == null && m.HashMatches != false;
