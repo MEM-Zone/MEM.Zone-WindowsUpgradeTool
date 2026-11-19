@@ -539,6 +539,12 @@ namespace WindowsUpgradeTool.Gui
                 list.Children.Add(SheetWindow.Row(radio, choices.Count == 1));
             }
             var typed = new TextBox { Style = (Style)FindResource("Field"), Width = 60 };
+            var bootEx = new CheckBox
+            {
+                Content = "For devices with Secure Boot's 2023 certificate (KB5025885): add this PC's 2023-signed boot manager",
+                Margin = new Thickness(2, 12, 0, 0),
+                ToolTip = "Firmware with the boot manager revocations starts only that boot manager; firmware without the 2023 certificate can't start it.",
+            };
             var confirm = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(typed, Dock.Right);
             confirm.Children.Add(typed);
@@ -554,6 +560,7 @@ namespace WindowsUpgradeTool.Gui
                         new KeyValuePair<string, string>("Holds", "Windows only: no tool, keys or settings"),
                         new KeyValuePair<string, string>("Boots", "UEFI and legacy BIOS (FAT32, the image split in parts)"),
                     }),
+                    bootEx,
                     confirm,
                 },
             };
@@ -569,7 +576,7 @@ namespace WindowsUpgradeTool.Gui
                             ? null : $"Type {letter} to confirm that {letter}: may be erased.";
                     }))
                 return;
-            Start(new Options { Command = Command.BootStick, Iso = _readyIso, Drive = letter, Yes = true });
+            Start(new Options { Command = Command.BootStick, Iso = _readyIso, Drive = letter, Yes = true, BootEx = bootEx.IsChecked == true });
         }
     }
 }

@@ -34,6 +34,8 @@ namespace WindowsUpgradeTool.Core
         public string ShareName { get; set; }
         public bool IgnoreWarnings { get; set; }
         public bool Yes { get; set; }
+        /// <summary>boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (bcdboot /bootex, KB5025885).</summary>
+        public bool BootEx { get; set; }
         public bool NoRestart { get; set; }
         public string Out { get; set; }
         public string MsuFolder { get; set; }
@@ -94,7 +96,7 @@ Usage:
                                                                           from this computer (default C:\WindowsUpgradeTool as
                                                                           WindowsUpgradeTool$); devices report to its Results folder
   WindowsUpgradeTool stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
-  WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/Yes]              Emergency only: erase the stick and make it boot Windows Setup
+  WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
   WindowsUpgradeTool patch-iso /ISO <stock 22H2 or 26H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
                                /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                                [/NoDotNet] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
@@ -133,6 +135,8 @@ Usage:
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.
   /MsuFolder      A folder of .msu packages, for networks without the Catalog. Windows 11: one cumulative update with its
                   checkpoints and nothing else, as Microsoft requires; the Catalog, when reachable, confirms the checkpoints.
+  /BootEx        boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (KB5025885), for devices
+                  with Secure Boot's 2023 certificate; devices without it don't start such a stick.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
@@ -179,6 +183,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "reflectdrivers": if (!Value(args, ref i, out var drivers)) return Missing(o, a); o.ReflectDrivers = drivers; break;
                     case "yes": case "y": o.Yes = true; break;
                     case "norestart": o.NoRestart = true; break;
+                    case "bootex": o.BootEx = true; break;
                     case "out": if (!Value(args, ref i, out var output)) return Missing(o, a); o.Out = output; break;
                     case "msufolder": if (!Value(args, ref i, out var msu)) return Missing(o, a); o.MsuFolder = msu; break;
                     case "nocatalog": o.NoCatalog = true; break;
@@ -263,6 +268,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (!o.FromMicrosoft && (o.Language != null || o.Arch != null)) return "/Language and /Arch need /FromMicrosoft.";
             if (o.Command == Command.PatchIso && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required for patch-iso.";
             if ((o.Command == Command.Stick || o.Command == Command.BootStick) && o.Drive == null) return "/Drive is required: the stick's letter.";
+            if (o.BootEx && o.Command != Command.BootStick) return "/BootEx applies to boot-stick.";
             if (o.Command == Command.ExportLogs && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required: the .zip to write.";
             if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";

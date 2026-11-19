@@ -159,6 +159,7 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
                 var bootsect = Path.Combine(mounted.Root, @"boot\bootsect.exe");
                 var boot = Proc.Run(bootsect, $"/nt60 {o.Drive}: /force /mbr", log);
                 if (boot.ExitCode != 0) log.Warn($"bootsect returned {boot.Hex}: legacy BIOS may not start the stick; UEFI does.");
+                if (o.BootEx) AddBootManager2023(root, o.Drive, log);
             }
             log.Success($"Bootable stick ready on {o.Drive}:. For emergencies: a clean install doesn't keep apps, files or settings.");
             return ExitCode.Ok;
@@ -189,6 +190,27 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
             var kit = new List<string> { Paths.RunningExe, iso, manifest };
             if (File.Exists(iso + PackageIndex.EsuSuffix)) kit.Add(iso + PackageIndex.EsuSuffix);
             return kit;
+        }
+
+        /// <summary>
+        /// KB5025885's "Updating Windows install media": this PC's boot manager signed with Windows UEFI CA 2023 goes onto the
+        /// stick with bcdboot /bootex, the stick's own BCD kept around it, exactly as Microsoft lists. Firmware with the boot
+        /// manager revocations starts only such a boot manager; firmware without the 2023 certificate can't start it, hence
+        /// an option. This PC needs the latest updates, which bring the 2023-signed files (Windows\Boot\EFI_EX).
+        /// </summary>
+        private static void AddBootManager2023(string root, string drive, Logger log)
+        {
+            log.Step("Add the 2023-signed boot manager");
+            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            if (!Directory.Exists(Path.Combine(windows, @"Boot\EFI_EX")))
+                throw new ToolException(@"This PC has no boot manager signed with Windows UEFI CA 2023 (Windows\Boot\EFI_EX): install the latest Windows updates here, as KB5025885 requires, then make the stick again.");
+            var bcd = Path.Combine(root, @"EFI\Microsoft\Boot\BCD");
+            if (!File.Exists(bcd)) throw new ToolException(@"The stick has no EFI\Microsoft\Boot\BCD to keep: the copy isn't complete.");
+            File.Copy(bcd, bcd + ".BAK", true);
+            var r = Proc.Run(Path.Combine(Paths.System32, "bcdboot.exe"), $"\"{windows}\" /f UEFI /s {drive}: /bootex", log);
+            File.Copy(bcd + ".BAK", bcd, true);
+            if (r.ExitCode != 0) throw new ToolException($"bcdboot couldn't add the boot manager ({r.Hex}): {r.Tail()}");
+            log.Info("  boot manager signed with Windows UEFI CA 2023 added; devices without that certificate won't start this stick");
         }
 
         /// <summary>

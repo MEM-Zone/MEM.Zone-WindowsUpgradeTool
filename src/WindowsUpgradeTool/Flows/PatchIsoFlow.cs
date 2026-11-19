@@ -143,6 +143,8 @@ namespace WindowsUpgradeTool.Flows
                 if (updateWinRe) plan.Add("Update the recovery environment");
                 plan.AddRange(selected.Select(i => "Service " + Targets.ProductName(target, i.EditionId)));
                 plan.Add("Recompress the images");
+                bool updateBoot = (packages.Find(PackageRoles.BaseLcu) ?? packages.Find(PackageRoles.LatestLcu)) != null;
+                if (updateBoot) plan.Add("Update the boot image");
                 if (updateSetup) plan.Add("Update Setup");
                 plan.AddRange(new[] { "Add the post-install updates", "Write the ISO", "Verify the ISO" });
                 log.Plan(plan);
@@ -193,6 +195,7 @@ namespace WindowsUpgradeTool.Flows
                 Fs.DeleteFileIfExists(Path.Combine(media, @"sources\install.wim"));
                 File.Move(final, Path.Combine(media, @"sources\install.wim"));
 
+                if (updateBoot) UpdateBootImage(media, packages, updates, work, mount, applied, warnings, log);
                 if (updateSetup) UpdateSetup(media, target, packages, updates, work, applied, log);
 
                 log.Step("Add the post-install updates");
@@ -471,6 +474,107 @@ namespace WindowsUpgradeTool.Flows
         /// here, so setup.exe stays the media's own: it must match the one in boot.wim (Microsoft copies that one back too).
         /// From 24H2 Microsoft copies setuphost.exe back as well, and the Windows 11 Setup DU carries its own: both stay the media's.
         /// </summary>
+        /// <summary>
+        /// WinPE (boot.wim), as Microsoft's media script does: the cumulative update into each image (Windows 10's
+        /// KB5066791, Windows 11's newest with its checkpoints), clean-up, export; then from the Setup image its setup.exe
+        /// and setuphost.exe, which must match boot.wim, and the serviced boot manager, copied onto the media. An upgrade
+        /// from the running Windows never starts boot.wim; the bootable stick does, and firmware with Secure Boot's boot
+        /// manager revocations (KB5025885) refuses media built before the January 2025 updates. A copy is serviced, so a
+        /// failure leaves the media's boot.wim and boot files as they were, with a warning.
+        /// </summary>
+        private static void UpdateBootImage(string media, PackageIndex packages, string updates, string work, string mount,
+            List<string> applied, List<string> warnings, Logger log)
+        {
+            var lcu = packages.Find(PackageRoles.BaseLcu) ?? packages.Find(PackageRoles.LatestLcu);
+            var bootWim = Path.Combine(media, @"sources\boot.wim");
+            if (!File.Exists(bootWim))
+            {
+                log.Step("Update the boot image");
+                warnings.Add(@"Boot image not updated: the media has no sources\boot.wim.");
+                return;
+            }
+            int count = MediaAccess.ReadImages(bootWim, log).Count;
+            // Each image: mount, the update, clean-up, save; then each one's export.
+            log.Step("Update the boot image", count * 5);
+            var copy = Path.Combine(work, "boot.wim");
+            var updated = Path.Combine(work, "boot-updated.wim");
+            var files = Path.Combine(work, "winpe-files");
+            Fs.DeleteFileIfExists(updated);
+            Fs.DeleteDirectoryIfExists(files);
+            Directory.CreateDirectory(files);
+            File.Copy(bootWim, copy, true);
+            File.SetAttributes(copy, FileAttributes.Normal);
+            try
+            {
+                for (int index = 1; index <= count; index++)
+                {
+                    Directory.CreateDirectory(mount);
+                    Dism($"/Mount-Image /ImageFile:\"{copy}\" /Index:{index} /MountDir:\"{mount}\"", log);
+                    bool committed = false;
+                    try
+                    {
+                        var add = $"/Image:\"{mount}\" /Add-Package /PackagePath:\"{Path.Combine(updates, lcu.File)}\"";
+                        var r = Proc.Dism(add, log);
+                        // Microsoft's script meets 0x8007007E on WinPE's servicing-stack pass and adds the update once more.
+                        if (r.Code == 0x8007007E) r = Proc.Dism(add, log);
+                        if (r.ExitCode != 0 && r.ExitCode != 3010 && r.Code != 0x800F081E)
+                            throw new ToolException($"image {index}: {lcu.Title} failed ({r.Hex}): {r.Tail(2)}");
+                        var cleanup = Proc.Dism($"/Image:\"{mount}\" /Cleanup-Image /StartComponentCleanup /ResetBase /Defer", log);
+                        if (cleanup.ExitCode != 0) warnings.Add($"Boot image {index}: clean-up returned {cleanup.Hex}.");
+                        // The last image is Setup's: its Setup files and boot manager go onto the media.
+                        if (index == count)
+                            foreach (var name in new[] { @"sources\setup.exe", @"sources\setuphost.exe", @"Windows\Boot\EFI\bootmgfw.efi", @"Windows\Boot\EFI\bootmgr.efi", @"Windows\Boot\EFI\boot.stl" })
+                            {
+                                var file = Path.Combine(mount, name);
+                                if (File.Exists(file)) File.Copy(file, Path.Combine(files, Path.GetFileName(file)), true);
+                            }
+                        Dism($"/Unmount-Image /MountDir:\"{mount}\" /Commit", log);
+                        committed = true;
+                    }
+                    finally
+                    {
+                        if (!committed)
+                            using (Cancellation.Recovering())
+                                Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
+                    }
+                }
+                for (int index = 1; index <= count; index++)
+                    Dism($"/Export-Image /SourceImageFile:\"{copy}\" /SourceIndex:{index} /DestinationImageFile:\"{updated}\"{(index == count ? " /Bootable" : "")}", log);
+            }
+            catch (ToolException ex)
+            {
+                warnings.Add("Boot image not updated: " + ex.Message);
+                log.Warn("  Boot image not updated: " + ex.Message);
+                return;
+            }
+
+            File.Copy(updated, bootWim, true);
+            var sources = Path.Combine(media, "sources");
+            foreach (var name in new[] { "setup.exe", "setuphost.exe" })
+                if (File.Exists(Path.Combine(files, name)) && File.Exists(Path.Combine(sources, name))) File.Copy(Path.Combine(files, name), Path.Combine(sources, name), true);
+            // Microsoft's script: every bootmgfw / boot<arch>.efi gets the serviced bootmgfw.efi, bootmgr.efi its own, and boot.stl.
+            foreach (var efi in Directory.GetFiles(media, "b*.efi", SearchOption.AllDirectories))
+            {
+                var name = Path.GetFileName(efi).ToLowerInvariant();
+                var source = name == "bootmgr.efi" ? "bootmgr.efi"
+                    : name == "bootmgfw.efi" || name == "bootx64.efi" || name == "bootia32.efi" || name == "bootaa64.efi" ? "bootmgfw.efi" : null;
+                if (source != null && File.Exists(Path.Combine(files, source)))
+                {
+                    File.SetAttributes(efi, FileAttributes.Normal);
+                    File.Copy(Path.Combine(files, source), efi, true);
+                }
+            }
+            if (File.Exists(Path.Combine(files, "boot.stl")))
+            {
+                var stl = Path.Combine(media, @"efi\microsoft\boot\boot.stl");
+                Directory.CreateDirectory(Path.GetDirectoryName(stl));
+                if (File.Exists(stl)) File.SetAttributes(stl, FileAttributes.Normal);
+                File.Copy(Path.Combine(files, "boot.stl"), stl, true);
+            }
+            applied.Add($"WinPE:KB{lcu.Kb}");
+            log.Info($"  boot image, Setup files and boot manager updated with {lcu.Title}");
+        }
+
         private static void UpdateSetup(string media, Target target, PackageIndex packages, string updates, string work, List<string> applied, Logger log)
         {
             log.Step("Update Setup");
