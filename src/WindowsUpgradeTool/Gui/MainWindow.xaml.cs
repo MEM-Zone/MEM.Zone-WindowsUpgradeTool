@@ -128,6 +128,7 @@ namespace WindowsUpgradeTool.Gui
         {
             _launch = launch;
             InitializeComponent();
+            FocusCues.Track(this);
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
             LstDeviceSteps.ItemsSource = _steps;

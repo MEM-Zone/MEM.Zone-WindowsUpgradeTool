@@ -15,6 +15,7 @@ namespace WindowsUpgradeTool.Gui
         private SheetWindow(string title, string message, string action, SheetRole role, ImageSource glyph, UIElement body, Func<string> validate, string cancel)
         {
             InitializeComponent();
+            FocusCues.Track(this);
             _validate = validate;
             Title = title;
             TxtTitle.Text = title;

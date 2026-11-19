@@ -5,7 +5,8 @@
     Colours meet 4.5:1 for text on their backgrounds.
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:gui="clr-namespace:WindowsUpgradeTool.Gui">
 
   <SolidColorBrush x:Key="Label" Color="#1D1D1F"/>
   <SolidColorBrush x:Key="Secondary" Color="#6E6E73"/>
@@ -269,7 +270,13 @@
     <Setter Property="Control.Template">
       <Setter.Value>
         <ControlTemplate>
-          <Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="#990063D1" StrokeThickness="3" SnapsToDevicePixels="True"/>
+          <!-- Keyboard navigation only (FocusCues): a click never leaves a ring behind. -->
+          <Rectangle x:Name="Ring" Margin="-3" RadiusX="8" RadiusY="8" Stroke="#990063D1" StrokeThickness="3" SnapsToDevicePixels="True" Visibility="Collapsed"/>
+          <ControlTemplate.Triggers>
+            <Trigger Property="gui:FocusCues.Keyboard" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
