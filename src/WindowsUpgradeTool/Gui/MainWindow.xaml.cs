@@ -146,6 +146,7 @@ namespace WindowsUpgradeTool.Gui
             _launch = launch;
             InitializeComponent();
             FocusCues.Track(this);
+            foreach (var box in new[] { PwdProKey, PwdEsu1, PwdEsu2, PwdEsu3 }) KeyFields.Attach(box);
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
             LstDeviceSteps.ItemsSource = _steps;

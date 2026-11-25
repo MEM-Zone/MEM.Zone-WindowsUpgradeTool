@@ -695,7 +695,8 @@ namespace WindowsUpgradeTool.Gui
             var rows = new StackPanel();
             for (int year = stored.Count + 1; year <= 3; year++)
             {
-                var box = new PasswordBox { Style = (Style)FindResource("SecretField"), Width = 260 };
+                var box = new PasswordBox { Style = (Style)FindResource("KeyField"), Width = 260 };
+                KeyFields.Attach(box);
                 System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} MAK");
                 var row = new DockPanel();
                 DockPanel.SetDock(box, Dock.Right);

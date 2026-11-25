@@ -411,7 +411,7 @@
                 <StackPanel x:Name="PnlOptions" Visibility="Collapsed">
                 <Border Style="{StaticResource Row}">
                   <DockPanel>
-                    <PasswordBox x:Name="PwdProKey" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="250" AutomationProperties.Name="Pro key"/>
+                    <PasswordBox x:Name="PwdProKey" DockPanel.Dock="Right" Style="{StaticResource KeyField}" Width="250" AutomationProperties.Name="Pro key"/>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock Text="Pro key"/>
                       <TextBlock x:Name="TxtProKeyHint" Style="{StaticResource Sub}"/>
@@ -798,19 +798,19 @@
                   <StackPanel x:Name="PnlEsuKeys">
                     <Border Style="{StaticResource Row}">
                       <DockPanel>
-                        <PasswordBox x:Name="PwdEsu1" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="260" AutomationProperties.Name="Year 1 MAK"/>
+                        <PasswordBox x:Name="PwdEsu1" DockPanel.Dock="Right" Style="{StaticResource KeyField}" Width="260" AutomationProperties.Name="Year 1 MAK"/>
                         <TextBlock Text="Year 1 MAK" VerticalAlignment="Center"/>
                       </DockPanel>
                     </Border>
                     <Border Style="{StaticResource Row}">
                       <DockPanel>
-                        <PasswordBox x:Name="PwdEsu2" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="260" AutomationProperties.Name="Year 2 MAK"/>
+                        <PasswordBox x:Name="PwdEsu2" DockPanel.Dock="Right" Style="{StaticResource KeyField}" Width="260" AutomationProperties.Name="Year 2 MAK"/>
                         <TextBlock Text="Year 2 MAK" VerticalAlignment="Center"/>
                       </DockPanel>
                     </Border>
                     <Border Style="{StaticResource Row}">
                       <DockPanel>
-                        <PasswordBox x:Name="PwdEsu3" DockPanel.Dock="Right" Style="{StaticResource SecretField}" Width="260" AutomationProperties.Name="Year 3 MAK"/>
+                        <PasswordBox x:Name="PwdEsu3" DockPanel.Dock="Right" Style="{StaticResource KeyField}" Width="260" AutomationProperties.Name="Year 3 MAK"/>
                         <TextBlock Text="Year 3 MAK" VerticalAlignment="Center"/>
                       </DockPanel>
                     </Border>

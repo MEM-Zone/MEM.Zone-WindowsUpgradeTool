@@ -605,6 +605,37 @@
       </Setter.Value>
     </Setter>
   </Style>
+
+  <!-- A product key field: while it isn't being typed in, a whole key shows with only its last group (KeyFields sets Tag and
+       hides the dots), so the operator can tell which key is there. A partial key, or a focused field, shows the usual dots. -->
+  <Style x:Key="KeyField" TargetType="PasswordBox" BasedOn="{StaticResource SecretField}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="PasswordBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+            <Grid>
+              <ScrollViewer x:Name="PART_ContentHost" Padding="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"
+                            HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+              <TextBlock x:Name="Masked" Text="{TemplateBinding Tag}" Foreground="{StaticResource Label}" Margin="8,0" VerticalAlignment="Center"
+                         IsHitTestVisible="False"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="{x:Null}">
+              <Setter TargetName="Masked" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              <Setter TargetName="Masked" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource FieldDisabled}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="LogBox" TargetType="TextBox">
     <Setter Property="IsReadOnly" Value="True"/>
     <Setter Property="FontFamily" Value="Consolas"/>
