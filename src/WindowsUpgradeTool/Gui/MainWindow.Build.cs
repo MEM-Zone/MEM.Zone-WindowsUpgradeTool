@@ -545,18 +545,22 @@ namespace WindowsUpgradeTool.Gui
                     : stored == 0 ? "No keys"
                     : (stored == 1 ? "Year 1 key" : $"Year 1–{stored} keys")
                       + (stored + 1 == yearNow ? $" · Year {yearNow} key missing" : stored < yearNow ? $" · Year {stored + 1}–{yearNow} keys missing" : "");
-                BtnAddKeys.Content = keysProblem != null || stored == null ? "Fix Keys…" : "Add Keys…";
-                // Every year so far is there and right: nothing to add until the next year starts.
-                BtnAddKeys.Visibility = Show(stored == null || keysProblem != null || stored < Math.Max(1, yearNow));
+                // Always there: with every year so far in place, the keys can still be edited.
+                BtnAddKeys.Content = keysProblem != null || stored == null ? "Fix Keys…" : stored < Math.Max(1, yearNow) ? "Add Keys…" : "Edit Keys…";
                 // _esuCheck is this ISO's: EsuUpdatesValue above starts a new check when the ISO changes.
                 TxtEsuUpdatesStatus.Text = _esuCheck == null ? "Checking…"
                     : _esuCheck.UpToDate == true ? "Up to date"
                     : _esuCheck.UpToDate == false ? "Newer from Microsoft"
                     : "Couldn't check with Microsoft";
+                // Greyed while there's nothing newer to get; enabled while checking or when the check couldn't tell.
+                BtnGetUpdates.IsEnabled = _esuCheck?.UpToDate != true;
+                BtnGetUpdates.ToolTip = BtnGetUpdates.IsEnabled ? null : "The ISO already has the newest ESU updates.";
             }
             // The boot image matters to the emergency stick only: updated in the build, afterwards, or not at all.
             TxtBootImage.Text = bootUpdated ? "Updated for Secure Boot's boot manager changes" : "Not updated (only the emergency stick needs it)";
-            BtnUpdateBoot.Visibility = Show(manifest != null && !bootUpdated);
+            BtnUpdateBoot.Visibility = Show(manifest != null);
+            BtnUpdateBoot.IsEnabled = !bootUpdated;
+            BtnUpdateBoot.ToolTip = bootUpdated ? "The boot image already has the update." : null;
 
             var share = RememberedShare();
             RowUpdateShare.Visibility = Show(share != null);
@@ -891,7 +895,8 @@ namespace WindowsUpgradeTool.Gui
             var rows = new StackPanel();
             var keysNote = SheetWindow.Note("");
             // Adding types the years after the stored ones; replacing types every year again, for a key in the wrong year.
-            var replace = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = keysProblem != null, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            bool editing = sender == BtnAddKeys && stored.Count >= yearNow;
+            var replace = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = keysProblem != null || editing, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             System.Windows.Automation.AutomationProperties.SetName(replace, "Replace all keys");
             void KeyBoxes()
             {
@@ -902,13 +907,15 @@ namespace WindowsUpgradeTool.Gui
                     var box = new PasswordBox { Style = (Style)FindResource("KeyField"), Width = 260 };
                     KeyFields.Attach(box);
                     System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} key");
+                    // Replacing starts from the stored keys (each shown by its last group): only a wrong one is retyped.
+                    if (replace.IsChecked == true && year <= stored.Count) box.Password = stored[year - 1];
                     boxes.Add(box);
                     rows.Children.Add(SheetWindow.Field($"Year {year} key", box, boxes.Count == 1));
                 }
                 rows.Visibility = boxes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-                keysNote.Text = keysProblem != null ? keysProblem + " Type every year's key again."
+                keysNote.Text = keysProblem != null ? keysProblem + " Retype the wrong key below."
                     : boxes.Count == 0 ? $"The keys for every year so far (Year 1–{stored.Count}) are beside the ISO."
-                    : replace.IsChecked == true ? "Type each year's own key, Year 1 first. They replace the keys beside the ISO."
+                    : replace.IsChecked == true ? "Each year shows its stored key's last group. Retype the ones to change; they replace the keys beside the ISO."
                     : $"Year {yearNow} is in effect now. Type only the years after the ones beside the ISO.";
             }
             replace.Click += (s, a) => KeyBoxes();
@@ -962,7 +969,13 @@ namespace WindowsUpgradeTool.Gui
                     {
                         added = boxes.Select(b => b.Password.Trim()).ToList();
                         while (added.Count > 0 && added[added.Count - 1].Length == 0) added.RemoveAt(added.Count - 1);
-                        if (replace.IsChecked == true) return EsuBlob.Problem(added);
+                        if (replace.IsChecked == true)
+                        {
+                            bool unchanged = added.Select(Keys.Normalize).SequenceEqual(stored.Take(yearNow).Select(Keys.Normalize)) && stored.Count <= yearNow;
+                            if (unchanged && _esuSheetSwitch.IsChecked != true) return "Nothing changed: retype a key, or turn on Get the newest updates.";
+                            if (unchanged) added = new List<string>();
+                            return added.Count == 0 ? null : EsuBlob.Problem(added);
+                        }
                         if (added.Count == 0) return _esuSheetSwitch.IsChecked == true ? null : "Type a key, or turn on Get the newest updates.";
                         EsuRefresh.AddKeys(stored, added, out var problem);
                         return problem;

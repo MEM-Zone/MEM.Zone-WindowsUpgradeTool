@@ -1022,9 +1022,15 @@
                 <ColumnDefinition Width="20"/>
                 <ColumnDefinition Width="*"/>
               </Grid.ColumnDefinitions>
-              <StackPanel>
+              <!-- The folder and the ways to deploy it share a row, so their boxes are always the same height. -->
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
                 <TextBlock x:Name="TxtKitHeader" Style="{StaticResource SectionHeader}"/>
-                <Border Style="{StaticResource Group}">
+                <Border Grid.Row="1" Style="{StaticResource Group}">
                   <ItemsControl x:Name="LstKit" Margin="0,-1,0,0">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
@@ -1039,8 +1045,8 @@
                   </ItemsControl>
                 </Border>
                 <!-- Changes to this ISO without building again; the ESU rows are for Windows 10 builds only. -->
-                <TextBlock Text="Maintain This Build" Style="{StaticResource SectionHeader}"/>
-                <Border Style="{StaticResource Group}">
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="Maintain This Build" Style="{StaticResource SectionHeader}"/>
+                <Border Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource Group}">
                   <StackPanel Margin="0,-1,0,0">
                     <Border x:Name="RowEsuKeys" Style="{StaticResource Row}">
                       <DockPanel>
@@ -1053,7 +1059,8 @@
                     </Border>
                     <Border x:Name="RowEsuUpdates" Style="{StaticResource Row}">
                       <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Get Updates…" Margin="12,0,0,0" Click="BtnUpdateEsu_Click"/>
+                        <Button x:Name="BtnGetUpdates" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Get Updates…" Margin="12,0,0,0" Click="BtnUpdateEsu_Click"
+                                ToolTipService.ShowOnDisabled="True"/>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="ESU updates"/>
                           <TextBlock x:Name="TxtEsuUpdatesStatus" Style="{StaticResource Sub}"/>
@@ -1062,7 +1069,8 @@
                     </Border>
                     <Border Style="{StaticResource Row}">
                       <DockPanel>
-                        <Button x:Name="BtnUpdateBoot" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Update Boot Image…" Margin="12,0,0,0" Click="BtnUpdateBoot_Click"/>
+                        <Button x:Name="BtnUpdateBoot" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Update Boot Image…" Margin="12,0,0,0" Click="BtnUpdateBoot_Click"
+                                ToolTipService.ShowOnDisabled="True"/>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Boot image"/>
                           <TextBlock x:Name="TxtBootImage" Style="{StaticResource Sub}"/>
@@ -1071,10 +1079,8 @@
                     </Border>
                   </StackPanel>
                 </Border>
-              </StackPanel>
-              <StackPanel Grid.Column="2">
-                <TextBlock Text="Deploy" Style="{StaticResource SectionHeader}"/>
-                <Border Style="{StaticResource Group}">
+                <TextBlock Grid.Column="2" Text="Deploy" Style="{StaticResource SectionHeader}"/>
+                <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource Group}">
                   <StackPanel Margin="0,-1,0,0">
                     <Border x:Name="RowUpdateShare" Style="{StaticResource Row}" MinHeight="64">
                       <DockPanel>
@@ -1123,7 +1129,6 @@
                     </Border>
                   </StackPanel>
                 </Border>
-              </StackPanel>
             </Grid>
           </StackPanel>
         </ScrollViewer>
