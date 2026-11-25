@@ -315,7 +315,7 @@ namespace WindowsUpgradeTool.Gui
             PrepareWin11(Win11Fixes((_checks ?? new List<CheckResult>()).Where(c => c.Severity == Severity.Stop)));
 
         private static bool IsDeviceCommand(Command c) =>
-            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.PrepareWin11;
+            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.Repair || c == Command.PrepareWin11;
 
         /// <summary>
         /// The main card returns. A check, scan, upgrade or firmware change that ended as expected says so there and in
@@ -330,7 +330,7 @@ namespace WindowsUpgradeTool.Gui
                 // Setup staged it: the main card asks for the restart, counting down only when the sheet's choice and the
                 // flow's own offer (not /NoRestart) both say so.
                 bool offered = _restartReason != null;
-                _restartReason = _restartReason ?? "finish the upgrade";
+                _restartReason = _restartReason ?? (_repairRestart ? Flows.RepairFlow.RestartReason : "finish the upgrade");
                 if (offered && _restartWhenReady)
                 {
                     _restartSecondsLeft = 60;
@@ -354,6 +354,8 @@ namespace WindowsUpgradeTool.Gui
         private const string UpgradeRestartQuestion = "Restart now to ";
         /// <summary>Set when Setup staged the upgrade and the flow offered its restart: the main card takes the question.</summary>
         private string _restartReason;
+        /// <summary>The last upgrade stopped for the repair's restart before Setup started.</summary>
+        private bool _repairRestart;
         /// <summary>The upgrade sheet's choice: restart by itself, after a minute's countdown, when Setup is ready.</summary>
         private bool _restartWhenReady = true;
         private bool _restarting;
@@ -587,6 +589,16 @@ namespace WindowsUpgradeTool.Gui
                     "Runs Disk Cleanup's safe set (temporary files, update leftovers, error reports), checks and repairs the Windows component store and cleans it up. It can take 30 minutes or more. The previous Windows, when one is kept, isn't touched.",
                     "Free Up Space", glyph: Glyph("GlyphInfo")))
                 Start(new Options { Command = Command.Cleanup });
+        }
+
+        private void BtnRepair_Click(object sender, RoutedEventArgs e)
+        {
+            if (SheetWindow.Ask(this, "Repair the device before the upgrade?",
+                    "What the upgrade runs before Setup, now, ahead of the upgrade window: it checks and repairs the component store, system files, " +
+                    "the file system and WMI, turns disabled services Setup needs back on, removes earlier upgrade attempts' files and cleans caches. " +
+                    "It can take an hour, and may ask for a restart.",
+                    "Repair", glyph: Glyph("GlyphInfo")))
+                Start(new Options { Command = Command.Repair });
         }
 
         private void BtnIso_Click(object sender, RoutedEventArgs e)

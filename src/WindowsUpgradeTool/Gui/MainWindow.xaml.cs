@@ -346,6 +346,9 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Cleanup:
                     Start(new Options { Command = Command.Cleanup });
                     break;
+                case Command.Repair:
+                    Start(new Options { Command = Command.Repair, TempDrive = _launch.TempDrive, Yes = _launch.Yes, NoRestart = _launch.NoRestart });
+                    break;
                 case Command.PatchIso:
                     RunBuild(_launch.FromMicrosoft, _launch);
                     break;
@@ -423,6 +426,8 @@ namespace WindowsUpgradeTool.Gui
                 SetBusy(false);
                 log.Detail("Log: " + log.File);
                 _stoppedStep = ExitCode == Core.ExitCode.Ok || ExitCode == Core.ExitCode.RestartRequired ? null : lastStep;
+                // An upgrade's 3010 from the repair before Setup: nothing was staged, the upgrade runs again after the restart.
+                _repairRestart = o.Command == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && lastStep == Flows.RepairFlow.StepName;
                 RefreshSteps();
                 ShowOutcome(o.Command, ExitCode);
                 AfterRun(o.Command, ExitCode);
@@ -476,7 +481,16 @@ namespace WindowsUpgradeTool.Gui
                     // A run can succeed with something to look at (a warning): it stays on the card.
                     glyph = "GlyphPassed"; title = Done(command); detail = _lastProblem ?? ""; break;
                 case Core.ExitCode.RestartRequired:
-                    glyph = "GlyphPassed"; title = Done(command); detail = "Restart the device to continue."; break;
+                    // The repair before Setup stopped the upgrade for a restart: nothing was staged yet.
+                    if (_repairRestart)
+                    {
+                        glyph = "GlyphAction"; title = "Restart, then upgrade again"; detail = "The repairs before Setup need a restart; the upgrade hasn't started.";
+                    }
+                    else
+                    {
+                        glyph = "GlyphPassed"; title = Done(command); detail = "Restart the device to continue.";
+                    }
+                    break;
                 case Core.ExitCode.Cancelled:
                     glyph = "GlyphWarning"; title = "Stopped"; detail = StoppedDetail(command); break;
                 case Core.ExitCode.Blocked:
@@ -512,6 +526,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Scan: return "The compatibility scan";
                 case Command.Upgrade: return "The upgrade";
                 case Command.Cleanup: return "Freeing up space";
+                case Command.Repair: return "Repairing the device";
                 case Command.PatchIso: return "The build";
                 case Command.Finish: return "The post-upgrade steps";
                 case Command.Confirm: return "Removing the rollback";
@@ -537,6 +552,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Scan: return "No compatibility problems found";
                 case Command.Upgrade: return "Upgrade started";
                 case Command.Cleanup: return "Space freed";
+                case Command.Repair: return "Device repaired";
                 case Command.PatchIso: return "ISO built";
                 case Command.Finish: return "Post-upgrade steps ran";
                 case Command.Confirm: return "Rollback removed";
@@ -559,7 +575,7 @@ namespace WindowsUpgradeTool.Gui
             LoadDevice();
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
-            if (command == Command.Cleanup || command == Command.Unlock) MarkChecksStale();
+            if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock) MarkChecksStale();
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
             if (command == Command.UpdateBoot || command == Command.UpdateIso) RefreshBuildReady();
             if (command == Command.WriteIso)

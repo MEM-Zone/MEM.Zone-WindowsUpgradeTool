@@ -102,6 +102,7 @@
                 <ContextMenu>
                   <MenuItem Header="Check Only" Click="BtnCheck_Click"/>
                   <MenuItem Header="Free Up Space…" Click="BtnCleanup_Click"/>
+                  <MenuItem Header="Repair Before Upgrade…" Click="BtnRepair_Click"/>
                   <Separator/>
                   <MenuItem Header="Export Logs…" Click="BtnExportLogs_Click"/>
                 </ContextMenu>

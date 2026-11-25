@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Security.Principal;
+using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Platform;
+
+namespace WindowsUpgradeTool.Flows
+{
+    /// <summary>
+    /// The repair before Setup: what commonly makes an in-place upgrade fail, fixed where the tool safely can. Rights a policy
+    /// took from Administrators (offered to someone at the device), disabled services Setup needs, earlier upgrade attempts'
+    /// folders, a full EFI system partition, the WMI repository, the component store, system files and the file system, then
+    /// the cleanup's caches. It runs before Setup in every ISO upgrade (unless /SkipRepair) and on its own as 'repair'. A
+    /// restart it needs ends the run with 3010; the upgrade runs again after it.
+    /// </summary>
+    internal static class RepairFlow
+    {
+        /// <summary>The reason in the restart question, which the window shows on its main card.</summary>
+        public const string RestartReason = "finish the repairs before the upgrade";
+
+        /// <summary>The step's name: the window tells an upgrade stopped for the repair's restart by it.</summary>
+        public const string StepName = "Repair and clean up";
+
+        private static string MarkerPath => Path.Combine(Paths.WorkDir, "repair.json");
+
+        private static string SystemDrive => Paths.SystemDriveRoot.TrimEnd('\\');
+
+        public static int Run(Options o, Logger log)
+        {
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("repair needs an elevated prompt.");
+                return ExitCode.Blocked;
+            }
+            // It removes $WINDOWS.~BT, which an upgrade waiting for its restart still needs.
+            if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+            {
+                log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish first.");
+                return ExitCode.Blocked;
+            }
+            if (System.Diagnostics.Process.GetProcessesByName("SetupHost").Length > 0)
+            {
+                log.Error("Windows Setup is running. Wait for it to finish or restart the device first.");
+                return ExitCode.Blocked;
+            }
+            log.Plan(new[] { "Check the device", StepName });
+            log.Step("Check the device");
+            var device = SystemProbe.Collect(log);
+            var restart = Repair(o, device, log);
+            if (restart != null) return AskRestart(o, restart, log);
+            log.Success("Repairs and cleanup done: the device is ready for the upgrade.");
+            return ExitCode.Ok;
+        }
+
+        /// <summary>Why the device must restart before Setup, or null to go on.</summary>
+        public static string Repair(Options o, DeviceFacts d, Logger log)
+        {
+            log.Step(StepName);
+            Fs.EnsureSecureDir(Paths.WorkDir);
+            var marker = ReadMarker(log);
+            var now = DateTime.UtcNow;
+            var boot = Native.LastBootUtc();
+            bool mayAsk = Health.MayAskRestart(marker, boot, now);
+
+            // A stale device restarts first, before the long work: the restart clears what that work would trip over.
+            var stale = d.Uptime is TimeSpan uptime ? Health.RestartReason(d.PendingFileRename, d.VolumeDirty == true, uptime) : null;
+            if (stale != null)
+            {
+                if (mayAsk) return Asked(marker, boot, stale, log);
+                log.Warn($"The device should restart ({stale}), but it restarted for the repair already; going on.");
+            }
+
+            // What this run changed needs its restart every time: it can't recur, since the scans run once a day and the
+            // rights are granted once. Only what was there before (pending changes) is held to the once-a-day guard.
+            var needed = new List<string>();
+            if (OfferPrivileges(o, d, marker, log)) needed.Add("the rights granted to Administrators take effect at the next sign-in");
+            EnableServices(d, log);
+            RemoveLeftovers(o.TempDrive, log);
+            FreeSystemPartition(d, log);
+            RepairWmi(log);
+            if (Health.ScansRecent(marker, now)) log.Info("The integrity scans ran in the last day; not again.");
+            else
+            {
+                Scans(log, needed);
+                marker.ScansUtc = Json.UtcNow();
+                SaveMarker(marker, log);
+            }
+            bool pending = CleanupFlow.RunSteps(log, repairStore: false, asSteps: false);
+
+            if (needed.Count > 0) return Asked(marker, boot, string.Join("; ", needed), log);
+            if (!pending) return null;
+            const string why = "component store changes apply at the next start";
+            if (mayAsk) return Asked(marker, boot, why, log);
+            log.Warn($"A restart would help ({why}), but the device restarted for the repair already; going on.");
+            return null;
+        }
+
+        /// <summary>
+        /// Restart, then the upgrade again. A deployment (SYSTEM, or no desktop) gets 3010 and restarts the device itself, so a
+        /// signed-in user's session isn't cut without warning.
+        /// </summary>
+        public static int AskRestart(Options o, string reason, Logger log)
+        {
+            log.Warn($"Restart before the upgrade: {reason}. Then run the upgrade again.");
+            if (o.NoRestart) return ExitCode.RestartRequired;
+            if (o.Yes)
+            {
+                if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, RestartReason);
+            }
+            else if (Ui.Confirm($"Restart now to {RestartReason}?")) Tasks.Restart(log, 15, RestartReason);
+            return ExitCode.RestartRequired;
+        }
+
+        private static string Asked(RepairMarker marker, DateTime boot, string reason, Logger log)
+        {
+            marker.RestartAskedUtc = Json.UtcNow();
+            marker.RestartAskedBootUtc = FinishPlanner.FormatUtc(boot);
+            SaveMarker(marker, log);
+            return reason;
+        }
+
+        /// <summary>
+        /// Rights a policy took from Administrators, granted back only when someone at the device agrees: it changes a
+        /// security setting, so /Yes and unattended runs only warn.
+        /// </summary>
+        private static bool OfferPrivileges(Options o, DeviceFacts d, RepairMarker marker, Logger log)
+        {
+            if (!(d.MissingPrivileges?.Count > 0)) return false;
+            var names = string.Join(", ", d.MissingPrivileges);
+            if (marker.PrivilegesGrantedUtc != null)
+            {
+                log.Warn($"Administrators lack {names} again after the tool granted them on {marker.PrivilegesGrantedUtc}: a policy removes them. " +
+                         "Fix it in Group Policy (User Rights Assignment) for this device; Setup can fail with 0x80070522 until then.");
+                return false;
+            }
+            if (o.Yes || !Ui.Interactive)
+            {
+                log.Warn($"Administrators lack {names}; Setup can fail with 0x80070522. Run the repair at the device to grant them back, or fix the policy that removes them.");
+                return false;
+            }
+            var details = $"Rights: {names}\nTakes effect: after a restart, which follows the repair\n" +
+                          "Domain policy: one that assigns these rights removes them again at its next refresh; then fix it in Group Policy";
+            if (!Ui.Confirm("Grant Administrators the rights Setup uses that a policy took away?", details))
+            {
+                log.Warn($"Administrators still lack {names}; Setup can fail with 0x80070522.");
+                return false;
+            }
+            try
+            {
+                UserRights.Grant(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), d.MissingPrivileges);
+            }
+            catch (Win32Exception ex)
+            {
+                log.Warn($"Couldn't grant {names} to Administrators: {ex.Message}");
+                return false;
+            }
+            marker.PrivilegesGrantedUtc = Json.UtcNow();
+            SaveMarker(marker, log);
+            log.Success($"Granted {names} to Administrators in the local security policy.");
+            return true;
+        }
+
+        private static void EnableServices(DeviceFacts d, Logger log)
+        {
+            if (!(d.DisabledServices?.Count > 0)) return;
+            // Through the service manager, which applies it at once; a registry write would wait for a restart.
+            foreach (var service in Health.RequiredServices.Where(s => d.DisabledServices.Contains(s.Key)))
+            {
+                var start = service.Value == 2 ? "auto" : "demand";
+                var r = Proc.Run(Path.Combine(Paths.System32, "sc.exe"), $"config {service.Key} start= {start}", log);
+                if (r.ExitCode == 0)
+                    log.Info($"{service.Key} was disabled: set back to {(service.Value == 2 ? "automatic" : "manual")} start. A policy that disables it does so again at its next refresh.");
+                else log.Warn($"{service.Key} is disabled and couldn't be turned back on ({r.Hex}): {r.Tail(1)}. Setup may fail without it.");
+            }
+        }
+
+        /// <summary>Earlier upgrade attempts' folders go, after their Setup logs are kept in Logs\SetupEarlier.</summary>
+        private static void RemoveLeftovers(string tempDrive, Logger log)
+        {
+            var earlier = Path.Combine(Paths.Logs, "SetupEarlier");
+            foreach (var dir in HealthProbe.Leftovers(tempDrive))
+            {
+                if (string.Equals(Path.GetFileName(dir), "$WINDOWS.~BT", StringComparison.OrdinalIgnoreCase))
+                {
+                    int kept = WinSetup.CopySetupLogs(dir, earlier, DateTime.MinValue, log);
+                    if (kept > 0) log.Info($"Kept {kept} Setup log file(s) of the earlier attempt from {dir} in {earlier}.");
+                }
+                try
+                {
+                    DeleteTree(new DirectoryInfo(dir));
+                    log.Info("Removed " + dir + ", left by an earlier upgrade attempt.");
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn($"Couldn't remove {dir} ({ex.Message}); Disk Cleanup's Temporary Setup Files tries next.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// A folder and what's in it. Links inside are removed, never followed: an applied image's junctions point at this
+        /// Windows's own folders (C:\Users).
+        /// </summary>
+        private static void DeleteTree(DirectoryInfo dir)
+        {
+            foreach (var entry in dir.EnumerateFileSystemInfos())
+            {
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    entry.Delete();
+                    continue;
+                }
+                entry.Attributes = FileAttributes.Normal;
+                if (entry is DirectoryInfo sub) DeleteTree(sub);
+                else entry.Delete();
+            }
+            dir.Attributes = FileAttributes.Directory;
+            dir.Delete();
+        }
+
+        /// <summary>
+        /// A nearly full EFI system partition: the boot manager's fonts go, as Microsoft advises for 0x800F0922. An MBR System
+        /// Reserved partition is only reported: freeing it means moving or shrinking partitions.
+        /// </summary>
+        private static void FreeSystemPartition(DeviceFacts d, Logger log)
+        {
+            if (!(d.SystemPartitionFreeBytes < Health.SystemPartitionMinFreeBytes)) return;
+            if (d.SystemPartitionEfi != true)
+            {
+                log.Warn("The System Reserved partition is nearly full; Setup can fail to update it (0x800F0922). Free space on it by Microsoft's steps; the tool doesn't change it.");
+                return;
+            }
+            var used = new HashSet<char>(DriveInfo.GetDrives().Select(v => char.ToUpperInvariant(v.Name[0])));
+            var letter = "ZYXWVUTSRQPONMLKJIHGFED".FirstOrDefault(c => !used.Contains(c));
+            if (letter == default(char))
+            {
+                log.Warn("The EFI system partition is nearly full, and no drive letter is free to open it.");
+                return;
+            }
+            var mountvol = Path.Combine(Paths.System32, "mountvol.exe");
+            var mount = Proc.Run(mountvol, $"{letter}: /s", log);
+            if (mount.ExitCode != 0)
+            {
+                log.Warn($"Couldn't open the EFI system partition ({mount.Hex}): {mount.Tail(2)}");
+                return;
+            }
+            try
+            {
+                var fonts = new DirectoryInfo($@"{letter}:\EFI\Microsoft\Boot\Fonts");
+                var files = fonts.Exists ? fonts.GetFiles() : new FileInfo[0];
+                long freed = files.Sum(f => f.Length);
+                foreach (var file in files)
+                {
+                    file.Attributes = FileAttributes.Normal;
+                    file.Delete();
+                }
+                log.Info(files.Length > 0
+                    ? $"Removed the boot manager's {files.Length} font file(s) from the EFI system partition ({freed / 1024} KB), as Microsoft advises for 0x800F0922."
+                    : "The EFI system partition is nearly full and has no boot manager fonts to remove; free space on it by hand.");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn($"Couldn't free space on the EFI system partition: {ex.Message}");
+            }
+            finally
+            {
+                Proc.Run(mountvol, $"{letter}: /d", log);
+            }
+        }
+
+        /// <summary>Unverified: winmgmt exits 0 when the repository is consistent and otherwise not. Salvage keeps what it can; it never resets.</summary>
+        private static void RepairWmi(Logger log)
+        {
+            var winmgmt = Path.Combine(Paths.System32, @"wbem\winmgmt.exe");
+            var check = Proc.Run(winmgmt, "/verifyrepository", log);
+            if (check.ExitCode == 0)
+            {
+                log.Info("WMI repository: consistent.");
+                return;
+            }
+            log.Warn($"WMI repository check returned {check.Hex}: salvaging it, which rebuilds an inconsistent repository with what it can keep.");
+            Proc.Run(winmgmt, "/salvagerepository", log);
+            var again = Proc.Run(winmgmt, "/verifyrepository", log);
+            if (again.ExitCode == 0) log.Success("WMI repository: consistent after salvaging.");
+            else log.Warn($"WMI repository check still returns {again.Hex}; Setup may fail on WMI.");
+        }
+
+        /// <summary>DISM's component store scan and repair, System File Checker, and an online file system scan of the system drive.</summary>
+        private static void Scans(Logger log, List<string> restart)
+        {
+            log.Info("Scanning the component store (DISM /ScanHealth, 5–20 minutes)…");
+            var scan = Proc.Dism("/Online /Cleanup-Image /ScanHealth", log);
+            var store = Health.ParseScanHealth(scan.Output);
+            if (store == ComponentStore.Healthy) log.Success("Component store: no corruption.");
+            else if (store == ComponentStore.NotRepairable)
+                log.Warn("Component store: DISM says it can't be repaired. The upgrade replaces it, but Setup can fail on it; see the DISM log.");
+            else
+            {
+                var problem = CleanupFlow.RepairSourceProblem(log);
+                var found = store == ComponentStore.Repairable ? "corruption found" : $"the scan's result is unclear ({scan.Hex})";
+                if (problem != null) log.Warn($"Component store: {found}, but repairing needs Windows Update: {problem}.");
+                else
+                {
+                    log.Info($"Component store: {found}; repairing it (DISM /RestoreHealth)…");
+                    var fix = Proc.Dism("/Online /Cleanup-Image /RestoreHealth", log);
+                    if (fix.ExitCode == 3010) restart.Add("the component store repair finishes at the next start");
+                    if (fix.ExitCode == 0 || fix.ExitCode == 3010) log.Success("Component store repaired.");
+                    else log.Warn($"Component store repair failed ({fix.Hex}): {fix.Tail(2)}");
+                }
+            }
+
+            // Unverified: sfc's exit codes. Its findings are in CBS.log whatever it returns.
+            log.Info("Checking system files (sfc /scannow, 10–20 minutes)…");
+            var sfc = Proc.Run(Path.Combine(Paths.System32, "sfc.exe"), "/scannow", log, killable: false);
+            log.Info($"System File Checker finished ({sfc.Hex}); its findings are in %WinDir%\\Logs\\CBS\\CBS.log.");
+
+            // chkdsk's exit codes: 0 no errors, 1 errors fixed, 2 cleanup done, 3 errors left or the disk couldn't be checked.
+            log.Info($"Checking the file system on {SystemDrive} (chkdsk /scan)…");
+            var chk = Proc.Run(Path.Combine(Paths.System32, "chkdsk.exe"), $"{SystemDrive} /scan", log, killable: false);
+            if (chk.ExitCode >= 0 && chk.ExitCode <= 2) log.Success($"File system on {SystemDrive}: no errors left.");
+            else if (chk.ExitCode == 3)
+            {
+                // A volume marked dirty is checked and fixed by Windows at the next start, with no question to answer.
+                var dirty = Proc.Run(Path.Combine(Paths.System32, "fsutil.exe"), $"dirty set {SystemDrive}", log);
+                if (dirty.ExitCode == 0)
+                {
+                    log.Warn($"chkdsk found problems on {SystemDrive} it can't fix while Windows runs: Windows fixes them at the next start.");
+                    restart.Add($"Windows fixes the file system errors on {SystemDrive} at the next start");
+                }
+                else log.Warn($"chkdsk found problems on {SystemDrive}, and the check at the next start couldn't be scheduled ({dirty.Hex}).");
+            }
+            else log.Warn($"chkdsk returned {chk.Hex}; couldn't tell whether {SystemDrive} has errors.");
+        }
+
+        private static RepairMarker ReadMarker(Logger log)
+        {
+            if (!File.Exists(MarkerPath)) return new RepairMarker();
+            try
+            {
+                return Json.ReadFile<RepairMarker>(MarkerPath);
+            }
+            catch (Exception ex) when (ex is SerializationException || ex is IOException)
+            {
+                log.Detail($"{MarkerPath} unreadable ({ex.Message}); starting afresh.");
+                return new RepairMarker();
+            }
+        }
+
+        private static void SaveMarker(RepairMarker marker, Logger log)
+        {
+            try
+            {
+                Json.WriteFile(MarkerPath, marker);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Detail($"{MarkerPath} not written: {ex.Message}");
+            }
+        }
+    }
+}

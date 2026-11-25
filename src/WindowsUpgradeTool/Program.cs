@@ -86,6 +86,7 @@ namespace WindowsUpgradeTool
                 case Command.Scan:
                 case Command.Upgrade:
                 case Command.Cleanup:
+                case Command.Repair:
                 case Command.PatchIso:
                     return true;
                 case Command.Confirm:
@@ -120,6 +121,8 @@ namespace WindowsUpgradeTool
                         return RollbackFlow.Run(log);
                     case Command.Cleanup:
                         return CleanupFlow.Run(log);
+                    case Command.Repair:
+                        return RepairFlow.Run(o, log);
                     case Command.PatchIso:
                         return PatchIsoFlow.Run(o, log);
                     case Command.UpdateBoot:

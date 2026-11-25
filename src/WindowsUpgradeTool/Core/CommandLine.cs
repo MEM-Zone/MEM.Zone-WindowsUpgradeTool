@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair }
 
     public static class ExitCode
     {
@@ -45,6 +45,8 @@ namespace WindowsUpgradeTool.Core
         public bool NoDotNet { get; set; }
         public bool Esu { get; set; }
         public int EsuYear { get; set; }
+        /// <summary>upgrade: Setup starts without the repair before it.</summary>
+        public bool SkipRepair { get; set; }
         /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
         public bool Updates { get; set; }
         public string ResultShare { get; set; }
@@ -88,7 +90,8 @@ Usage:
   WindowsUpgradeTool scan    /ISO <iso|folder> /Target Win11 [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
-                             [/ReflectDrivers <folder>] [/Yes] [/NoRestart]
+                             [/ReflectDrivers <folder>] [/SkipRepair] [/Yes] [/NoRestart]
+  WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
   WindowsUpgradeTool prepare-win11 [/Fix Tpm|SecureBoot|Gpt|All] [/BiosPassword <password>] [/Yes] [/NoRestart]
                                                                           Check the Windows 11 hardware requirements; with /Fix,
                                                                           turn on the TPM and Secure Boot and convert the disk to GPT
@@ -132,6 +135,12 @@ Usage:
   /TempDrive      Drive letter for Setup's temporary files on low-space devices.
   /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
   /ReflectDrivers Folder with a third-party disk encryption driver (.inf) for Setup; get it from the vendor.
+  /SkipRepair     upgrade: start Setup without the repair before it. The repair restarts a device with file replacements
+                  waiting or C: marked for a disk check; turns disabled services Setup needs back on; removes earlier upgrade attempts'
+                  folders (keeping their Setup logs) and a full EFI partition's boot fonts; checks the WMI repository, the
+                  component store (DISM), system files (SFC) and the file system (chkdsk); runs cleanup's caches. Rights a
+                  policy took from Administrators are offered back to someone at the device, never with /Yes. A restart it
+                  needs ends the run (3010): run the upgrade again after it. The long scans run once a day at most.
   /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).
   /Yes            Don't ask for confirmation.
   /NoRestart      Don't offer to restart when the upgrade is staged.
@@ -193,6 +202,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         o.TempDrive = drive.ToUpperInvariant();
                         break;
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
+                    case "skiprepair": o.SkipRepair = true; break;
                     case "drive":
                         if (!Value(args, ref i, out var letter)) return Missing(o, a);
                         letter = letter.TrimEnd(':', '\\');
@@ -297,6 +307,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if ((o.Command == Command.PatchIso || o.Command == Command.UpdateIso) && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.Command == Command.UpdateIso && !o.Esu && !o.Updates) return "update-iso needs /Esu, /Updates or both.";
             if (o.Updates && o.Command != Command.UpdateIso) return "/Updates applies to update-iso.";
+            if (o.SkipRepair && o.Command != Command.Upgrade) return "/SkipRepair applies to upgrade.";
             if (o.Command == Command.UpdateIso && !o.Updates && (o.MsuFolder != null || o.NoCatalog || o.NoDotNet))
                 return "/MsuFolder, /NoCatalog and /NoDotNet apply to update-iso's /Updates.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
@@ -333,6 +344,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "update-boot": command = Command.UpdateBoot; return true;
                 case "write-iso": command = Command.WriteIso; return true;
                 case "update-iso": command = Command.UpdateIso; return true;
+                case "repair": command = Command.Repair; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
                 case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "help": command = Command.Help; return true;

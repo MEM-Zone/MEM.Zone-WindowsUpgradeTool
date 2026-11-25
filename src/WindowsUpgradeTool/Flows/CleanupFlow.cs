@@ -53,31 +53,50 @@ namespace WindowsUpgradeTool.Flows
             // A local copy of a share ISO from an earlier check (5+ GB); the next run copies it again when needed.
             Fs.DeleteDirectoryIfExists(Paths.MediaCache);
 
+            var before = FixedVolumes();
+            bool rebootRequired = RunSteps(log, repairStore: true, asSteps: true);
+            foreach (var after in FixedVolumes())
+            {
+                if (!before.TryGetValue(after.Key, out var free)) continue;
+                log.Info($"{after.Key} {Text.Gb(after.Value)} free, reclaimed {Text.Gb(after.Value - free)}");
+            }
+            if (rebootRequired)
+            {
+                log.Warn("Component store changes apply after a restart. Restart before upgrading.");
+                return ExitCode.RestartRequired;
+            }
+            return ExitCode.Ok;
+        }
+
+        /// <summary>
+        /// The cleanup's steps, each optional: one that fails is a warning and the next still runs. The repair before Setup
+        /// runs them without the store repair (it scans first) and as lines of its own step. Whether a restart is needed.
+        /// </summary>
+        internal static bool RunSteps(Logger log, bool repairStore, bool asSteps)
+        {
             bool rollbackPresent = ConfirmFlow.RollbackPresent;
             if (rollbackPresent)
                 log.Info("Windows.old is present: the rollback files stay until the upgrade is confirmed ('WindowsUpgradeTool confirm' or the Status tab).");
 
-            var before = FixedVolumes();
             bool rebootRequired = false;
-            var steps = new List<KeyValuePair<string, Func<StepResult>>>
-            {
-                Step("Component store repair", () =>
+            var steps = new List<KeyValuePair<string, Func<StepResult>>>();
+            if (repairStore)
+                steps.Add(Step("Component store repair", () =>
                 {
                     var problem = RepairSourceProblem(log);
                     return problem == null
                         ? Dism("/RestoreHealth", "Component store repair", log, ref rebootRequired)
                         : new StepResult { Status = Skipped, Detail = "Repair needs Windows Update: " + problem };
-                }),
-                Step("Disk Cleanup", () => VolumeCache(CleanupRules.HandlersFor(rollbackPresent), log)),
-                Step("Windows Update download cache", () => UpdateCache(log)),
-                Step("Component store cleanup", () =>
-                {
-                    if (!RebootPending()) return Dism("/StartComponentCleanup", "Component store cleanup", log, ref rebootRequired);
-                    rebootRequired = true;
-                    return new StepResult { Status = Skipped, Detail = "Restart pending, component cleanup would fail. Restart and run again." };
-                }),
-                Step("ConfigMgr cache", () => CcmCache(log)),
-            };
+                }));
+            steps.Add(Step("Disk Cleanup", () => VolumeCache(CleanupRules.HandlersFor(rollbackPresent), log)));
+            steps.Add(Step("Windows Update download cache", () => UpdateCache(log)));
+            steps.Add(Step("Component store cleanup", () =>
+            {
+                if (!RebootPending()) return Dism("/StartComponentCleanup", "Component store cleanup", log, ref rebootRequired);
+                rebootRequired = true;
+                return new StepResult { Status = Skipped, Detail = "Restart pending, component cleanup would fail. Restart and run again." };
+            }));
+            steps.Add(Step("ConfigMgr cache", () => CcmCache(log)));
 
             // Every step is optional maintenance: one that doesn't complete is a warning, never the run's result.
             int incomplete = 0;
@@ -85,7 +104,8 @@ namespace WindowsUpgradeTool.Flows
             {
                 for (int i = 0; i < steps.Count; i++)
                 {
-                    log.Step($"{steps[i].Key} ({i + 1}/{steps.Count})");
+                    if (asSteps) log.Step($"{steps[i].Key} ({i + 1}/{steps.Count})");
+                    else log.Info(steps[i].Key + "…");
                     StepResult result;
                     try
                     {
@@ -102,19 +122,8 @@ namespace WindowsUpgradeTool.Flows
                     else log.Success("  " + result.Detail);
                 }
             }
-
-            foreach (var after in FixedVolumes())
-            {
-                if (!before.TryGetValue(after.Key, out var free)) continue;
-                log.Info($"{after.Key} {Text.Gb(after.Value)} free, reclaimed {Text.Gb(after.Value - free)}");
-            }
             if (incomplete > 0) log.Warn($"{incomplete} step(s) didn't complete; the others ran. Details are in the log.");
-            if (rebootRequired)
-            {
-                log.Warn("Component store changes apply after a restart. Restart before upgrading.");
-                return ExitCode.RestartRequired;
-            }
-            return ExitCode.Ok;
+            return rebootRequired;
         }
 
         private static KeyValuePair<string, Func<StepResult>> Step(string name, Func<StepResult> run) =>
@@ -128,7 +137,7 @@ namespace WindowsUpgradeTool.Flows
         /// Why /RestoreHealth can't reach its source, or null. It repairs from Windows Update unless policy gives a local
         /// source; WSUS has no repair content unless policy sends repairs to Windows Update directly.
         /// </summary>
-        private static string RepairSourceProblem(Logger log)
+        internal static string RepairSourceProblem(Logger log)
         {
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var servicing = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing"))
@@ -142,7 +151,7 @@ namespace WindowsUpgradeTool.Flows
             return Network.HttpReachable("https://fe3.delivery.mp.microsoft.com/", log) ? null : "Windows Update isn't reachable";
         }
 
-        private static bool RebootPending()
+        internal static bool RebootPending()
         {
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             {

@@ -92,7 +92,7 @@ namespace WindowsUpgradeTool.Flows
             // The window lists the steps ahead with their circles; the upgrade's last one is known once the lane is.
             var steps = new List<string> { "Open the media", "Check the device" };
             if (o.Command == Command.Scan) steps.Add("Compatibility scan");
-            if (o.Command == Command.Upgrade) steps.AddRange(new[] { "Prepare the device", "Run Setup" });
+            if (o.Command == Command.Upgrade) steps.AddRange(o.SkipRepair ? new[] { "Prepare the device", "Run Setup" } : new[] { RepairFlow.StepName, "Prepare the device", "Run Setup" });
             log.Plan(steps);
             log.Step("Open the media");
             log.Info(o.Iso);
@@ -204,6 +204,8 @@ namespace WindowsUpgradeTool.Flows
 
         private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log)
         {
+            // Before anything is staged: a restart it needs leaves nothing behind, and the upgrade runs again after it.
+            if (!o.SkipRepair && RepairFlow.Repair(o, d, log) is string restart) return RepairFlow.AskRestart(o, restart, log);
             var key = report.SetupKey(pfo);
             bool handedOff = false;
             try

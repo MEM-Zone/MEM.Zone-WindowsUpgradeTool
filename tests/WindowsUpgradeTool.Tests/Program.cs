@@ -991,6 +991,10 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Esu", "/NoDotNet" }).Error.Contains("/Updates"), "update options need /Updates");
             Assert.True(CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Updates", "/NoCatalog" }).Error.Contains("/MsuFolder"), "no Catalog needs a folder");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Updates" }).Error.Contains("update-iso"), "/Updates is update-iso's");
+            var repair = CommandLine.Parse(new[] { "repair", "/TempDrive", "D", "/NoRestart" });
+            Assert.True(repair.Error == null && repair.Command == Command.Repair && repair.TempDrive == "D", "repair on its own");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/SkipRepair" }).SkipRepair, "upgrade without the repair");
+            Assert.True(CommandLine.Parse(new[] { "check", "/ISO", "a.iso", "/SkipRepair" }).Error.Contains("upgrade"), "/SkipRepair is upgrade's");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/NoCatalog" }).Error.Contains("/MsuFolder"), "offline needs folder");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/EsuYear", "2" }).Error.Contains("/Esu"), "year needs /Esu");
             var patch = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Esu", "/EsuYear", "3", "/ResultShare", @"\\srv\results" });
