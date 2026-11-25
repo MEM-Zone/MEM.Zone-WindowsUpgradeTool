@@ -100,15 +100,82 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        public static void Report(SetupOutcome outcome, string tempDrive, Logger log)
+        public static void Report(SetupOutcome outcome, string tempDrive, DateTime startedUtc, Logger log)
         {
             if (outcome.Success || outcome.CompatPassed) log.Success(outcome.ToString());
-            else log.Error(outcome.ToString());
+            else
+            {
+                log.Error(outcome.ToString());
+                ReportSetupLogs(outcome.Hex, tempDrive, startedUtc, log);
+            }
             if (!outcome.ShowCompatBlocks) return;
             var blocks = ReadCompatBlocks(tempDrive, log);
             if (blocks.Count == 0)
                 log.Warn("No hard blocks listed; see " + string.Join(" or ", PantherFolders(tempDrive).Select(p => p + @"\CompatData_*.xml")) + ".");
             foreach (var block in blocks) log.Warn("  " + block);
+        }
+
+        /// <summary>
+        /// Setup's own account of the failure, from the logs it wrote in this run: SetupDiag's verdict, the line carrying the
+        /// exit code, and setuperr.log's last errors. Older logs are skipped, since an earlier run can leave them behind.
+        /// </summary>
+        private static void ReportSetupLogs(string hex, string tempDrive, DateTime startedUtc, Logger log)
+        {
+            if (File.Exists(Paths.SetupDiagResults) && File.GetLastWriteTimeUtc(Paths.SetupDiagResults) >= startedUtc)
+            {
+                try
+                {
+                    var summary = Parsers.ParseSetupDiag(File.ReadAllText(Paths.SetupDiagResults));
+                    if (summary != null) log.Error("SetupDiag: " + summary);
+                }
+                catch (XmlException ex)
+                {
+                    log.Warn("SetupDiag results unreadable: " + ex.Message);
+                }
+            }
+
+            var setuperr = PantherFolders(tempDrive).Select(p => new FileInfo(Path.Combine(p, "setuperr.log")))
+                .Where(f => f.Exists && f.LastWriteTimeUtc >= startedUtc)
+                .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+            if (setuperr == null)
+            {
+                log.Warn("Setup wrote no setuperr.log in this run under " + string.Join(" or ", PantherFolders(tempDrive)) + ".");
+                return;
+            }
+            var setupact = Path.Combine(setuperr.DirectoryName, "setupact.log");
+            SetupLogExcerpt excerpt;
+            try
+            {
+                excerpt = Parsers.SetupLogExcerpt(ReadShared(setuperr.FullName), File.Exists(setupact) ? ReadShared(setupact) : Enumerable.Empty<string>(), hex, 10);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn($"Couldn't read Setup's logs in {setuperr.DirectoryName}: {ex.Message}");
+                return;
+            }
+            if (excerpt.Failure.Count > 0)
+            {
+                log.Info($"Where Setup failed, in {setuperr.DirectoryName}:");
+                foreach (var line in excerpt.Failure.Take(excerpt.Failure.Count - 1)) log.Detail("  " + line);
+                log.Error("  " + excerpt.Failure.Last());
+            }
+            if (excerpt.Errors.Count == 0)
+            {
+                log.Info($"setuperr.log lists no other errors; see setupact.log in {setuperr.DirectoryName}.");
+                return;
+            }
+            log.Info($"Last errors in {setuperr.FullName}:");
+            foreach (var line in excerpt.Errors) log.Detail("  " + line);
+        }
+
+        /// <summary>A log's lines, read while Setup's own processes may still hold it open.</summary>
+        private static IEnumerable<string> ReadShared(string path)
+        {
+            using (var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null) yield return line;
+            }
         }
     }
 }

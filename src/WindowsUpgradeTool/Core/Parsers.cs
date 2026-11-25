@@ -24,6 +24,14 @@ namespace WindowsUpgradeTool.Core
         public override string ToString() => $"{Profile}: {Details}";
     }
 
+    public sealed class SetupLogExcerpt
+    {
+        /// <summary>The first line that carries Setup's exit code, last, after up to three setupact.log lines before it; empty when none does.</summary>
+        public List<string> Failure { get; set; } = new List<string>();
+        /// <summary>setuperr.log's last errors, oldest first, without the failure's lines.</summary>
+        public List<string> Errors { get; set; } = new List<string>();
+    }
+
     public sealed class CpuId
     {
         public string Vendor { get; set; }
@@ -126,6 +134,46 @@ namespace WindowsUpgradeTool.Core
             var profile = Value("ProfileName");
             if (profile == null) return null;
             return new SetupDiagSummary { Profile = profile, Details = Value("FailureDetails") ?? "" };
+        }
+
+        /// <summary>
+        /// What a failed Setup run's own logs say: the first setupact.log line carrying the exit code with the lines before it
+        /// (setupact.log runs to hundreds of MB, so it's read only that far), else setuperr.log's first; and setuperr.log's last
+        /// <paramref name="lastErrors"/> lines. setupact.log goes first since Setup may log the failure there only: setuperr.log
+        /// can end hours before it. Only failure HRESULTs (high bit set) appear in the logs; setup.exe's small result codes
+        /// aren't searched for.
+        /// </summary>
+        public static SetupLogExcerpt SetupLogExcerpt(IEnumerable<string> setuperr, IEnumerable<string> setupact, string hex, int lastErrors)
+        {
+            var errors = setuperr.Where(l => !string.IsNullOrWhiteSpace(l)).Select(LogLine).ToList();
+            var code = hex != null && hex.Length == 10 && hex[2] >= '8' ? hex.Substring(2) : null;
+            bool Carries(string line) => line.IndexOf(code, StringComparison.OrdinalIgnoreCase) >= 0;
+            var failure = new List<string>();
+            if (code != null)
+            {
+                var before = new Queue<string>();
+                foreach (var line in setupact.Where(l => !string.IsNullOrWhiteSpace(l)).Select(LogLine))
+                {
+                    if (Carries(line))
+                    {
+                        failure.AddRange(before);
+                        failure.Add(line);
+                        break;
+                    }
+                    before.Enqueue(line);
+                    if (before.Count > 3) before.Dequeue();
+                }
+                if (failure.Count == 0) failure.AddRange(errors.Where(Carries).Take(1));
+            }
+            var others = errors.Where(l => !failure.Contains(l)).ToList();
+            return new SetupLogExcerpt { Failure = failure, Errors = others.Skip(Math.Max(0, others.Count - lastErrors)).ToList() };
+        }
+
+        /// <summary>A Setup log line on one row: whitespace runs collapsed, very long lines cut.</summary>
+        private static string LogLine(string line)
+        {
+            var collapsed = Regex.Replace(line.Trim(), @"\s+", " ");
+            return collapsed.Length <= 400 ? collapsed : collapsed.Substring(0, 400) + "…";
         }
 
         /// <summary>"Package Identity : Package_for_KB5072653~31bf3856ad364e35~amd64~~19041.6570.1.2" lines of DISM /Get-Packages.</summary>

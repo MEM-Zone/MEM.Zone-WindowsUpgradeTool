@@ -375,6 +375,7 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(SetupExitCodes.Describe(unchecked((int)0xC1900208), false).ShowCompatBlocks, "compat block");
             Assert.True(!SetupExitCodes.Describe(unchecked((int)0x80070005), false).Success, "access denied fails");
             Assert.Equal("0xC190020E", SetupExitCodes.Describe(unchecked((int)0xC190020E), false).Hex, "hex");
+            Assert.Equal("A required privilege isn't held", SetupExitCodes.Describe(unchecked((int)0x80070522), true).Title, "privilege not held, in the scan too");
         }
 
         // ---- Parsers ----
@@ -413,6 +414,39 @@ namespace WindowsUpgradeTool.Tests
             var summary = Parsers.ParseSetupDiag(Fixture("setupdiag-results.xml"));
             Assert.Equal("FindSPFatalError", summary.Profile, "profile");
             Assert.True(summary.Details.StartsWith("Err = 0x00000057"), "details");
+        }
+
+        public static void SetupLogExcerptFindsFailure()
+        {
+            // setuperr.log as Setup left it: harmless errors only, ending long before the failure.
+            var setuperr = new[]
+            {
+                "2026-11-24 16:43:23, Error                 CONX   0xd0000034 Failed to add user mode driver [%SystemRoot%\\system32\\DRIVERS\\UMDF\\uicciso.dll]",
+                "",
+                "2026-11-24 16:47:01, Error                 ITaskFolder::DeleteTask failed. hr = 0x80070002",
+            };
+            var setupact = new[]
+            {
+                "2026-11-24 17:53:37, Info                  MOUPG  one",
+                "2026-11-24 17:53:38, Info                  MOUPG  two",
+                "",
+                "2026-11-24 17:53:39, Info                  MOUPG  three",
+                "2026-11-24 17:53:39, Info                  MOUPG  four",
+                "2026-11-24 17:53:40, Error                 MOUPG  CSetupManager::Execute: Result = 0X80070522",
+                "2026-11-24 17:53:41, Error                 MOUPG  later = 0x80070522",
+            };
+            var excerpt = Parsers.SetupLogExcerpt(setuperr, setupact, "0x80070522", 10);
+            Assert.Equal(4, excerpt.Failure.Count, "three lines before it, blanks skipped");
+            Assert.Equal("2026-11-24 17:53:38, Info MOUPG two", excerpt.Failure[0], "whitespace collapsed");
+            Assert.Equal("2026-11-24 17:53:40, Error MOUPG CSetupManager::Execute: Result = 0X80070522", excerpt.Failure[3], "first carrier, case-insensitive");
+            Assert.Equal(2, excerpt.Errors.Count, "setuperr.log's errors, blanks left out");
+            Assert.Equal("2026-11-24 16:47:01, Error ITaskFolder::DeleteTask failed. hr = 0x80070002", excerpt.Errors[1], "oldest first");
+
+            var onlyErr = Parsers.SetupLogExcerpt(new[] { "a Error x", "b Error hr = 0x80070522" }, new[] { "nothing" }, "0x80070522", 10);
+            Assert.Equal("b Error hr = 0x80070522", onlyErr.Failure.Single(), "setuperr.log when setupact.log has none");
+            Assert.Equal("a Error x", onlyErr.Errors.Single(), "the failure line isn't repeated");
+            Assert.Equal(1, Parsers.SetupLogExcerpt(setuperr, setupact, "0x80070522", 1).Errors.Count, "last errors capped");
+            Assert.Equal(0, Parsers.SetupLogExcerpt(setuperr, new[] { "x 0x00000007" }, "0x00000007", 10).Failure.Count, "setup.exe's small codes aren't searched");
         }
 
         public static void ParseCpuIdentifier()

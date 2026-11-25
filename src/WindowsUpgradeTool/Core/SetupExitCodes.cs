@@ -58,6 +58,11 @@ namespace WindowsUpgradeTool.Core
                     o.Title = "Setup wants EULA acceptance";
                     o.Detail = "Windows 11 Setup needs /EULA accept, which the tool passes for the Windows 11 target; check that the media matches the target.";
                     return o;
+                case 0x80070522: // ERROR_PRIVILEGE_NOT_HELD
+                    o.Title = "A required privilege isn't held";
+                    o.Detail = "Setup's token lacks a user right one of its steps needs. Setup's log names the step; " +
+                               "'whoami /priv' in an elevated prompt lists the rights the token holds.";
+                    return o;
             }
 
             if (scanOnly)
