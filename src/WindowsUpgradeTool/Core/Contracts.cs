@@ -97,6 +97,24 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 4)] public string Title { get; set; }
         /// <summary>For an LCU, the UBR it brings Windows 10 22H2 to (19045.&lt;Ubr&gt;); 0 when unknown, then only DISM can tell.</summary>
         [DataMember(Order = 5)] public int Ubr { get; set; }
+
+        /// <summary>
+        /// The title, and for a .NET update which of its files: one KB ships a file for .NET 3.5 and 4.8 and one for 4.8.1,
+        /// with the same title, and only the one for the installed version applies.
+        /// </summary>
+        public string Describe() => DismProgress.NetVersion(File) is string net ? $"{Title}, the .NET {net} file" : Title;
+
+        /// <summary>
+        /// The title without the Windows version and architecture every update here shares: "2026-11 Cumulative Update
+        /// (KB5136493)", "2026-10 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 (KB5128925), .NET 4.8.1".
+        /// </summary>
+        public string ShortName()
+        {
+            var name = string.IsNullOrWhiteSpace(Title) ? "KB" + Kb
+                : System.Text.RegularExpressions.Regex.Replace(Title, @"\s+for\s+(?:Windows\s+1\d|x64|x86|ARM64)[^()]*?(?=\s*\(|$)", "",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant).Trim();
+            return DismProgress.NetVersion(File) is string net ? $"{name}, .NET {net}" : name;
+        }
     }
 
     /// <summary>Whether a 22H2 installation (an image or a device) still needs an update, from its patch level.</summary>

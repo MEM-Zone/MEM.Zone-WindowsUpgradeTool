@@ -12,6 +12,14 @@ namespace WindowsUpgradeTool.Tests
     // Post-upgrade planner
     public static partial class Tests
     {
+        public static void FinishStepsFollowWhatTheRunDoes()
+        {
+            Assert.Equal("Check the device|Get the keys and updates|Prepare the device|Install the updates|Activate ESU",
+                string.Join("|", FinishSteps.Plan(new[] { "Check the device", "Get the keys and updates" }, 3, esu: true)), "ESU with updates");
+            Assert.Equal("Open the media|Check the device|Prepare the device|Activate Windows",
+                string.Join("|", FinishSteps.Plan(new[] { "Open the media", "Check the device" }, 0, esu: false)), "nothing to install, no ESU");
+        }
+
         private static readonly DateTime Staged = new DateTime(2026, 11, 17, 10, 0, 0, DateTimeKind.Utc);
 
         private static FinishInputs Inputs(Lane lane = Lane.Iso, int build = 19045, int ubr = 7000, DateTime? boot = null) => new FinishInputs

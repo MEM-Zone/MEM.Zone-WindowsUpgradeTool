@@ -626,7 +626,12 @@ namespace WindowsUpgradeTool.Gui
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
             // update-iso changed the ISO's ESU updates: they're checked again.
             if (command == Command.UpdateIso) _esuCheckFor = null;
-            if (command == Command.Esu) RefreshEsuPage();
+            // What changes ESU or the updates: the ESU page checks again, now if it's open, else when it next opens.
+            if (command == Command.Esu || command == Command.Upgrade || command == Command.Finish || command == Command.GoBack)
+            {
+                ForgetEsuCheck();
+                if (_page == Page.Esu) RefreshEsuPage(force: true);
+            }
             if (command == Command.UpdateBoot || command == Command.UpdateIso) RefreshBuildReady();
             if (command == Command.WriteIso)
             {

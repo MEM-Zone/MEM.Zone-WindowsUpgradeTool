@@ -622,11 +622,11 @@ namespace WindowsUpgradeTool.Flows
             var result = PackageInstaller.Offline(mount, Path.Combine(updates, entry.File), log, allowNotApplicable: true);
             if (result == PackageResult.NotApplicable)
             {
-                log.Info($"  not applicable: {entry.Title}");
+                log.Info($"  not applicable: {entry.Describe()}");
                 return false;
             }
             applied.Add($"{edition}:KB{entry.Kb}");
-            log.Info($"  added {entry.Title}");
+            log.Info($"  added {entry.Describe()}");
             return true;
         }
 
@@ -908,7 +908,7 @@ namespace WindowsUpgradeTool.Flows
                 if (index.Find(PackageRoles.LatestLcu) == null)
                     log.Warn($"No Windows 11 26H2 cumulative update for {arch}: the image keeps its own level.");
                 Json.WriteFile(Path.Combine(updates, "updates.json"), index);
-                foreach (var p in index.Packages) log.Info($"  {p.Role}: {p.Title}");
+                foreach (var p in index.Packages) log.Info($"  {p.Role}: {p.Describe()}");
                 return index;
             }
 
@@ -920,7 +920,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Warn($"No KB{Thresholds.EnablementKb} (enablement package) for {arch}; put its MSU in /MsuFolder to enable the fast lane.");
 
             Json.WriteFile(Path.Combine(updates, "updates.json"), index);
-            foreach (var p in index.Packages) log.Info($"  {p.Role}: {p.Title}");
+            foreach (var p in index.Packages) log.Info($"  {p.Role}: {p.Describe()}");
             return index;
         }
 

@@ -144,11 +144,11 @@ namespace WindowsUpgradeTool.Flows
                 }
 
                 if (report.Route.Lane == Lane.Fast) log.Plan(new[] { "Open the media", "Check the device", "Prepare the device", "Install the 22H2 enablement package" });
-                if (report.Route.Lane == Lane.FinishOnly) log.Plan(new[] { "Open the media", "Check the device", "Prepare the device" });
-
                 // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
                 var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),
                     kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), target);
+                // Already on the target: the post-upgrade stage runs right here, so its steps are this run's too.
+                if (report.Route.Lane == Lane.FinishOnly) log.Plan(FinishSteps.Plan(new[] { "Open the media", "Check the device" }, plan.Count, EsuWanted(media, target)));
                 if (!Confirm(o, device, media, report, preflightOptions, plan, log)) return ExitCode.Cancelled;
                 if (o.PassLock && LockFile.Read() != null) LockFile.Remove(log);
 
@@ -388,11 +388,11 @@ namespace WindowsUpgradeTool.Flows
                 var source = media.PackagePath(entry);
                 if (!File.Exists(source))
                 {
-                    log.Warn($"{entry.Title} is listed for this device but missing on the media; the finish stage goes without it.");
+                    log.Warn($"{entry.Describe()} is listed for this device but missing on the media; the finish stage goes without it.");
                     continue;
                 }
-                log.Info($"Staging {entry.Title}");
-                Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("  copying", pct));
+                log.Info($"Staging {entry.Describe()}");
+                Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("Copying " + entry.ShortName(), pct));
                 Ui.EndProgress();
                 staged.Packages.Add(entry);
             }

@@ -147,9 +147,10 @@ namespace WindowsUpgradeTool.Platform
         /// Offline DISM (an image file or a mounted image) is killed on cancel and the mount discarded by the caller. Online
         /// DISM services the running Windows and is never killed: a cancel waits for its current operation.
         /// </summary>
-        public static ProcResult Dism(string arguments, Logger log)
+        /// <param name="label">What the window says it's doing; DISM's operation in words when not given.</param>
+        public static ProcResult Dism(string arguments, Logger log, string label = null)
         {
-            var label = DismProgress.Label(arguments);
+            label = label ?? DismProgress.Label(arguments);
             if (arguments.IndexOf("/Online", StringComparison.OrdinalIgnoreCase) < 0) return Run(Paths.Dism, "/English " + arguments, log, progressLabel: label);
             using (Cancellation.Defer("DISM's current operation on this Windows"))
                 return Run(Paths.Dism, "/English " + arguments, log, killable: false, progressLabel: label);

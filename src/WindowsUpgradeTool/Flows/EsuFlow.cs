@@ -46,7 +46,8 @@ namespace WindowsUpgradeTool.Flows
 
         private static int Install(Options o, Logger log)
         {
-            log.Plan(new[] { "Check the device", "Get the keys and updates", "Prepare the device" });
+            // The updates step drops out once the plan shows there's nothing to install.
+            log.Plan(new[] { "Check the device", "Get the keys and updates", "Prepare the device", FinishSteps.Install, FinishSteps.Activate(true) });
             log.Step("Check the device");
             var d = SystemProbe.Collect(log);
             // The tool's editions on 22H2 (Pro, Enterprise) take the "already 22H2" route; others aren't in its scope.
@@ -104,6 +105,7 @@ namespace WindowsUpgradeTool.Flows
 
                 var plan = Staging.Select(media.Packages, Lane.FinishOnly, null, media.Manifest, d.Ubr, esuRequested: true,
                     kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), Target.Win10);
+                log.Plan(FinishSteps.Plan(new[] { "Check the device", "Get the keys and updates" }, plan.Count, esu: true));
                 if (!Confirm(o, d, media, plan, log)) return ExitCode.Cancelled;
                 handedOver = true;
                 return UpgradeFlow.FinishOnly(o, d, media, new PreflightReport { Route = route }, plan, log);

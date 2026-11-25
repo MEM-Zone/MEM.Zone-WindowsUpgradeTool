@@ -15,12 +15,15 @@ namespace WindowsUpgradeTool.Platform
         /// Microsoft: DISM adds .msu packages to a running Windows only from Windows 11 21H2 on; before that, only offline. So
         /// on Windows 10 an .msu goes through wusa.exe, the standalone update installer, and a .cab through DISM.
         /// </summary>
-        public static PackageResult Online(string file, Logger log, bool allowNotApplicable)
+        /// <param name="label">What the window shows while it installs ("Installing 2026-11 Cumulative Update (KB5136493)").</param>
+        public static PackageResult Online(string file, Logger log, bool allowNotApplicable, string label = null)
         {
             using (new KeepAwake())
             {
                 if (!file.EndsWith(".msu", System.StringComparison.OrdinalIgnoreCase) || SystemProbe.CurrentBuild(out _) >= 22000)
-                    return Map(Proc.Dism($"/Online /Add-Package /PackagePath:\"{file}\" /Quiet /NoRestart", log), file, allowNotApplicable);
+                    return Map(Proc.Dism($"/Online /Add-Package /PackagePath:\"{file}\" /Quiet /NoRestart", log, label), file, allowNotApplicable);
+                // wusa reports no progress: the window names the update while its circle turns.
+                if (label != null) Ui.Part(label);
                 // Servicing the running Windows isn't stopped halfway: a cancel waits for it.
                 ProcResult r;
                 using (Cancellation.Defer("the update being installed on this Windows"))

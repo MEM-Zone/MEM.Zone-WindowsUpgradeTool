@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.Serialization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -23,21 +24,33 @@ namespace WindowsUpgradeTool.Gui
         private string _esuSource;
         private bool _esuEligible;
 
+        [DataContract]
         private sealed class EsuFinding
         {
-            public Severity Severity { get; set; }
-            public string Title { get; set; }
-            public string Detail { get; set; }
+            [DataMember(Order = 1)] public Severity Severity { get; set; }
+            [DataMember(Order = 2)] public string Title { get; set; }
+            [DataMember(Order = 3)] public string Detail { get; set; }
         }
 
+        /// <summary>The page's last check, kept in esu-check.json with what it was made on, so it's shown again until it no longer holds.</summary>
+        [DataContract]
         private sealed class EsuPageFacts
         {
-            public List<EsuFinding> Checks { get; set; } = new List<EsuFinding>();
-            public string Headline { get; set; }
-            public bool Eligible { get; set; }
+            [DataMember(Order = 1)] public List<EsuFinding> Checks { get; set; } = new List<EsuFinding>();
+            [DataMember(Order = 2)] public string Headline { get; set; }
+            [DataMember(Order = 3)] public bool Eligible { get; set; }
+            [DataMember(Order = 4)] public DateTime CheckedUtc { get; set; }
+            [DataMember(Order = 5)] public string ToolVersion { get; set; }
+            /// <summary>"19045.7807": a different build or update level means the check no longer holds.</summary>
+            [DataMember(Order = 6)] public string Windows { get; set; }
         }
 
-        private void RefreshEsuPage()
+        private EsuPageFacts _esuFacts;
+
+        private static string EsuCheckFile => Path.Combine(Paths.WorkDir, "esu-check.json");
+
+        /// <param name="force">Check Again: run the checks even when the kept ones still hold.</param>
+        private void RefreshEsuPage(bool force = false)
         {
             var source = EsuSource();
             TxtEsuSource.Text = source != null ? "Build: " + Path.GetFileName(source) : "Microsoft Update Catalog";
@@ -45,6 +58,12 @@ namespace WindowsUpgradeTool.Gui
                 ? "No Windows 10 build beside the tool: you type the keys when you install, and the updates are downloaded from Microsoft."
                 : File.Exists(source + PackageIndex.EsuSuffix) ? "Its ESU keys and updates are used."
                 : "Its updates are used; you type the keys when you install.";
+            var kept = force ? null : _esuFacts ?? ReadEsuCheck();
+            if (kept != null && EsuCheckHolds(kept))
+            {
+                ShowEsuResult(kept);
+                return;
+            }
             SetGlyph(ImgEsuSummary, "GlyphRunning");
             TxtEsuSummary.Text = "Checking this device…";
             TxtEsuSummarySub.Text = "ESU's licences and Microsoft's newest updates take a few seconds to read.";
@@ -64,12 +83,57 @@ namespace WindowsUpgradeTool.Gui
                         Checks = { new EsuFinding { Severity = Severity.Warn, Title = "Couldn't read ESU", Detail = t.Exception?.GetBaseException().Message } },
                     }
                     : t.Result;
-                ShowEsuChecks(result);
-                _esuEligible = result.Eligible;
-                BtnEsuInstall.Content = result.Eligible ? "Install ESU and Updates…" : "Go to This Device";
-                BtnEsuInstall.IsEnabled = !_busy;
-                BtnEsuCheck.IsEnabled = true;
+                if (!t.IsFaulted) KeepEsuCheck(result);
+                ShowEsuResult(result);
             })));
+        }
+
+        private void ShowEsuResult(EsuPageFacts result)
+        {
+            _esuFacts = result;
+            ShowEsuChecks(result);
+            _esuEligible = result.Eligible;
+            BtnEsuInstall.Content = result.Eligible ? "Install ESU and Updates…" : "Go to This Device";
+            BtnEsuInstall.IsEnabled = !_busy;
+            BtnEsuCheck.IsEnabled = true;
+        }
+
+        private static bool EsuCheckHolds(EsuPageFacts kept)
+        {
+            int build = SystemProbe.CurrentBuild(out var ubr);
+            return CheckCache.Holds(kept.CheckedUtc, kept.ToolVersion, kept.Windows, DateTime.UtcNow, Native.LastBootUtc(), Program.Version, $"{build}.{ubr}");
+        }
+
+        private static EsuPageFacts ReadEsuCheck()
+        {
+            try
+            {
+                return File.Exists(EsuCheckFile) ? Json.ReadFile<EsuPageFacts>(EsuCheckFile) : null;
+            }
+            // A file this version can't read, or a type the serializer won't take: checked again instead.
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is InvalidDataContractException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Kept for the next visit and the next start; without the work folder (not elevated), for this session only.</summary>
+        private static void KeepEsuCheck(EsuPageFacts facts)
+        {
+            try
+            {
+                Json.WriteFileAtomic(EsuCheckFile, facts);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataContractException || ex is SerializationException)
+            {
+            }
+        }
+
+        /// <summary>After an action that changes ESU or the updates: the next visit checks again.</summary>
+        private void ForgetEsuCheck()
+        {
+            _esuFacts = null;
+            Fs.DeleteFileIfExists(EsuCheckFile);
         }
 
         private void ShowEsuChecks(EsuPageFacts result)
@@ -96,11 +160,11 @@ namespace WindowsUpgradeTool.Gui
                 stops > 0 ? $"{stops} problem{(stops == 1 ? "" : "s")}" : null,
                 warns > 0 ? $"{warns} warning{(warns == 1 ? "" : "s")}" : null,
                 $"{passed.Count} check{(passed.Count == 1 ? "" : "s")} passed",
-                "checked just now",
+                "checked " + Ago(result.CheckedUtc),
             }.Where(p => p != null));
         }
 
-        private void BtnEsuCheck_Click(object sender, RoutedEventArgs e) => RefreshEsuPage();
+        private void BtnEsuCheck_Click(object sender, RoutedEventArgs e) => RefreshEsuPage(force: true);
 
         private void TglEsuPassed_Changed(object sender, RoutedEventArgs e)
         {
@@ -115,7 +179,7 @@ namespace WindowsUpgradeTool.Gui
             SystemProbe.ReadVersion(out var edition, out _, out var build, out var ubr);
             // What needs attention goes to this device's log, with what IT needs to act on it.
             var log = new Logger(Program.LogFile(new Options { Command = Command.Esu }), echo: false);
-            var page = new EsuPageFacts();
+            var page = new EsuPageFacts { CheckedUtc = DateTime.UtcNow, ToolVersion = Program.Version, Windows = $"{build}.{ubr}" };
             void Add(Severity severity, string title, string detail = null) =>
                 page.Checks.Add(new EsuFinding { Severity = severity, Title = title, Detail = detail });
 

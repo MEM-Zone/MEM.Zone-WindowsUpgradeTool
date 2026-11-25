@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace WindowsUpgradeTool.Core
 {
@@ -71,6 +73,23 @@ namespace WindowsUpgradeTool.Core
     /// fail without the licence. Without ESU, Windows 10 stops at KB5066791. Windows 11 has no ESU: the newest cumulative
     /// update when the image lacked it, and activation.
     /// </summary>
+    /// <summary>The post-upgrade stage's steps, by name: the window's plan and the stage's own steps must match.</summary>
+    public static class FinishSteps
+    {
+        public const string Install = "Install the updates";
+
+        public static string Activate(bool esu) => esu ? "Activate ESU" : "Activate Windows";
+
+        /// <summary>A run that finishes right away: the steps before, preparing, installing (when there's anything) and activating.</summary>
+        public static List<string> Plan(IEnumerable<string> before, int updates, bool esu)
+        {
+            var steps = before.Concat(new[] { "Prepare the device" }).ToList();
+            if (updates > 0) steps.Add(Install);
+            steps.Add(Activate(esu));
+            return steps;
+        }
+    }
+
     public static class FinishPlanner
     {
         public static FinishDecision Next(FinishInputs i)

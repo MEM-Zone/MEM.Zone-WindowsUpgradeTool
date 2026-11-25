@@ -166,14 +166,14 @@ namespace WindowsUpgradeTool.Flows
                 foreach (var entry in dropped.Where(d => !swapped.Packages.Any(p => string.Equals(p.File, d.File, StringComparison.OrdinalIgnoreCase))))
                 {
                     Fs.DeleteFileIfExists(Path.Combine(packageDir, entry.File));
-                    log.Info($"  removed {entry.Title}");
+                    log.Info($"  removed {entry.Describe()}");
                 }
                 foreach (var entry in swapped.Packages.Except(onMedia.Packages))
                 {
                     var destination = Path.Combine(packageDir, entry.File);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination));
                     File.Copy(Path.Combine(updates, entry.File), destination, true);
-                    log.Info($"  added {entry.Title}");
+                    log.Info($"  added {entry.Describe()}");
                 }
                 Json.WriteFile(packagesJson, swapped);
 

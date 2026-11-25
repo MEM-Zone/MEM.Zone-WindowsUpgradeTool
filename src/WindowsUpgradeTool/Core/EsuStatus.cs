@@ -15,6 +15,20 @@ namespace WindowsUpgradeTool.Core
     }
 
     /// <summary>
+    /// Whether a check kept from before still says how the device is, so it isn't run again: made by this version of the
+    /// tool, on this Windows build, since the last restart (updates and licences mostly change at one), and within a day
+    /// (Microsoft's newest update changes monthly). Actions that change the device forget it, and Check Again runs it anyway.
+    /// </summary>
+    public static class CheckCache
+    {
+        public static readonly System.TimeSpan MaxAge = System.TimeSpan.FromDays(1);
+
+        public static bool Holds(System.DateTime checkedUtc, string checkedVersion, string checkedWindows,
+            System.DateTime nowUtc, System.DateTime lastBootUtc, string version, string windows) =>
+            checkedVersion == version && checkedWindows == windows && checkedUtc > lastBootUtc && checkedUtc <= nowUtc && nowUtc - checkedUtc < MaxAge;
+    }
+
+    /// <summary>
     /// Why an ESU year isn't active, in plain words, from what licensing and the network say: the checks of Set-WindowsESU's
     /// Test-ESUActivation and Test-ActivationConnectivity.
     /// </summary>
@@ -51,16 +65,17 @@ namespace WindowsUpgradeTool.Core
         }
 
         /// <summary>
-        /// Why a year with no active licence isn't active: no key, or a key that didn't activate and, when the network is
-        /// the reason, which addresses failed. <paramref name="endpoints"/> is null when they weren't tested.
+        /// Why a year with no active licence isn't active: no key, or a key that didn't activate; and when activation
+        /// addresses can't be reached, which. <paramref name="endpoints"/> is null when they weren't tested.
         /// </summary>
         public static string WhyNotActive(int year, string partialKey, uint? status, IList<EndpointResult> endpoints)
         {
-            if (string.IsNullOrEmpty(partialKey)) return $"No Year {year} key is installed. Install ESU and Updates installs and activates it.";
-            var why = $"Its key …{partialKey} is installed but {LicenceWords(status)}.";
+            var why = string.IsNullOrEmpty(partialKey) ? $"No Year {year} key is installed." : $"Its key …{partialKey} is installed but {LicenceWords(status)}.";
             var failed = endpoints?.Where(e => !e.Ok).ToList();
             if (failed != null && failed.Count > 0) return why + " " + Unreachable(failed);
-            return why + " Install ESU and Updates activates it; if Microsoft refuses the key, the log has the error.";
+            return why + (string.IsNullOrEmpty(partialKey)
+                ? " Install ESU and Updates installs and activates it."
+                : " Install ESU and Updates activates it; if Microsoft refuses the key, the log has the error.");
         }
 
         /// <summary>"Activation can't reach 2 Microsoft addresses: a (port closed); b (certificate not trusted). …"</summary>

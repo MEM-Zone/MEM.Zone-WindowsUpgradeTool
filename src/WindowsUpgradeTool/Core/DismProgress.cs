@@ -56,10 +56,16 @@ namespace WindowsUpgradeTool.Core
         private static string Package(string file)
         {
             var kb = Regex.Match(file, @"kb(\d{6,8})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-            var ndp = Regex.Match(file, @"-ndp(\d)(\d)(\d?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             var name = kb.Success ? "KB" + kb.Groups[1].Value : file;
-            if (ndp.Success) name += $" (.NET {ndp.Groups[1].Value}.{ndp.Groups[2].Value}{(ndp.Groups[3].Length > 0 ? "." + ndp.Groups[3].Value : "")})";
+            if (NetVersion(file) is string net) name += $" (.NET {net})";
             return name;
+        }
+
+        /// <summary>"4.8" or "4.8.1" from a .NET update's file name (…-ndp48_… or …-ndp481_…); null for any other file.</summary>
+        public static string NetVersion(string file)
+        {
+            var ndp = Regex.Match(file ?? "", @"-ndp(\d)(\d)(\d?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return ndp.Success ? $"{ndp.Groups[1].Value}.{ndp.Groups[2].Value}{(ndp.Groups[3].Length > 0 ? "." + ndp.Groups[3].Value : "")}" : null;
         }
 
         private static string Value(string arguments, string option)

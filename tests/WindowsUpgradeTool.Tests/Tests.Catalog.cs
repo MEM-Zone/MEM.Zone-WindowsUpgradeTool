@@ -267,6 +267,18 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(45, DismProgress.LastPercent("Verification 45% complete.").Value, "sfc");
             Assert.Equal(45, DismProgress.LastPercent("Überprüfung 45 % abgeschlossen.").Value, "sfc, German");
             Assert.Equal(10, DismProgress.LastPercent("Progress: 1234 of 9876 done; Stage: 26%; Total: 10%; ETA:   0:01:23").Value, "chkdsk total");
+            Assert.Equal("4.8.1", DismProgress.NetVersion("windows10.0-kb5128925-x64-ndp481_0a1b.msu"), ".NET 4.8.1 file");
+            Assert.Equal("4.8", DismProgress.NetVersion("windows10.0-kb5128925-x64-ndp48_9c8d.msu"), ".NET 4.8 file");
+            Assert.True(DismProgress.NetVersion("windows10.0-kb5136493-x64_11be.msu") == null, "not a .NET file");
+            var net = new PackageEntry { Title = "2026-10 Cumulative Update for .NET Framework (KB5128925)", File = "windows10.0-kb5128925-x64-ndp481_0a1b.msu" };
+            Assert.Equal("2026-10 Cumulative Update for .NET Framework (KB5128925), the .NET 4.8.1 file", net.Describe(), "the log says which .NET file");
+            Assert.Equal("2026-11 Cumulative Update (KB5136493)",
+                new PackageEntry { Title = "2026-11 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB5136493)", File = "windows10.0-kb5136493-x64_11be.msu" }.ShortName(), "LCU short name");
+            Assert.Equal("2026-10 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 (KB5128925), .NET 4.8",
+                new PackageEntry { Title = "2026-10 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Windows 10 Version 22H2 for x64 (KB5128925)", File = "windows10.0-kb5128925-x64-ndp48_9c8d.msu" }.ShortName(), ".NET short name");
+            Assert.Equal("2026-11 Cumulative Update (KB5139999)",
+                new PackageEntry { Title = "2026-11 Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5139999)" }.ShortName(), "Windows 11 short name");
+            Assert.Equal("KB5072653", new PackageEntry { Kb = "5072653" }.ShortName(), "no title");
             Assert.True(DismProgress.LastPercent("Beginning verification phase of system scan.") == null, "sfc without progress");
             Assert.Equal("Adding KB5136493", DismProgress.Label("/Image:\"C:\\m\" /Add-Package /PackagePath:\"C:\\temp\\updates\\windows10.0-kb5136493-x64_11be8880831b3f254f40a9a917.msu\""), "add");
             Assert.Equal("Adding KB5066128 (.NET 4.8.1)", DismProgress.Label("/Image:\"m\" /Add-Package /PackagePath:\"C:\\u\\windows10.0-kb5066128-x64-ndp481_0a1b.msu\""), ".NET 4.8.1");
@@ -334,9 +346,25 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(0, Parsers.OsBuildFromKbPage("<title>Microsoft Support</title><p>19045.1234</p>"), "only the title counts");
         }
 
+        public static void KeptChecksHoldUntilSomethingChanges()
+        {
+            var boot = new DateTime(2026, 11, 26, 8, 0, 0, DateTimeKind.Utc);
+            var checkedAt = boot.AddHours(2);
+            bool Holds(DateTime now, DateTime lastBoot, string version = "3.25.0", string windows = "19045.7807") =>
+                CheckCache.Holds(checkedAt, "3.25.0", "19045.7807", now, lastBoot, version, windows);
+            Assert.True(Holds(checkedAt.AddHours(3), boot), "same day, same Windows, no restart");
+            Assert.True(!Holds(checkedAt.AddHours(3), checkedAt.AddHours(1)), "restarted since");
+            Assert.True(!Holds(checkedAt.AddHours(3), boot, windows: "19045.7850"), "an update installed");
+            Assert.True(!Holds(checkedAt.AddHours(3), boot, version: "3.26.0"), "a newer tool");
+            Assert.True(!Holds(checkedAt.AddDays(1), boot), "a day old: Microsoft's newest update may have changed");
+            Assert.True(!Holds(checkedAt.AddHours(-1), boot), "checked in the future: the clock moved");
+        }
+
         public static void EsuReasonsSayWhy()
         {
             Assert.True(EsuStatus.WhyNotActive(2, null, null, null).StartsWith("No Year 2 key is installed."), "no key");
+            var noKeyBlocked = EsuStatus.WhyNotActive(2, null, null, new List<EndpointResult> { new EndpointResult { Host = "licensing.mp.microsoft.com", Ok = false, Status = "port closed" } });
+            Assert.True(noKeyBlocked.StartsWith("No Year 2 key is installed.") && noKeyBlocked.Contains("licensing.mp.microsoft.com (port closed)"), "no key, and the network named: " + noKeyBlocked);
             var refused = EsuStatus.WhyNotActive(2, "ABCDE", 5, new List<EndpointResult> { new EndpointResult { Host = "a", Ok = true } });
             Assert.True(refused.StartsWith("Its key …ABCDE is installed but not activated, its grace period is over.") && refused.Contains("the log has the error"), "reachable, not activated: " + refused);
             var blocked = EsuStatus.WhyNotActive(2, "ABCDE", 0, new List<EndpointResult>

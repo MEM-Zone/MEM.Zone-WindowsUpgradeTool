@@ -201,6 +201,15 @@ namespace WindowsUpgradeTool.Flows
             var latest = packages.FindAll(PackageRoles.LatestLcu);
             var latestDotNet = packages.FindAll(PackageRoles.LatestDotNet);
             bool activationAttempted = false;
+            // The window's circles: each install is a part of "Install the updates"; activation is a step of its own.
+            string shown = null;
+            void Show(string step, int parts = 0)
+            {
+                if (shown == step) return;
+                shown = step;
+                log.Step(step, parts);
+            }
+            int updates = packages.Packages.Count;
             // This run's failures: the planner moves past them now, and the next hourly run tries them again.
             bool baseFailed = false, prepFailed = false, latestFailed = false, dotNetFailed = false;
 
@@ -270,12 +279,14 @@ namespace WindowsUpgradeTool.Flows
                         return Terminal(state, "Failed", decision.Reason, log);
 
                     case FinishAction.InstallBaseLcu:
+                        Show(FinishSteps.Install, updates);
                         var baseResult = TryInstall(state, Step.BaseLcu, packages.Find(PackageRoles.BaseLcu), log);
                         baseFailed = baseResult == null;
                         if (NeedsRestart(baseResult, ubr, Thresholds.EsuReadyUbr)) return RequestRestart(state, log, interactive, noRestart);
                         break;
 
                     case FinishAction.InstallEsuPrep:
+                        Show(FinishSteps.Install, updates);
                         // Microsoft: KB5072653 is followed by a restart before ESU activation.
                         var prepResult = TryInstall(state, Step.EsuPrep, packages.Find(PackageRoles.EsuPrep), log);
                         prepFailed = prepResult == null;
@@ -284,6 +295,7 @@ namespace WindowsUpgradeTool.Flows
                         break;
 
                     case FinishAction.InstallLatestLcu:
+                        Show(FinishSteps.Install, updates);
                         if (state.IsDone(Step.LatestLcu)) state.MarkDone(Step.LatestLcuRetried);
                         bool restart = false;
                         try
@@ -302,6 +314,7 @@ namespace WindowsUpgradeTool.Flows
                         break;
 
                     case FinishAction.InstallLatestDotNet:
+                        Show(FinishSteps.Install, updates);
                         // One file per .NET version (4.8, 4.8.1): the one this Windows doesn't have reports that it doesn't apply.
                         bool dotNetRestart = false;
                         try
@@ -319,6 +332,7 @@ namespace WindowsUpgradeTool.Flows
                         break;
 
                     case FinishAction.Activate:
+                        Show(FinishSteps.Activate(state.EsuRequested && Targets.HasEsu(target)));
                         if (lane == Lane.Iso) ExtendRollbackWindow(state, log);
                         ActivateWindows(log);
                         if (state.EsuRequested && Targets.HasEsu(target) && !state.IsDone(Step.Esu) && decision.EsuBlockedReason == null)
@@ -361,7 +375,7 @@ namespace WindowsUpgradeTool.Flows
             }
             catch (ToolException ex)
             {
-                log.Warn($"{entry.Title} didn't install: {ex.Message}");
+                log.Warn($"{entry.Describe()} didn't install: {ex.Message}");
                 state.Note(TimelineEntry.Failed, $"{entry.Title} didn't install");
                 Save(state);
                 return null;
@@ -393,8 +407,8 @@ namespace WindowsUpgradeTool.Flows
         private static PackageResult Install(FinishState state, string step, PackageEntry entry, Logger log)
         {
             var file = Path.Combine(Paths.Packages, entry.File);
-            log.Info($"Installing {entry.Title}…");
-            var result = PackageInstaller.Online(file, log, allowNotApplicable: true);
+            log.Info($"Installing {entry.Describe()}…");
+            var result = PackageInstaller.Online(file, log, allowNotApplicable: true, label: "Installing " + entry.ShortName());
             log.Info($"  {result}");
             state.Note(TimelineEntry.Done, result == PackageResult.NotApplicable ? entry.Title + " doesn't apply to this device" : "Installed " + entry.Title);
             if (step != null) state.MarkDone(step);
@@ -418,6 +432,7 @@ namespace WindowsUpgradeTool.Flows
             if (Licensing.WindowsActivated()) return true;
             try
             {
+                Ui.Progress("Activating Windows", null);
                 Licensing.ActivateWindows();
             }
             catch (Exception ex) when (Licensing.IsWmiError(ex))
@@ -451,9 +466,19 @@ namespace WindowsUpgradeTool.Flows
                 return false;
             }
             bool allLicensed = true;
+            // As Set-WindowsESU does: the activation addresses first, so a blocked one is named before activation fails on it.
+            List<EndpointResult> endpoints = null;
+            if (keys.Any(k => !Licensing.IsLicensed(k.ActivationId)))
+            {
+                Ui.Progress("Checking Microsoft's activation addresses", null);
+                endpoints = ActivationEndpoints.Test(log);
+                var unreachable = endpoints.Where(e => !e.Ok).ToList();
+                if (unreachable.Count > 0) log.Warn(EsuStatus.Unreachable(unreachable) + " Trying anyway.");
+            }
             foreach (var key in keys)
             {
                 if (Licensing.IsLicensed(key.ActivationId)) continue;
+                Ui.Progress($"Activating ESU Year {key.Year}", null);
                 try
                 {
                     if (!Licensing.HasKey(key.ActivationId))
@@ -476,7 +501,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 try
                 {
-                    EsuDiagnosis.WhyNotActive(keys.Where(k => !Licensing.IsLicensed(k.ActivationId)).Select(k => k.Year), log, out _);
+                    EsuDiagnosis.WhyNotActive(keys.Where(k => !Licensing.IsLicensed(k.ActivationId)).Select(k => k.Year), log, out _, endpoints);
                 }
                 catch (Exception ex) when (Licensing.IsWmiError(ex))
                 {
