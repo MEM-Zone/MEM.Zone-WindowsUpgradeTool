@@ -263,9 +263,14 @@ namespace WindowsUpgradeTool.Flows
                     if (enabled.Count == 0) return new StepResult { Status = Failed, Detail = "None of the Disk Cleanup handlers exist on this system" };
                     log.Detail("Disk Cleanup handlers: " + string.Join(", ", enabled));
 
-                    // Disk Cleanup always shows its own progress window: on a desktop of its own, nobody sees it.
-                    int exitCode = HiddenDesktop.Run(cleanmgr, "/sagerun:" + CleanupRules.SageSet);
-                    // cleanmgr can hand off to a second instance (on the same hidden desktop) and return early.
+                    // Disk Cleanup shows its own progress window, as Start-WindowsCleanup's does: it needs no input.
+                    int exitCode;
+                    using (var p = Process.Start(new ProcessStartInfo(cleanmgr, "/sagerun:" + CleanupRules.SageSet) { UseShellExecute = false }))
+                    {
+                        WaitOrCancel(p);
+                        exitCode = p.ExitCode;
+                    }
+                    // cleanmgr can hand off to a second instance and return early.
                     foreach (var other in Process.GetProcessesByName("cleanmgr"))
                         using (other) WaitOrCancel(other);
                     if (exitCode != 0) log.Warn($"cleanmgr.exe exited with {exitCode}.");
