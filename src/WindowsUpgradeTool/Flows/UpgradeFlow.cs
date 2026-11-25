@@ -171,6 +171,7 @@ namespace WindowsUpgradeTool.Flows
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
             media.KeepCopy = outcome.CompatPassed;
             Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
+            if (!outcome.CompatPassed) Results.PublishLogs(Results.Root(media.Manifest), device.ComputerName, log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
 

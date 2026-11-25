@@ -892,6 +892,17 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(0, dropped.Count, "nothing to drop");
         }
 
+        public static void LogNamesAreFlat()
+        {
+            Assert.Equal("setupact.log", LogNames.Setup(null, "Panther", "setupact.log"), "C:'s Panther keeps the name");
+            Assert.Equal("UnattendGC_setupact.log", LogNames.Setup(null, "Panther", @"UnattendGC\setupact.log"), "subfolder prefixed");
+            Assert.Equal("Rollback_setupact.log", LogNames.Setup(null, "Rollback", "setupact.log"), "rollback prefixed");
+            Assert.Equal("D_Rollback_setuperr.log", LogNames.Setup("D", "Rollback", "setuperr.log"), "temp drive first");
+            Assert.Equal("setupact.log", LogNames.Flat(@"SetupFailure\setupact.log"), "kept Setup logs keep their flat name");
+            Assert.Equal("WindowsUpgradeTool.log", LogNames.Flat("WindowsUpgradeTool.log"), "tool log as it is");
+            Assert.Equal("Rollback_Panther_setupact.log", LogNames.Flat(@"Rollback\Panther\setupact.log"), "other folders joined");
+        }
+
         // ---- Command line ----
 
         public static void CommandLineParsing()

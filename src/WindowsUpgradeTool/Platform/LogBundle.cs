@@ -73,7 +73,7 @@ namespace WindowsUpgradeTool.Platform
         }
 
         /// <summary>Every file under <paramref name="folder"/>, skipping (and noting) folders that can't be listed.</summary>
-        private static List<string> FilesUnder(string folder, Logger log)
+        internal static List<string> FilesUnder(string folder, Logger log)
         {
             var files = new List<string>();
             if (!Directory.Exists(folder)) return files;

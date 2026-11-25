@@ -107,6 +107,7 @@ namespace WindowsUpgradeTool.Platform
             {
                 log.Error(outcome.ToString());
                 ReportSetupLogs(outcome.Hex, tempDrive, startedUtc, log);
+                KeepSetupLogs(tempDrive, startedUtc, log);
             }
             if (!outcome.ShowCompatBlocks) return;
             var blocks = ReadCompatBlocks(tempDrive, log);
@@ -166,6 +167,65 @@ namespace WindowsUpgradeTool.Platform
             }
             log.Info($"Last errors in {setuperr.FullName}:");
             foreach (var line in excerpt.Errors) log.Detail("  " + line);
+        }
+
+        /// <summary>A failed run's Setup logs, under the tool's Logs, which go to the device's folder in the results location.</summary>
+        public static string FailureLogs => Path.Combine(Paths.Logs, LogNames.SetupFailure);
+
+        /// <summary>
+        /// Setup's logs from this run kept for review: $WINDOWS.~BT's Panther and Rollback folders and SetupDiag's results, text
+        /// logs and XML only (no dumps or traces), under their flat names (LogNames). The last failure's are replaced.
+        /// </summary>
+        private static void KeepSetupLogs(string tempDrive, DateTime startedUtc, Logger log)
+        {
+            int kept = 0;
+            try
+            {
+                Fs.DeleteDirectoryIfExists(FailureLogs);
+                foreach (var setup in SetupFolders(tempDrive))
+                {
+                    var drive = string.Equals(setup, Paths.WindowsBt, StringComparison.OrdinalIgnoreCase) ? null : setup.Substring(0, 1);
+                    foreach (var part in new[] { "Panther", "Rollback" })
+                    {
+                        var source = Path.Combine(setup, "Sources", part);
+                        // Setup's folders hold subfolders only SYSTEM may list: what can be read is kept.
+                        foreach (var file in LogBundle.FilesUnder(source, null).Where(f => IsLog(f) && File.GetLastWriteTimeUtc(f) >= startedUtc))
+                            if (CopyShared(file, Path.Combine(FailureLogs, LogNames.Setup(drive, part, file.Substring(source.Length + 1))), log)) kept++;
+                    }
+                }
+                if (File.Exists(Paths.SetupDiagResults) && File.GetLastWriteTimeUtc(Paths.SetupDiagResults) >= startedUtc
+                    && CopyShared(Paths.SetupDiagResults, Path.Combine(FailureLogs, Path.GetFileName(Paths.SetupDiagResults)), log)) kept++;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn($"Couldn't keep Setup's logs in {FailureLogs}: {ex.Message}");
+                return;
+            }
+            log.Info(kept > 0 ? $"{kept} Setup log file(s) from this run kept in {FailureLogs}, for the device's results folder." : "Setup wrote no logs in this run to keep.");
+        }
+
+        private static bool IsLog(string file)
+        {
+            var extension = Path.GetExtension(file);
+            return new[] { ".log", ".xml", ".txt" }.Any(e => string.Equals(e, extension, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>One file copied while Setup's processes may still hold it open; one that can't be read is skipped.</summary>
+        private static bool CopyShared(string source, string destination, Logger log)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
+                    input.CopyTo(output);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Detail($"Not kept: {source} ({ex.Message})");
+                return false;
+            }
         }
 
         /// <summary>A log's lines, read while Setup's own processes may still hold it open.</summary>

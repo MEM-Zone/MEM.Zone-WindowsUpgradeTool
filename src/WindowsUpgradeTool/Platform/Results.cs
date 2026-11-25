@@ -77,8 +77,24 @@ namespace WindowsUpgradeTool.Platform
                     log.Detail("Keeping the WentBack record in " + target);
                 else
                     File.Copy(Paths.Result, shared, true);
-                if (Directory.Exists(Paths.Logs)) Fs.CopyDirectory(Paths.Logs, Path.Combine(target, "Logs"));
+                CopyLogs(target);
             });
+        }
+
+        /// <summary>The device's logs alone, after a failed compatibility scan: its result is readiness.json.</summary>
+        public static void PublishLogs(string root, string computer, Logger log) => Copy(root, computer, log, CopyLogs);
+
+        /// <summary>
+        /// The tool's Logs, side by side in the device's folder under their flat names (LogNames): the tool's log, Setup's
+        /// setupact.log and setuperr.log, SetupDiagResults.xml. Copies only add and overwrite: after going back, the previous
+        /// Windows publishes from its older Logs, which mustn't take the newer Windows' logs off the share.
+        /// </summary>
+        private static void CopyLogs(string target)
+        {
+            var logs = Paths.Logs.TrimEnd('\\');
+            if (!Directory.Exists(logs)) return;
+            foreach (var file in Directory.GetFiles(logs, "*", SearchOption.AllDirectories))
+                File.Copy(file, Path.Combine(target, LogNames.Flat(file.Substring(logs.Length + 1))), true);
         }
 
         /// <summary>The outcome this device last reported to the results location; null when there's none to read.</summary>
