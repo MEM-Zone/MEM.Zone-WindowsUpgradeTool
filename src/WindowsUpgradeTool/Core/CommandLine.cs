@@ -52,6 +52,8 @@ namespace WindowsUpgradeTool.Core
         /// the upgrade is confirmed, so cancelling leaves it in place. No command-line switch.
         /// </summary>
         public bool PassLock { get; set; }
+        /// <summary>update-iso /Esu: the keys typed replace the ones beside the ISO instead of adding years to them.</summary>
+        public bool ReplaceKeys { get; set; }
         /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
         public bool Updates { get; set; }
         public string ResultShare { get; set; }
@@ -119,7 +121,7 @@ Usage:
   WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
   WindowsUpgradeTool update-boot /ISO <built iso>                          Service a built ISO's boot image only, for the bootable stick
   WindowsUpgradeTool write-iso /ISO <media folder>                         Write the media folder a build kept as its ISO, without building again
-  WindowsUpgradeTool update-iso /ISO <built iso> [/Esu [/EsuYear 1|2|3]] [/Updates [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]]
+  WindowsUpgradeTool update-iso /ISO <built iso> [/Esu [/EsuYear 1|2|3] [/ReplaceKeys]] [/Updates [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]]
                                                                           Windows 10: add the next years' ESU keys beside a built
                                                                           ISO, and swap the newest ESU updates into it, without
                                                                           building it again
@@ -232,6 +234,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "nodotnet": o.NoDotNet = true; break;
                     case "esu": o.Esu = true; break;
                     case "updates": o.Updates = true; break;
+                    case "replacekeys": o.ReplaceKeys = true; break;
                     case "silent": o.Silent = true; break;
                     case "frommicrosoft": o.FromMicrosoft = true; break;
                     case "language": if (!Value(args, ref i, out var language)) return Missing(o, a); o.Language = language.Trim(); break;
@@ -317,6 +320,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.Command == Command.ExportLogs && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required: the .zip to write.";
             if ((o.Command == Command.PatchIso || o.Command == Command.UpdateIso) && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
             if (o.Command == Command.UpdateIso && !o.Esu && !o.Updates) return "update-iso needs /Esu, /Updates or both.";
+            if (o.ReplaceKeys && !(o.Command == Command.UpdateIso && o.Esu)) return "/ReplaceKeys applies to update-iso /Esu.";
             if (o.Updates && o.Command != Command.UpdateIso) return "/Updates applies to update-iso.";
             if (o.SkipRepair && o.Command != Command.Upgrade) return "/SkipRepair applies to upgrade.";
             if (o.Command == Command.UpdateIso && !o.Updates && (o.MsuFolder != null || o.NoCatalog || o.NoDotNet))

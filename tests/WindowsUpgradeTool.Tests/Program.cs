@@ -977,6 +977,22 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("Newer from Microsoft: KB5072653 and .NET KB5070000", EsuRefresh.Status(new List<PackageEntry>(), "5072653", "5070000"), "an ISO without them");
         }
 
+        public static void EsuKeysEachYearItsOwn()
+        {
+            Assert.True(EsuBlob.Problem(new List<string> { HomeKey, HomeKey.ToLowerInvariant() }).Contains("same as Year 1"), "a repeated key is refused, whatever the case");
+            Assert.True(EsuBlob.Problem(new List<string> { HomeKey, YearTwoKey }) == null, "two different keys are fine");
+            // The case seen on a built ISO: Year 1 typed again in Year 2's place, the real Year 2 pushed to a Year 3.
+            var shifted = new List<string> { HomeKey, HomeKey, YearTwoKey };
+            Assert.True(EsuRefresh.KeysProblem(shifted, 2).Contains("same as Year 1"), "the shifted file needs fixing");
+            Assert.True(EsuRefresh.KeysProblem(new List<string> { HomeKey, YearTwoKey, "QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT" }, 2).Contains("hasn't started"), "a key for a year not yet started");
+            Assert.True(EsuRefresh.KeysProblem(new List<string> { HomeKey, YearTwoKey }, 2) == null, "right keys");
+            EsuRefresh.AddKeys(new List<string> { HomeKey }, new List<string> { HomeKey }, out var problem);
+            Assert.True(problem.Contains("same as Year 1"), "adding Year 1 again as Year 2 is refused");
+            var replace = CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Esu", "/ReplaceKeys" });
+            Assert.True(replace.Error == null && replace.ReplaceKeys, "replace the keys");
+            Assert.True(CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Updates", "/ReplaceKeys" }).Error.Contains("/ReplaceKeys"), "only with /Esu");
+        }
+
         public static void EsuRefreshSwapsNewerUpdates()
         {
             var onMedia = new PackageIndex

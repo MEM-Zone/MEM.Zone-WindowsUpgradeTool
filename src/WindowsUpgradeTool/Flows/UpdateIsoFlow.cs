@@ -67,15 +67,26 @@ namespace WindowsUpgradeTool.Flows
             {
                 throw new ToolException($"{Path.GetFileName(keysPath)} can't be read ({ex.Message}). Build the ISO again with every year's key.", ex);
             }
-            var added = o.EsuMaks ?? Enumerable.Range(stored.Count + 1, Math.Max(0, (o.EsuYear != 0 ? o.EsuYear : Keys.EsuYearFor(DateTime.Today)) - stored.Count))
+            int upTo = o.EsuYear != 0 ? o.EsuYear : Keys.EsuYearFor(DateTime.Today);
+            // Replacing starts over at Year 1: the way out when a key went into the wrong year.
+            int first = o.ReplaceKeys ? 1 : stored.Count + 1;
+            var added = o.EsuMaks ?? Enumerable.Range(first, Math.Max(0, upTo - first + 1))
                 .Select(year => Ui.ReadSecret($"ESU MAK for Year {year}: ")).ToList();
+            if (o.ReplaceKeys)
+            {
+                var replaced = added.Select(Keys.Normalize).ToList();
+                var bad = EsuBlob.Problem(replaced);
+                if (bad != null) throw new ToolException(bad);
+                log.Info($"The keys beside the ISO are replaced: Year 1–{replaced.Count}.");
+                return replaced;
+            }
             if (added.Count == 0 && o.Updates)
             {
                 log.Info($"The keys beside the ISO already cover Year 1–{stored.Count}; only the updates change.");
                 return null;
             }
             var all = EsuRefresh.AddKeys(stored, added, out var problem);
-            if (problem != null) throw new ToolException(problem);
+            if (problem != null) throw new ToolException(problem + " To start over, replace the keys (/ReplaceKeys, or Replace all keys in the window).");
             return all;
         }
 

@@ -46,6 +46,9 @@ namespace WindowsUpgradeTool.Core
                 if (string.IsNullOrWhiteSpace(maks[i]))
                     return $"ESU is cumulative: Year {maks.Count} needs the Year {i + 1} key too.";
                 if (!Keys.IsWellFormed(maks[i])) return $"The Year {i + 1} ESU key must look like XXXXX-XXXXX-XXXXX-XXXXX-XXXXX.";
+                // Each year is bought as its own key: the same one twice means a year was typed in the wrong place.
+                int same = maks.Take(i).Select(Keys.Normalize).ToList().IndexOf(Keys.Normalize(maks[i]));
+                if (same >= 0) return $"The Year {i + 1} key is the same as Year {same + 1}'s: each year has its own key.";
             }
             return null;
         }

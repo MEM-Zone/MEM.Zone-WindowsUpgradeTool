@@ -66,6 +66,17 @@ namespace WindowsUpgradeTool.Core
         }
 
         /// <summary>
+        /// What's wrong with the keys beside an ISO, or null: a key repeated for another year, or a key for a year that hasn't
+        /// started (<paramref name="yearNow"/> is the year in effect). They need replacing, not adding to.
+        /// </summary>
+        public static string KeysProblem(IList<string> stored, int yearNow)
+        {
+            if (stored.Count == 0) return null;
+            return EsuBlob.Problem(stored)
+                   ?? (stored.Count > yearNow ? $"There's a Year {stored.Count} key, but Year {yearNow + 1} hasn't started: a key is in the wrong year." : null);
+        }
+
+        /// <summary>
         /// The ESU keys after adding years: the stored ones, Year 1 first, then <paramref name="added"/>. Problems are
         /// <see cref="EsuBlob.Problem"/>'s, plus nothing to add.
         /// </summary>

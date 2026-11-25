@@ -34,6 +34,8 @@ namespace WindowsUpgradeTool.Gui
 
         private void InitBuild()
         {
+            // A Year 3 key can't exist before Year 3 starts (October 2027).
+            RowEsuYear3.Visibility = Show(Keys.EsuYearFor(DateTime.Today) >= 3);
             _sourceIsoWin10 = Existing(_settings.SourceIso) ?? StockIsoFor(ExeDir, win11: false);
             _sourceIsoWin11 = Existing(_settings.SourceIsoWin11) ?? StockIsoFor(ExeDir, win11: true);
             (_settings.BuildTarget == "Win11" ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
@@ -176,8 +178,10 @@ namespace WindowsUpgradeTool.Gui
                         : null;
                     if (file != null)
                     {
-                        years = EsuBlob.Unprotect(File.ReadAllText(file)).Max(k => k.Year);
-                        if (years >= Keys.EsuYearFor(DateTime.Today)) _reusableEsu = file;
+                        var keys = EsuBlob.Unprotect(File.ReadAllText(file)).OrderBy(k => k.Year).Select(k => k.Mak).ToList();
+                        years = keys.Count;
+                        // Wrong keys (one repeated, or a year that hasn't started) aren't offered again: they're typed instead.
+                        if (years >= Keys.EsuYearFor(DateTime.Today) && EsuRefresh.KeysProblem(keys, Keys.EsuYearFor(DateTime.Today)) == null) _reusableEsu = file;
                     }
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
@@ -526,12 +530,24 @@ namespace WindowsUpgradeTool.Gui
                 {
                     stored = null;
                 }
+                string keysProblem = null;
+                try
+                {
+                    if (File.Exists(_readyIso + PackageIndex.EsuSuffix))
+                        keysProblem = EsuRefresh.KeysProblem(EsuBlob.Unprotect(File.ReadAllText(_readyIso + PackageIndex.EsuSuffix)).OrderBy(k => k.Year).Select(k => k.Mak).ToList(), Math.Max(1, yearNow));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException || ex is CryptographicException)
+                {
+                    stored = null;
+                }
                 TxtEsuKeysStatus.Text = stored == null ? "Keys can't be read"
+                    : keysProblem != null ? "Keys need fixing: " + keysProblem
                     : stored == 0 ? "No keys"
                     : (stored == 1 ? "Year 1 key" : $"Year 1–{stored} keys")
                       + (stored + 1 == yearNow ? $" · Year {yearNow} key missing" : stored < yearNow ? $" · Year {stored + 1}–{yearNow} keys missing" : "");
-                // All three years are there: nothing is left to add.
-                BtnAddKeys.Visibility = Show(stored == null || stored < 3);
+                BtnAddKeys.Content = keysProblem != null || stored == null ? "Fix Keys…" : "Add Keys…";
+                // Every year so far is there and right: nothing to add until the next year starts.
+                BtnAddKeys.Visibility = Show(stored == null || keysProblem != null || stored < Math.Max(1, yearNow));
                 // _esuCheck is this ISO's: EsuUpdatesValue above starts a new check when the ISO changes.
                 TxtEsuUpdatesStatus.Text = _esuCheck == null ? "Checking…"
                     : _esuCheck.UpToDate == true ? "Up to date"
@@ -835,8 +851,14 @@ namespace WindowsUpgradeTool.Gui
             if (!File.Exists(path)) return "None beside the ISO";
             try
             {
-                return string.Join("\n", EsuBlob.Unprotect(File.ReadAllText(path)).OrderBy(k => k.Year)
-                    .Select(k => $"Year {k.Year}   •••••-•••••-•••••-•••••-{Keys.Normalize(k.Mak).Substring(24)}"));
+                var keys = EsuBlob.Unprotect(File.ReadAllText(path)).OrderBy(k => k.Year).Select(k => Keys.Normalize(k.Mak)).ToList();
+                int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
+                return string.Join("\n", keys.Select((k, i) =>
+                {
+                    int same = keys.Take(i).ToList().IndexOf(k);
+                    var flag = same >= 0 ? $"   same as Year {same + 1}: replace it" : i + 1 > yearNow ? $"   Year {i + 1} hasn't started: replace the keys" : "";
+                    return $"Year {i + 1}   •••••-•••••-•••••-•••••-{k.Substring(24)}{flag}";
+                }));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
                                        || ex is CryptographicException || ex is SerializationException)
@@ -862,16 +884,40 @@ namespace WindowsUpgradeTool.Gui
                 return;
             }
 
+            // Only years that have started: a key for a later one can't be right yet.
+            int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
+            var keysProblem = EsuRefresh.KeysProblem(stored, yearNow);
             var boxes = new List<PasswordBox>();
             var rows = new StackPanel();
-            for (int year = stored.Count + 1; year <= 3; year++)
+            var keysNote = SheetWindow.Note("");
+            // Adding types the years after the stored ones; replacing types every year again, for a key in the wrong year.
+            var replace = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = keysProblem != null, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(replace, "Replace all keys");
+            void KeyBoxes()
             {
-                var box = new PasswordBox { Style = (Style)FindResource("KeyField"), Width = 260 };
-                KeyFields.Attach(box);
-                System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} key");
-                boxes.Add(box);
-                rows.Children.Add(SheetWindow.Field($"Year {year} key", box, boxes.Count == 1));
+                boxes.Clear();
+                rows.Children.Clear();
+                for (int year = replace.IsChecked == true ? 1 : stored.Count + 1; year <= yearNow; year++)
+                {
+                    var box = new PasswordBox { Style = (Style)FindResource("KeyField"), Width = 260 };
+                    KeyFields.Attach(box);
+                    System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} key");
+                    boxes.Add(box);
+                    rows.Children.Add(SheetWindow.Field($"Year {year} key", box, boxes.Count == 1));
+                }
+                rows.Visibility = boxes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                keysNote.Text = keysProblem != null ? keysProblem + " Type every year's key again."
+                    : boxes.Count == 0 ? $"The keys for every year so far (Year 1–{stored.Count}) are beside the ISO."
+                    : replace.IsChecked == true ? "Type each year's own key, Year 1 first. They replace the keys beside the ISO."
+                    : $"Year {yearNow} is in effect now. Type only the years after the ones beside the ISO.";
             }
+            replace.Click += (s, a) => KeyBoxes();
+            KeyBoxes();
+            var replaceRow = new DockPanel();
+            DockPanel.SetDock(replace, Dock.Right);
+            replaceRow.Children.Add(replace);
+            replaceRow.Children.Add(new StackPanel { Children = { new TextBlock { Text = "Replace all keys" },
+                new TextBlock { Text = "When a key is wrong or in the wrong year.", Style = (Style)FindResource("Sub"), TextWrapping = TextWrapping.Wrap } } });
 
             // What the image has now.
             _esuSheetStatus = new TextBlock { Text = EsuUpdatesValue(_readyIso), TextWrapping = TextWrapping.Wrap };
@@ -900,13 +946,9 @@ namespace WindowsUpgradeTool.Gui
             var body = new StackPanel();
             body.Children.Add(SheetWindow.Header("This ISO", first: true));
             body.Children.Add(SheetWindow.Group(now));
-            body.Children.Add(SheetWindow.Header("Add keys", first: false));
-            if (boxes.Count > 0)
-            {
-                body.Children.Add(SheetWindow.Group(rows));
-                body.Children.Add(SheetWindow.Note($"Year {Keys.EsuYearFor(DateTime.Today)} is in effect now. Each year needs the years before it."));
-            }
-            else body.Children.Add(SheetWindow.Note("All three years' keys are beside the ISO."));
+            body.Children.Add(SheetWindow.Header("Keys", first: false));
+            body.Children.Add(SheetWindow.Group(new StackPanel { Children = { SheetWindow.Row(replaceRow, true), rows } }));
+            body.Children.Add(keysNote);
             body.Children.Add(SheetWindow.Header("Updates", first: false));
             body.Children.Add(SheetWindow.Group(SheetWindow.Row(updateRow, true)));
             body.Children.Add(SheetWindow.Note("Afterwards, update shares and sticks made from this ISO. Upgraded devices get the new keys and updates the next time the tool runs on them."));
@@ -920,6 +962,7 @@ namespace WindowsUpgradeTool.Gui
                     {
                         added = boxes.Select(b => b.Password.Trim()).ToList();
                         while (added.Count > 0 && added[added.Count - 1].Length == 0) added.RemoveAt(added.Count - 1);
+                        if (replace.IsChecked == true) return EsuBlob.Problem(added);
                         if (added.Count == 0) return _esuSheetSwitch.IsChecked == true ? null : "Type a key, or turn on Get the newest updates.";
                         EsuRefresh.AddKeys(stored, added, out var problem);
                         return problem;
@@ -937,6 +980,7 @@ namespace WindowsUpgradeTool.Gui
                 Iso = _readyIso,
                 Esu = added.Count > 0,
                 EsuMaks = added.Count > 0 ? added : null,
+                ReplaceKeys = replace.IsChecked == true && added.Count > 0,
                 Updates = getUpdates,
             });
         }

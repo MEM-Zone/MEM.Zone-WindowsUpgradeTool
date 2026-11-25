@@ -884,7 +884,7 @@
                         <TextBlock Text="Year 2 MAK" VerticalAlignment="Center"/>
                       </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource Row}">
+                    <Border x:Name="RowEsuYear3" Style="{StaticResource Row}">
                       <DockPanel>
                         <PasswordBox x:Name="PwdEsu3" DockPanel.Dock="Right" Style="{StaticResource KeyField}" Width="260" AutomationProperties.Name="Year 3 MAK"/>
                         <TextBlock Text="Year 3 MAK" VerticalAlignment="Center"/>
