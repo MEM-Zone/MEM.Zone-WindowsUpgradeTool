@@ -70,6 +70,17 @@
     <Border Background="{StaticResource Sidebar}" BorderBrush="{StaticResource SidebarBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="10,16,10,14">
         <TextBlock x:Name="TxtVersion" DockPanel.Dock="Bottom" Style="{StaticResource Sub}" Margin="8,0"/>
+        <!-- The built-in help; F1 opens it on what's on screen. -->
+        <Button x:Name="BtnHelp" DockPanel.Dock="Bottom" Style="{StaticResource NavButton}" Margin="0,0,0,10" Click="BtnHelp_Click"
+                AutomationProperties.Name="Help" ToolTip="Help (F1)">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="F1" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+            <Border Style="{StaticResource NavTile}" Background="#6E6E73">
+              <TextBlock Text="?" Foreground="White" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Text="Help" VerticalAlignment="Center"/>
+          </DockPanel>
+        </Button>
         <StackPanel>
           <RadioButton x:Name="NavDevice" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="This Device">
             <StackPanel Orientation="Horizontal">
@@ -170,6 +181,8 @@
                 <Button Style="{StaticResource Btn}" Content="Open Log" Click="BtnOpenLog_Click" AutomationProperties.Name="Open the log of this run"/>
                 <Button x:Name="BtnOutcomeExport" Style="{StaticResource Btn}" Content="Export Logs…" Margin="10,0,0,0" Click="BtnExportLogs_Click"
                         AutomationProperties.Name="Export this device's logs"/>
+                <Button x:Name="BtnOutcomeHelp" Style="{StaticResource BtnLink}" Content="What Now?" Margin="14,0,0,0" VerticalAlignment="Center" Click="BtnOutcomeHelp_Click"
+                        AutomationProperties.Name="What to do after a failed run"/>
               </StackPanel>
             </StackPanel>
           </DockPanel>
@@ -472,7 +485,7 @@
                 <Border Style="{StaticResource Row}" MinHeight="44">
                   <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
-                      <Button Style="{StaticResource Btn}" Content="Open Log" Click="BtnOpenLog_Click" AutomationProperties.Name="Open this device's logs"/>
+                      <Button x:Name="BtnMaintLog" Style="{StaticResource Btn}" Content="Open Log" Click="BtnOpenLog_Click" AutomationProperties.Name="Open this device's logs"/>
                       <Button x:Name="BtnMaintExport" Style="{StaticResource Btn}" Content="Export Logs…" Margin="10,0,0,0" Click="BtnExportLogs_Click"
                               AutomationProperties.Name="Export this device's logs"/>
                     </StackPanel>
@@ -1079,7 +1092,7 @@
                     <Border Style="{StaticResource Row}" MinHeight="64">
                       <DockPanel>
                         <Image Source="{StaticResource GlyphStick}" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Stick…" Margin="12,0,0,0" Click="BtnCreateStick_Click"/>
+                        <Button x:Name="BtnCreateStick" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Stick…" Margin="12,0,0,0" Click="BtnCreateStick_Click"/>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Upgrade stick"/>
                           <TextBlock Text="The tool, its settings, the keys and the ISO. Run WindowsUpgradeTool.exe from the stick on each device." Style="{StaticResource Sub}"/>
@@ -1089,7 +1102,7 @@
                     <Border Style="{StaticResource Row}" MinHeight="64">
                       <DockPanel>
                         <Image Source="{StaticResource GlyphBoot}" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Bootable Stick…" Margin="12,0,0,0" Click="BtnCreateBoot_Click"/>
+                        <Button x:Name="BtnBootStick" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Create Bootable Stick…" Margin="12,0,0,0" Click="BtnCreateBoot_Click"/>
                         <StackPanel VerticalAlignment="Center">
                           <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Bootable stick" VerticalAlignment="Center"/>
@@ -1155,7 +1168,7 @@
             <Border Style="{StaticResource Group}">
               <Border Style="{StaticResource FirstRow}" MinHeight="56">
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Build…" Margin="12,0,0,0" Click="BtnEsuSource_Click"
+                  <Button x:Name="BtnEsuSource" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Build…" Margin="12,0,0,0" Click="BtnEsuSource_Click"
                           AutomationProperties.Name="Choose a Windows 10 build for the keys and updates"/>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="TxtEsuSource" TextTrimming="CharacterEllipsis"/>

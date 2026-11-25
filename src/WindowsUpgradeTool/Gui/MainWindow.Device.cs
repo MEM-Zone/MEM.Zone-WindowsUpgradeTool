@@ -331,6 +331,8 @@ namespace WindowsUpgradeTool.Gui
                 if (offered && _restartWhenReady)
                 {
                     _restartSecondsLeft = 60;
+                    // The countdown must be seen: Show Me steps aside.
+                    EndTour();
                     _restartTimer.Start();
                     CallAttention();
                 }

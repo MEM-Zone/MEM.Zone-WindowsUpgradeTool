@@ -154,6 +154,7 @@ namespace WindowsUpgradeTool.Gui
             _launch = launch;
             InitializeComponent();
             FocusCues.Track(this);
+            InitHelp();
             SwitchRows.Track(this);
             foreach (var box in new[] { PwdProKey, PwdEsu1, PwdEsu2, PwdEsu3 }) KeyFields.Attach(box);
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
@@ -447,6 +448,8 @@ namespace WindowsUpgradeTool.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
+            // Show Me never stands in front of work starting or ending.
+            EndTour();
             // Only what starts or changes something: the pages still scroll, and their logs and lists can still be read.
             // Controls whose IsEnabled is set elsewhere (Scan, Upgrade, Prepare) are disabled through their row or follow
             // _busy in RenderHero.

@@ -498,6 +498,32 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <!-- A sidebar entry that does something rather than show a page (Help) -->
+  <Style x:Key="NavButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource Label}"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Margin" Value="0,1"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="8,0">
+            <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource NavHover}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource NavHover}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <!-- Sidebar icons on coloured tiles, as in Apple's System Settings -->
   <Style x:Key="NavTile" TargetType="Border">
     <Setter Property="Width" Value="22"/>

@@ -36,8 +36,12 @@ namespace WindowsUpgradeTool.Tests
                     if (defined < 0 || defined > use.Index) missing.Add($"{Path.GetFileName(file)} uses {key}, defined nowhere before it");
                 }
             }
+            // Glyph names written as plain strings (lists of samples, lookups by name) count too.
             foreach (var file in Directory.GetFiles(gui, "*.cs"))
-                foreach (Match use in Regex.Matches(File.ReadAllText(file), @"(?:\bGlyph\(|\bSetGlyph\([^,()]+,\s*|FindResource\()""([^""]+)"""))
+                foreach (Match glyph in Regex.Matches(File.ReadAllText(file), @"""(Glyph[A-Z]\w+)"""))
+                    if (!themeKeys.Contains(glyph.Groups[1].Value)) missing.Add($"{Path.GetFileName(file)} names {glyph.Groups[1].Value}, which Theme.xaml doesn't define");
+            foreach (var file in Directory.GetFiles(gui, "*.cs"))
+                foreach (Match use in Regex.Matches(File.ReadAllText(file), @"(?:\bGlyph\(|\bSetGlyph\([^,()]+,\s*|FindResource\(|\bStyleOf\()""([^""]+)"""))
                     if (!themeKeys.Contains(use.Groups[1].Value)) missing.Add($"{Path.GetFileName(file)} names {use.Groups[1].Value}, which Theme.xaml doesn't define");
             Assert.True(missing.Count == 0, string.Join("; ", missing.Distinct()));
         }
@@ -70,6 +74,68 @@ namespace WindowsUpgradeTool.Tests
                         found.Add($"{relative} holds a key-shaped {key.Value.Substring(0, 5)}-…; if it's public or made up, allow it in Tests.Repository.cs");
             }
             Assert.True(found.Count == 0, string.Join("; ", found));
+        }
+
+        /// <summary>Show Me points at controls that exist, on pages that exist: a renamed button fails here, not in front of a user.</summary>
+        public static void HelpToursPointAtRealControls()
+        {
+            var gui = Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Gui");
+            var names = new HashSet<string>(Regex.Matches(File.ReadAllText(Path.Combine(gui, "MainWindow.xaml")), "x:Name=\"([^\"]+)\"").Cast<Match>().Select(m => m.Groups[1].Value));
+            var pageEnum = Regex.Match(File.ReadAllText(Path.Combine(gui, "MainWindow.xaml.cs")), @"enum Page \{([^}]*)\}").Groups[1].Value;
+            var pages = new HashSet<string>(pageEnum.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0));
+            var wrong = new List<string>();
+            foreach (var topic in HelpContent.Topics)
+                foreach (var stop in topic.Tour)
+                {
+                    if (!names.Contains(stop.Target)) wrong.Add($"{topic.Id}: no control named {stop.Target}");
+                    if (!pages.Contains(stop.Page)) wrong.Add($"{topic.Id}: no page {stop.Page}");
+                    if (string.IsNullOrWhiteSpace(stop.Text)) wrong.Add($"{topic.Id}: a stop at {stop.Target} says nothing");
+                }
+            Assert.True(pages.Count > 3, "the Page enum was read");
+            Assert.True(wrong.Count == 0, string.Join("; ", wrong));
+        }
+
+        /// <summary>Every button or label the help quotes ("[Upgrade Now…]") is one the window really shows.</summary>
+        public static void HelpQuotesTheWindowsOwnLabels()
+        {
+            var gui = Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Gui");
+            // The window's own markup and code, and Core's words it shows (the checks' fix buttons are named there).
+            var core = Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Core");
+            var window = string.Join("\n", Directory.GetFiles(gui, "*.xaml").Concat(Directory.GetFiles(gui, "*.cs"))
+                .Concat(Directory.GetFiles(core, "*.cs").Where(f => Path.GetFileName(f) != "HelpContent.cs")).Select(File.ReadAllText));
+            var missing = new List<string>();
+            foreach (var topic in HelpContent.Topics)
+                foreach (var text in topic.Blocks.SelectMany(b => new[] { b.Text }.Concat(b.Items)).Where(s => s != null))
+                    foreach (Match label in Regex.Matches(text, @"\[([^\]]+)\]"))
+                        // Exactly the label: as written ("Check"), or with a count after it ("Needs Attention {count}").
+                        if (!window.Contains("\"" + label.Groups[1].Value + "\"") && !window.Contains("\"" + label.Groups[1].Value + " {"))
+                            missing.Add($"{topic.Id}: [{label.Groups[1].Value}]");
+            Assert.True(missing.Count == 0, "quoted but not in the window: " + string.Join("; ", missing.Distinct()));
+        }
+
+        /// <summary>Every topic says something, links only to topics that exist, sits in a section, and its examples are drawn.</summary>
+        public static void HelpTopicsAreComplete()
+        {
+            var ids = HelpContent.Topics.Select(t => t.Id).ToList();
+            Assert.True(ids.Count == ids.Distinct().Count(), "topic ids are unique");
+            var helpWindow = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Gui", "HelpWindow.cs"));
+            var wrong = new List<string>();
+            foreach (var topic in HelpContent.Topics)
+            {
+                if (string.IsNullOrWhiteSpace(topic.Title) || string.IsNullOrWhiteSpace(topic.Summary) || topic.Blocks.Length == 0) wrong.Add(topic.Id + ": empty");
+                if (!HelpContent.Sections.Contains(topic.Section)) wrong.Add(topic.Id + ": unknown section " + topic.Section);
+                foreach (var related in topic.Related.Where(r => !ids.Contains(r))) wrong.Add($"{topic.Id}: links to missing {related}");
+                foreach (var example in topic.Blocks.Where(b => b.Kind == HelpKind.Example))
+                {
+                    if (!HelpContent.ExampleKeys.Contains(example.Example)) wrong.Add($"{topic.Id}: unknown example {example.Example}");
+                    if (!helpWindow.Contains($"case \"{example.Example}\":")) wrong.Add($"{topic.Id}: the help window doesn't draw {example.Example}");
+                }
+                foreach (var term in topic.Blocks.Where(b => b.Kind == HelpKind.Terms).SelectMany(b => b.Items).Where(i => !i.Contains("|"))) wrong.Add($"{topic.Id}: term without meaning: {term}");
+            }
+            foreach (var section in HelpContent.Sections.Where(s => HelpContent.Topics.All(t => t.Section != s))) wrong.Add("empty section " + section);
+            Assert.True(wrong.Count == 0, string.Join("; ", wrong));
+            Assert.Equal("upgrade", HelpContent.Search("upgrade now")[0].Id, "a search finds by title first");
+            Assert.True(HelpContent.Search("tpm").Any(t => t.Id == "windows11-prepare"), "a search finds by text");
         }
 
         private static readonly HashSet<string> TextExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
