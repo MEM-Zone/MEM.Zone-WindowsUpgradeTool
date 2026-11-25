@@ -1996,5 +1996,23 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("S-1-5-32-544", confirm.Descendants(ns + "GroupId").Single().Value, "administrators only");
             Assert.Equal(1, confirm.Descendants(ns + "LogonTrigger").Count(), "at logon");
         }
+
+        public static void SetupTaskRunsSetupAsSystem()
+        {
+            XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+            var task = XDocument.Parse(TaskXml.SetupTask(@"C:\Windows\System32\cmd.exe", @"C:\ProgramData\WindowsUpgradeTool\SetupTask\setup.cmd"));
+            Assert.Equal("S-1-5-18", task.Descendants(ns + "UserId").Single().Value, "SYSTEM");
+            Assert.Equal("/c \"C:\\ProgramData\\WindowsUpgradeTool\\SetupTask\\setup.cmd\"", task.Descendants(ns + "Arguments").Single().Value, "runs the script");
+            Assert.Equal("false", task.Descendants(ns + "StopIfGoingOnBatteries").Single().Value, "not stopped on battery");
+            Assert.Equal("PT0S", task.Descendants(ns + "ExecutionTimeLimit").Single().Value, "no time limit");
+            Assert.Equal("4", task.Descendants(ns + "Priority").Single().Value, "normal priority");
+            Assert.Equal(0, task.Descendants(ns + "Triggers").Single().Elements().Count(), "on demand only");
+
+            var cmd = TaskXml.SetupCmd(@"E:\setup.exe", "/Auto Upgrade /PostOOBE \"C:\\100%\\x\"", @"E:\", @"C:\t\exitcode.txt");
+            Assert.True(cmd.Contains("\"E:\\setup.exe\" /Auto Upgrade /PostOOBE \"C:\\100%%\\x\""), "setup with its arguments, % kept");
+            Assert.True(cmd.Contains(">\"C:\\t\\exitcode.txt\" echo %errorlevel%"), "exit code written, redirect first");
+            Assert.True(cmd.Contains("if not exist \"E:\\setup.exe\"") && cmd.Contains("echo missing"), "SYSTEM without the media says so");
+            Assert.True(cmd.IndexOf("cd /d \"E:\\\"", System.StringComparison.Ordinal) > 0, "runs from the media");
+        }
     }
 }

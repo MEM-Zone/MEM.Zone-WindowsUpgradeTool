@@ -87,6 +87,57 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 </Task>
 ";
 
+        /// <summary>
+        /// Runs Windows Setup as SYSTEM, on demand: SYSTEM's rights are its own, so a policy that takes rights from Administrators
+        /// can't fail Setup (0x80070522), and it's how ConfigMgr and Intune run upgrades. On battery too, with no time limit, at
+        /// normal priority (a task's default is below normal).
+        /// </summary>
+        public static string SetupTask(string cmdPath, string wrapperPath) =>
+$@"<?xml version=""1.0"" encoding=""UTF-16""?>
+<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
+  <RegistrationInfo>
+    <Description>Windows Upgrade Tool: runs Windows Setup as SYSTEM for the upgrade started from the tool. Removed when Setup ends.</Description>
+  </RegistrationInfo>
+  <Triggers />
+  <Principals>
+    <Principal id=""System"">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context=""System"">
+    <Exec>
+      <Command>{SecurityElement.Escape(cmdPath)}</Command>
+      <Arguments>/c ""{SecurityElement.Escape(wrapperPath)}""</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+";
+
+        /// <summary>
+        /// The task's script: Setup's exit code goes to <paramref name="exitFile"/>, or "missing" when SYSTEM can't see setup.exe
+        /// (then Setup starts as the administrator instead). The redirect comes first: "echo 3>file" would redirect handle 3.
+        /// A '%' in a path or argument is doubled so cmd keeps it.
+        /// </summary>
+        public static string SetupCmd(string setupPath, string arguments, string mediaRoot, string exitFile)
+        {
+            string Keep(string s) => s.Replace("%", "%%");
+            return "@echo off\r\nchcp 65001 >nul\r\n" +
+                   $"if not exist \"{Keep(setupPath)}\" (\r\n  >\"{Keep(exitFile)}\" echo missing\r\n  exit /b 2\r\n)\r\n" +
+                   $"cd /d \"{Keep(mediaRoot)}\"\r\n" +
+                   $"\"{Keep(setupPath)}\" {Keep(arguments)}\r\n" +
+                   $">\"{Keep(exitFile)}\" echo %errorlevel%\r\n";
+        }
+
         public static string SetupCompleteCmd(string exePath) =>
             "@echo off\r\n\"" + exePath + "\" register-finish\r\nexit /b 0\r\n";
 

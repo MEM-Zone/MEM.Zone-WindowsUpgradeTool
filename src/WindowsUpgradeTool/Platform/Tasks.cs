@@ -13,6 +13,15 @@ namespace WindowsUpgradeTool.Platform
 
         public static void RegisterConfirm(Logger log) => Register(Paths.ConfirmTaskName, TaskXml.ConfirmTask(Paths.ExeCopy), log);
 
+        public static void RegisterSetup(string wrapper, Logger log) => Register(Paths.SetupTaskName, TaskXml.SetupTask(Paths.Cmd, wrapper), log);
+
+        /// <summary>Starts a registered task now.</summary>
+        public static void Run(string name, Logger log)
+        {
+            var r = Proc.Run(Paths.Schtasks, $"/Run /TN \"{name}\"", log);
+            if (r.ExitCode != 0) throw new ToolException($"Couldn't start the {name} task ({r.Hex}): {r.Tail()}");
+        }
+
         private static void Register(string name, string xml, Logger log)
         {
             var xmlPath = Path.Combine(Paths.WorkDir, name + ".xml");

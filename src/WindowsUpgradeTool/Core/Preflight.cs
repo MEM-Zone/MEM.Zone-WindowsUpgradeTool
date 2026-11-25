@@ -225,8 +225,8 @@ namespace WindowsUpgradeTool.Core
             var external = d.ExternalDrives?.Where(x => !string.Equals(x, mediaDrive, System.StringComparison.OrdinalIgnoreCase)).ToList();
             if (d.MissingPrivileges?.Count > 0)
                 add("privileges", Severity.Warn, "Administrators lack rights Setup uses: " + string.Join(", ", d.MissingPrivileges),
-                    "A policy took them from Administrators; Setup can fail with 0x80070522. The repair before Setup offers to grant them back " +
-                    "(a restart follows); a domain policy grants or removes them again at its next refresh, so fix it there for good.");
+                    "A policy took them from Administrators. Setup runs as SYSTEM, which they don't limit, when its media is on this device; " +
+                    "from a share it runs as this administrator and can fail with 0x80070522, and the repair before Setup offers to grant them back.");
             if (d.DisabledServices?.Count > 0)
                 add("services", Severity.Warn, "Services Setup needs are disabled: " + string.Join(", ", d.DisabledServices),
                     "The repair before Setup sets them back to their default start; a policy that disables them does so again at its next refresh.");

@@ -50,14 +50,16 @@ namespace WindowsUpgradeTool.Flows
             log.Plan(new[] { "Check the device", StepName });
             log.Step("Check the device");
             var device = SystemProbe.Collect(log);
-            var restart = Repair(o, device, log);
+            // The media isn't known here: Setup may still run as this administrator, so missing rights are offered back.
+            var restart = Repair(o, device, setupAsSystem: false, log);
             if (restart != null) return AskRestart(o, restart, log);
             log.Success("Repairs and cleanup done: the device is ready for the upgrade.");
             return ExitCode.Ok;
         }
 
         /// <summary>Why the device must restart before Setup, or null to go on.</summary>
-        public static string Repair(Options o, DeviceFacts d, Logger log)
+        /// <param name="setupAsSystem">Setup will run as SYSTEM, which rights taken from Administrators don't limit.</param>
+        public static string Repair(Options o, DeviceFacts d, bool setupAsSystem, Logger log)
         {
             log.Step(StepName);
             Fs.EnsureSecureDir(Paths.WorkDir);
@@ -77,11 +79,14 @@ namespace WindowsUpgradeTool.Flows
             // What this run changed needs its restart every time: it can't recur, since the scans run once a day and the
             // rights are granted once. Only what was there before (pending changes) is held to the once-a-day guard.
             var needed = new List<string>();
-            if (OfferPrivileges(o, d, marker, log)) needed.Add("the rights granted to Administrators take effect at the next sign-in");
+            if (setupAsSystem && d.MissingPrivileges?.Count > 0)
+                log.Info($"Administrators lack {string.Join(", ", d.MissingPrivileges)}; Setup runs as SYSTEM, which they don't limit.");
+            else if (OfferPrivileges(o, d, marker, log)) needed.Add("the rights granted to Administrators take effect at the next sign-in");
             EnableServices(d, log);
             RemoveLeftovers(o.TempDrive, log);
             FreeSystemPartition(d, log);
             RepairWmi(log);
+            CleanupMounts(log);
             if (Health.ScansRecent(marker, now)) log.Info("The integrity scans ran in the last day; not again.");
             else
             {
@@ -270,6 +275,20 @@ namespace WindowsUpgradeTool.Flows
             {
                 Proc.Run(mountvol, $"{letter}: /d", log);
             }
+        }
+
+        /// <summary>
+        /// What WIM images mounted by an earlier Setup or DISM run that ended badly left behind: Setup mounts SafeOS\winre.wim
+        /// late in its run, where a reported 0x80070522 failure happened. Healthy mounts stay.
+        /// </summary>
+        private static void CleanupMounts(Logger log)
+        {
+            foreach (var operation in new[] { "/Cleanup-Mountpoints", "/Cleanup-Wim" })
+            {
+                var r = Proc.Dism(operation, log);
+                if (r.ExitCode != 0) log.Warn($"DISM {operation} returned {r.Hex}: {r.Tail(2)}");
+            }
+            log.Info("Leftovers of WIM images mounted by earlier runs cleaned up.");
         }
 
         /// <summary>Unverified: winmgmt exits 0 when the repository is consistent and otherwise not. Salvage keeps what it can; it never resets.</summary>

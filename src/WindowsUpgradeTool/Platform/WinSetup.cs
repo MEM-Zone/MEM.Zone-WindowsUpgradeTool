@@ -20,25 +20,139 @@ namespace WindowsUpgradeTool.Platform
             using (new KeepAwake())
             using (Cancellation.Block("Windows Setup is running and can't be stopped safely"))
             {
-                var psi = new ProcessStartInfo(setup, arguments) { UseShellExecute = false, WorkingDirectory = mediaRoot };
-                using (var p = Process.Start(psi))
+                bool accountLogged = false;
+                void Tick()
                 {
-                    bool accountLogged = false;
-                    while (!p.WaitForExit(5000))
+                    var percent = ReadProgress();
+                    if (percent.HasValue) Ui.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
+                    if (!accountLogged && SetupHostAccount() is string account)
                     {
-                        var percent = ReadProgress();
-                        if (percent.HasValue) Ui.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
-                        if (!accountLogged && SetupHostAccount() is string account)
-                        {
-                            log.Info("SetupHost.exe runs as " + account + ".");
-                            accountLogged = true;
-                        }
+                        log.Info("SetupHost.exe runs as " + account + ".");
+                        accountLogged = true;
                     }
-                    Ui.EndProgress();
-                    var outcome = SetupExitCodes.Describe(p.ExitCode, scanOnly);
-                    log.Info($"Setup exit code {outcome.Hex}: {outcome.Title}");
-                    return outcome;
                 }
+                int? exitCode = ThroughSystemTask(mediaRoot) ? RunAsSystem(setup, arguments, mediaRoot, Tick, log) : null;
+                if (exitCode == null)
+                {
+                    var psi = new ProcessStartInfo(setup, arguments) { UseShellExecute = false, WorkingDirectory = mediaRoot };
+                    using (var p = Process.Start(psi))
+                    {
+                        while (!p.WaitForExit(5000)) Tick();
+                        exitCode = p.ExitCode;
+                    }
+                }
+                Ui.EndProgress();
+                var outcome = SetupExitCodes.Describe(exitCode.Value, scanOnly);
+                log.Info($"Setup exit code {outcome.Hex}: {outcome.Title}");
+                return outcome;
+            }
+        }
+
+        /// <summary>
+        /// Setup runs as SYSTEM, as ConfigMgr and Intune run it: through a one-time task when an administrator starts the tool
+        /// and the media is on this device (a mounted ISO or a local folder). SYSTEM reaches a share only as the computer
+        /// account and doesn't see mapped drives, so media there starts Setup as the administrator.
+        /// </summary>
+        public static bool SetupRunsAsSystem(string mediaRoot) =>
+            System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem || ThroughSystemTask(mediaRoot);
+
+        private static bool ThroughSystemTask(string mediaRoot) =>
+            !System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem && !Fs.IsNetworkPath(mediaRoot);
+
+        /// <summary>
+        /// Setup through the WindowsUpgradeTool-Setup task, as SYSTEM; its exit code, or null when it can't run that way (the
+        /// task can't be registered or started, or SYSTEM can't see setup.exe), so Setup starts as the administrator instead.
+        /// The script holds the product key: it sits in the work folder (SYSTEM and Administrators only) and goes at the end.
+        /// </summary>
+        private static int? RunAsSystem(string setup, string arguments, string mediaRoot, Action tick, Logger log)
+        {
+            var folder = Paths.SetupTaskFolder;
+            var wrapper = Path.Combine(folder, "setup.cmd");
+            var exitFile = Path.Combine(folder, "exitcode.txt");
+            try
+            {
+                Fs.EnsureSecureDir(Paths.WorkDir);
+                Fs.DeleteDirectoryIfExists(folder);
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(wrapper, TaskXml.SetupCmd(setup, arguments, mediaRoot, exitFile), new System.Text.UTF8Encoding(false));
+                try
+                {
+                    Tasks.RegisterSetup(wrapper, log);
+                    Tasks.Run(Paths.SetupTaskName, log);
+                }
+                catch (ToolException ex)
+                {
+                    log.Warn($"Setup can't run as SYSTEM here ({ex.Message}); it runs as this administrator.");
+                    return null;
+                }
+                log.Info("Setup runs as SYSTEM, through the " + Paths.SetupTaskName + " task.");
+
+                var started = DateTime.UtcNow;
+                int gone = 0;
+                while (true)
+                {
+                    System.Threading.Thread.Sleep(5000);
+                    tick();
+                    var result = ReadExitFile(exitFile);
+                    if (result == "missing")
+                    {
+                        log.Warn("SYSTEM can't see the media's setup.exe; Setup runs as this administrator.");
+                        return null;
+                    }
+                    if (result != null)
+                    {
+                        if (int.TryParse(result, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var code)) return code;
+                        throw new ToolException($"Setup's task wrote an exit code that isn't one ('{result}'); see the Setup logs.");
+                    }
+                    // Gone for three checks in a row, after a start-up minute: the task ended without writing a result.
+                    gone = ScriptRunning(wrapper) ? 0 : gone + 1;
+                    if (gone >= 3 && DateTime.UtcNow - started > TimeSpan.FromMinutes(1))
+                    {
+                        result = ReadExitFile(exitFile);
+                        if (result != null && int.TryParse(result, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var late)) return late;
+                        throw new ToolException($"Setup's {Paths.SetupTaskName} task ended without a result; Task Scheduler's history for it says why.");
+                    }
+                }
+            }
+            finally
+            {
+                Tasks.Unregister(Paths.SetupTaskName, log);
+                try
+                {
+                    Fs.DeleteDirectoryIfExists(folder);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn($"Couldn't remove {folder}, which holds Setup's command line with the product key ({ex.Message}); delete it.");
+                }
+            }
+        }
+
+        private static string ReadExitFile(string path)
+        {
+            try
+            {
+                return File.Exists(path) ? File.ReadAllText(path).Trim() is string text && text.Length > 0 ? text : null : null;
+            }
+            catch (IOException)
+            {
+                // Still being written.
+                return null;
+            }
+        }
+
+        /// <summary>The task's cmd.exe is still running the script; unknown counts as running.</summary>
+        private static bool ScriptRunning(string wrapper)
+        {
+            try
+            {
+                using (var searcher = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name = 'cmd.exe'"))
+                    return searcher.Get().Cast<System.Management.ManagementObject>()
+                        .Any(p => (p["CommandLine"] as string)?.IndexOf(wrapper, StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+            catch (Exception ex) when (ex is System.Management.ManagementException || ex is System.Runtime.InteropServices.COMException)
+            {
+                return true;
             }
         }
 

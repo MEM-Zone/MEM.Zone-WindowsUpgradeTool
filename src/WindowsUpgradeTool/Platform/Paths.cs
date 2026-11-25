@@ -31,6 +31,10 @@ namespace WindowsUpgradeTool.Platform
         public const string MediaToolFolder = "WindowsUpgradeTool";
         public const string TaskName = "WindowsUpgradeTool-Finish";
         public const string ConfirmTaskName = "WindowsUpgradeTool-Confirm";
+        /// <summary>Runs Windows Setup as SYSTEM for the length of one Setup run; removed when it ends.</summary>
+        public const string SetupTaskName = "WindowsUpgradeTool-Setup";
+        public static string SetupTaskFolder => Path.Combine(WorkDir, "SetupTask");
+        public static string Cmd => Path.Combine(System32, "cmd.exe");
 
         public static string System32 => Environment.SystemDirectory;
         public static string Dism => Path.Combine(System32, "dism.exe");

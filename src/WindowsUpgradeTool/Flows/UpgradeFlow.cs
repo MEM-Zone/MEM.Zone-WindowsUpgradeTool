@@ -205,7 +205,7 @@ namespace WindowsUpgradeTool.Flows
         private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log)
         {
             // Before anything is staged: a restart it needs leaves nothing behind, and the upgrade runs again after it.
-            if (!o.SkipRepair && RepairFlow.Repair(o, d, log) is string restart) return RepairFlow.AskRestart(o, restart, log);
+            if (!o.SkipRepair && RepairFlow.Repair(o, d, WinSetup.SetupRunsAsSystem(media.Root), log) is string restart) return RepairFlow.AskRestart(o, restart, log);
             var key = report.SetupKey(pfo);
             bool handedOff = false;
             try
