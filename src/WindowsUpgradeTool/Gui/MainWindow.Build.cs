@@ -545,6 +545,8 @@ namespace WindowsUpgradeTool.Gui
                     : stored == 0 ? "No keys"
                     : (stored == 1 ? "Year 1 key" : $"Year 1–{stored} keys")
                       + (stored + 1 == yearNow ? $" · Year {yearNow} key missing" : stored < yearNow ? $" · Year {stored + 1}–{yearNow} keys missing" : "");
+                // As This Device's checks: passed, needs attention, or can't tell.
+                SetGlyph(ImgEsuKeys, stored == null || keysProblem != null ? "GlyphProblem" : stored < Math.Max(1, yearNow) ? "GlyphWarning" : "GlyphPassed");
                 // Always there: with every year so far in place, the keys can still be edited.
                 BtnAddKeys.Content = keysProblem != null || stored == null ? "Fix Keys…" : stored < Math.Max(1, yearNow) ? "Add Keys…" : "Edit Keys…";
                 // _esuCheck is this ISO's: EsuUpdatesValue above starts a new check when the ISO changes.
@@ -552,12 +554,14 @@ namespace WindowsUpgradeTool.Gui
                     : _esuCheck.UpToDate == true ? "Up to date"
                     : _esuCheck.UpToDate == false ? "Newer from Microsoft"
                     : "Couldn't check with Microsoft";
+                SetGlyph(ImgEsuUpdates, _esuCheck?.UpToDate == true ? "GlyphPassed" : _esuCheck?.UpToDate == false ? "GlyphWarning" : "GlyphInfo");
                 // Greyed while there's nothing newer to get; enabled while checking or when the check couldn't tell.
                 BtnGetUpdates.IsEnabled = _esuCheck?.UpToDate != true;
                 BtnGetUpdates.ToolTip = BtnGetUpdates.IsEnabled ? null : "The ISO already has the newest ESU updates.";
             }
             // The boot image matters to the emergency stick only: updated in the build, afterwards, or not at all.
             TxtBootImage.Text = bootUpdated ? "Updated for Secure Boot's boot manager changes" : "Not updated (only the emergency stick needs it)";
+            SetGlyph(ImgBootImage, bootUpdated ? "GlyphPassed" : "GlyphInfo");
             BtnUpdateBoot.Visibility = Show(manifest != null);
             BtnUpdateBoot.IsEnabled = !bootUpdated;
             BtnUpdateBoot.ToolTip = bootUpdated ? "The boot image already has the update." : null;

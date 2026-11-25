@@ -89,6 +89,8 @@ namespace WindowsUpgradeTool.Gui
         private readonly List<string> _stepOrder = new List<string>();
         private Page _page = Page.Device;
         private string _logFile;
+        /// <summary>The running command's log, for what the window itself says during the run (a refused cancel).</summary>
+        private Logger _runLog;
         private bool _busy;
         private DateTime _runStarted;
         private List<string> _plan;
@@ -158,7 +160,6 @@ namespace WindowsUpgradeTool.Gui
             LstSteps.ItemsSource = _steps;
             LstDeviceSteps.ItemsSource = _steps;
             FollowAttention();
-            if (_settings.OutputHeight >= OutputMinHeight) TxtOutput.Height = _settings.OutputHeight;
             InitDevice();
             InitBuild();
             InitResults();
@@ -199,33 +200,8 @@ namespace WindowsUpgradeTool.Gui
 
         private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e) => FitRunCard();
 
-        /// <summary>
-        /// The progress card takes about half the column, so the page below keeps room and scrolls; with its details open it
-        /// may take most of it, so a taller output shows instead of scrolling inside the card.
-        /// </summary>
-        private void FitRunCard() => RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * (TglDetails.IsChecked == true ? 0.9 : 0.55));
-
-        private const double OutputDefaultHeight = 170;
-        private const double OutputMinHeight = 120;
-
-        /// <summary>The output's height, kept for the next start; never taller than the column can show.</summary>
-        private void ResizeOutput(double height)
-        {
-            var max = Math.Max(OutputMinHeight, MainColumn.ActualHeight - 160);
-            TxtOutput.Height = Math.Max(OutputMinHeight, Math.Min(max, height));
-            _settings.OutputHeight = TxtOutput.Height;
-        }
-
-        private void GripOutput_DragDelta(object sender, DragDeltaEventArgs e) => ResizeOutput(TxtOutput.Height + e.VerticalChange);
-
-        private void GripOutput_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key != Key.Down && e.Key != Key.Up) return;
-            ResizeOutput(TxtOutput.Height + (e.Key == Key.Down ? 24 : -24));
-            e.Handled = true;
-        }
-
-        private void GripOutput_DoubleClick(object sender, MouseButtonEventArgs e) => ResizeOutput(OutputDefaultHeight);
+        /// <summary>The progress card takes about half the column at most, so the page below keeps room and scrolls.</summary>
+        private void FitRunCard() => RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * 0.55);
 
         /// <summary>WPF doesn't keep a window on screen: on a small display the window shrinks and its pages scroll.</summary>
         private void FitScreen()
@@ -411,6 +387,7 @@ namespace WindowsUpgradeTool.Gui
 
             SaveSettings();
             _logFile = log.File;
+            _runLog = log;
             _lastProblem = null;
             _runCommand = o.Command;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
@@ -424,7 +401,6 @@ namespace WindowsUpgradeTool.Gui
             _stepOrder.Clear();
             _stoppedStep = null;
             _steps.Clear();
-            TxtOutput.Clear();
             Cancellation.Reset();
             SetBusy(true);
             _runStarted = DateTime.Now;
@@ -434,6 +410,7 @@ namespace WindowsUpgradeTool.Gui
             WrapStepDetail(false);
             TxtCountdown.Visibility = Visibility.Collapsed;
             PnlOutcomeLogs.Visibility = Visibility.Collapsed;
+            BtnRunLog.Visibility = Visibility.Visible;
             TxtElapsed.Text = "";
             _clock.Start();
             _buildRunning = o.Command == Command.PatchIso;
@@ -458,7 +435,7 @@ namespace WindowsUpgradeTool.Gui
                 log.Detail("Log: " + log.File);
                 _stoppedStep = ExitCode == Core.ExitCode.Ok || ExitCode == Core.ExitCode.RestartRequired ? null : lastStep;
                 // An upgrade's 3010 from the repair before Setup: nothing was staged, the upgrade runs again after the restart.
-                _repairRestart = o.Command == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && lastStep == Flows.RepairFlow.StepName;
+                _repairRestart = o.Command == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && Flows.RepairFlow.Steps.Contains(lastStep);
                 RefreshSteps();
                 ShowOutcome(o.Command, ExitCode);
                 AfterRun(o.Command, ExitCode);
@@ -495,7 +472,7 @@ namespace WindowsUpgradeTool.Gui
             BtnDismiss.Visibility = Show(!busy);
             PbProgress.Visibility = Show(busy);
             ResetStepBar();
-            ShowOverall();
+            UpdateRings();
         }
 
         private static string StoppedDetail(Command command)
@@ -550,6 +527,9 @@ namespace WindowsUpgradeTool.Gui
                     detail = _lastProblem ?? "See the details and the log.";
                     break;
             }
+            // Freeing up space says how much it freed, then anything to look at.
+            if (command == Command.Cleanup && (exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && Flows.CleanupFlow.Freed is long freed)
+                detail = string.Join(" ", new[] { FreedWords(freed), detail }.Where(s => !string.IsNullOrEmpty(s)));
             // A build that couldn't write its ISO kept the media as a folder: finished, but not what was asked.
             if (command == Command.PatchIso && exitCode == Core.ExitCode.Ok && LastMediaFolder() != null)
             {
@@ -563,8 +543,17 @@ namespace WindowsUpgradeTool.Gui
             WrapStepDetail(true);
             TxtElapsed.Text = "Took " + Words(DateTime.Now - _runStarted);
             PnlOutcomeLogs.Visibility = Show(glyph == "GlyphProblem");
+            BtnRunLog.Visibility = Show(glyph != "GlyphProblem");
             // The bundle holds this device's logs: offered when this run's log is among them, which a build's isn't.
             BtnOutcomeExport.Visibility = Show(_logFile != null && _logFile.StartsWith(Paths.Logs, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>"Freed 3.2 GB; C: now has 41.0 GB free."</summary>
+        private static string FreedWords(long freed)
+        {
+            var system = new DriveInfo(Paths.SystemDriveRoot);
+            var now = $"{system.Name.TrimEnd('\\')} now has {Core.Text.Gb(system.AvailableFreeSpace)} free.";
+            return freed < Core.Thresholds.GiB / 10 ? "There was little to clean; " + now : $"Freed {Core.Text.Gb(freed)}; {now}";
         }
 
         /// <summary>While a command runs its detail is one line that changes often; how it ended is read in full.</summary>
@@ -666,24 +655,17 @@ namespace WindowsUpgradeTool.Gui
                 return;
             if (!Cancellation.Request(out var message))
             {
-                AppendOutput(message);
+                _runLog?.Info(message);
                 TxtStepDetail.Text = message;
                 return;
             }
+            _runLog?.Info("Cancel asked. " + message);
             BtnCancel.IsEnabled = false;
             TxtStep.Text = "Cancelling…";
             TxtStepDetail.Text = message;
         }
 
         private void BtnDismiss_Click(object sender, RoutedEventArgs e) => RunCard.Visibility = Visibility.Collapsed;
-
-        private void TglDetails_Changed(object sender, RoutedEventArgs e)
-        {
-            bool open = TglDetails.IsChecked == true;
-            PnlDetails.Visibility = Show(open);
-            TglDetails.Content = open ? "Hide Details" : "Show Details";
-            FitRunCard();
-        }
 
         private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => ShowLogs(_logFile);
 
@@ -717,8 +699,6 @@ namespace WindowsUpgradeTool.Gui
             }
             _stepPeak = 0;
             ResetStepBar();
-            ShowOverall();
-            AppendOutput("▸ " + name);
             RefreshSteps();
         }
 
@@ -752,27 +732,6 @@ namespace WindowsUpgradeTool.Gui
             PbProgress.IsIndeterminate = _busy;
             PbProgress.Value = 0;
             TxtPercent.Text = "";
-        }
-
-        /// <summary>The details' first row: the whole command when it has a plan, else just the step's name.</summary>
-        private void ShowOverall()
-        {
-            bool plan = _busy && _plan != null && _stepIndex >= 0;
-            PbInner.Visibility = Show(plan);
-            UpdateRings();
-            if (!plan)
-            {
-                TxtInner.Text = _busy ? _stepName ?? "Working…" : "";
-                TxtInnerSub.Text = "";
-                TxtInnerPercent.Text = "";
-                return;
-            }
-            var overall = (int)((_stepIndex + _stepPeak / 100.0) * 100 / _plan.Count);
-            TxtInner.Text = "All steps";
-            TxtInnerSub.Text = $"{StepOf()} · {_stepTook.Count(t => _plan.Contains(t.Key))} done";
-            TxtInnerPercent.Text = overall + "%";
-            PbInner.IsIndeterminate = false;
-            PbInner.Value = overall;
         }
 
         /// <summary>
@@ -861,14 +820,6 @@ namespace WindowsUpgradeTool.Gui
                 });
             }
             UpdateRings();
-        }
-
-        private void AppendOutput(string line)
-        {
-            // Keep the box light: a long DISM run writes thousands of lines. (LineCount is -1 while the box is hidden.)
-            if (TxtOutput.Text.Length > 400_000) TxtOutput.Text = TxtOutput.Text.Substring(TxtOutput.Text.IndexOf('\n', 100_000) + 1);
-            TxtOutput.AppendText((TxtOutput.Text.Length > 0 ? "\n" : "") + $"{DateTime.Now:HH:mm:ss}  {line}");
-            if (ChkFollow.IsChecked == true) TxtOutput.ScrollToEnd();
         }
 
         #endregion
@@ -1008,11 +959,10 @@ namespace WindowsUpgradeTool.Gui
 
         bool IUiSink.Interactive => true;
 
-        void IUiSink.Message(MessageLevel level, string text) => Dispatcher.BeginInvoke((Action)(() =>
+        void IUiSink.Message(MessageLevel level, string text)
         {
-            if (level == MessageLevel.Error || level == MessageLevel.Warning) _lastProblem = text;
-            AppendOutput((level == MessageLevel.Error ? "Error: " : level == MessageLevel.Warning ? "Warning: " : "") + text);
-        }));
+            if (level == MessageLevel.Error || level == MessageLevel.Warning) Dispatcher.BeginInvoke((Action)(() => _lastProblem = text));
+        }
 
         void IUiSink.Step(string name, int parts) => Dispatcher.BeginInvoke((Action)(() => BeginStep(name, parts)));
 
@@ -1028,7 +978,7 @@ namespace WindowsUpgradeTool.Gui
             }
             else ResetStepBar();
             if (!Cancellation.Requested) TxtStepDetail.Text = Detail(what);
-            ShowOverall();
+            UpdateRings();
         }));
 
         void IUiSink.Plan(IList<string> steps)
@@ -1045,11 +995,9 @@ namespace WindowsUpgradeTool.Gui
             // Steps that ran before the plan was known count as done.
             foreach (var earlier in _plan.Take(Math.Max(0, _stepIndex)).Where(s => !_stepTook.ContainsKey(s))) _stepTook[earlier] = TimeSpan.Zero;
             TxtStepDetail.Text = StepOf();
-            ShowOverall();
+            UpdateRings();
             RefreshSteps();
         }
-
-        void IUiSink.Output(string line) => Dispatcher.BeginInvoke((Action)(() => AppendOutput(line)));
 
         void IUiSink.Progress(string label, int? percent) => Dispatcher.BeginInvoke((Action)(() =>
         {
@@ -1073,7 +1021,7 @@ namespace WindowsUpgradeTool.Gui
                 _stepPeak = Math.Max(_stepPeak, value);
             }
             if (!Cancellation.Requested) TxtStepDetail.Text = Detail(label);
-            ShowOverall();
+            UpdateRings();
         }));
 
         void IUiSink.EndProgress() => Dispatcher.BeginInvoke((Action)(() =>

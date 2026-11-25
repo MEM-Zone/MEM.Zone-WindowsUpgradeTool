@@ -17,6 +17,19 @@ namespace WindowsUpgradeTool.Core
             return (int)Math.Min(100, double.Parse(m.Groups["pct"].Value, CultureInfo.InvariantCulture));
         }
 
+        private static readonly Regex Percent = new Regex(@"(?<pct>\d{1,3})(?:[.,]\d+)?\s?%", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// sfc's and chkdsk's progress, in any display language: the line's last percentage. sfc writes "Verification 45%
+        /// complete."; chkdsk /scan "Progress: 1 of 9 done; Stage: 26%; Total: 10%; ETA: …", where the last one is the total.
+        /// </summary>
+        public static int? LastPercent(string line)
+        {
+            var all = Percent.Matches(line ?? "");
+            if (all.Count == 0) return null;
+            return Math.Min(100, int.Parse(all[all.Count - 1].Groups["pct"].Value, CultureInfo.InvariantCulture));
+        }
+
         /// <summary>What DISM is doing, in words, from its arguments: the line under the step and the console's progress label.</summary>
         public static string Label(string arguments)
         {

@@ -171,7 +171,7 @@ namespace WindowsUpgradeTool.Core
                      && Health.RestartReason(d.PendingFileRename, d.VolumeDirty == true, uptime) is string restart)
                 Add("reboot", Severity.Warn, "Restart before upgrading", $"The device should restart first: {restart}. The repair before Setup asks for it.");
             else if (d.PendingFileRename)
-                Add("reboot", Severity.Warn, "Pending file rename operations", "Often stale; restart first if Setup fails.");
+                Add("reboot", Severity.Warn, "Pending file rename operations", "Files are waiting for a restart to be replaced; the upgrade might fail. Restart first if you can.");
             if (route.Lane == Lane.Iso && d.Uptime is System.TimeSpan up && Health.LongUptime(up))
                 Add("uptime", Severity.Warn, $"Running for {(int)up.TotalDays} days since the last restart",
                     "Restart before the upgrade if you can: it clears pending changes and files in use. Shutting down with Fast Startup on doesn't count.");

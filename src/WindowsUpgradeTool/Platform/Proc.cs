@@ -26,18 +26,13 @@ namespace WindowsUpgradeTool.Platform
     {
         /// <param name="logArguments">What goes to the log instead of <paramref name="arguments"/> when they carry a key.</param>
         /// <param name="killable">A cancel kills it (and its children) and throws; otherwise the cancel waits for it to exit.</param>
-        /// <param name="progressLabel">Set for DISM: its progress lines drive the progress bar and stay out of the output.</param>
+        /// <param name="progressLabel">Set for a tool that reports progress: its progress lines drive the bar and stay out of the log.</param>
+        /// <param name="progress">How its lines show progress; DISM's bar when not given.</param>
         public static ProcResult Run(string file, string arguments, Logger log, string logArguments = null, string workingDirectory = null,
-            bool killable = true, string progressLabel = null)
+            bool killable = true, string progressLabel = null, Func<string, int?> progress = null)
         {
             log.Detail($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
-            // In the window's details, each DISM run starts with its command: an earlier run's "completed successfully"
-            // otherwise reads as the end of the one still working.
-            if (progressLabel != null)
-            {
-                Ui.Output($"> {Path.GetFileName(file)} {logArguments ?? arguments}");
-                Ui.Part(progressLabel);
-            }
+            if (progressLabel != null) Ui.Part(progressLabel);
             var psi = new ProcessStartInfo(file, arguments)
             {
                 UseShellExecute = false,
@@ -53,22 +48,25 @@ namespace WindowsUpgradeTool.Platform
                 DataReceivedEventHandler collect = (s, e) =>
                 {
                     if (e.Data == null) return;
-                    if (progressLabel != null && DismProgress.Parse(e.Data) is int percent)
+                    // sfc writes wide characters, which arrive with a NUL after each one.
+                    var data = e.Data.Replace("\0", "");
+                    if (progressLabel != null && (progress ?? DismProgress.Parse)(data) is int percent)
                     {
                         // DISM draws a full bar when it has staged a package, then keeps working, sometimes for many minutes:
                         // while it runs, a full bar means nothing left to measure, not done.
                         Ui.Progress(progressLabel, percent < 100 ? percent : (int?)null);
                         return;
                     }
-                    lock (gate) output.AppendLine(e.Data);
-                    if (progressLabel != null && e.Data.Trim().Length > 0) Ui.Output(e.Data);
+                    lock (gate) output.AppendLine(data);
+                    // The tool's own lines go to the log as they come, for the log reader following the run.
+                    if (progressLabel != null && data.Trim().Length > 0) log.Detail("  " + data.Trim());
                 };
                 p.OutputDataReceived += collect;
                 p.ErrorDataReceived += collect;
                 p.Start();
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
-                var activity = progressLabel != null ? new DismActivity(DateTime.UtcNow) : null;
+                var activity = progressLabel != null && progress == null ? new DismActivity(DateTime.UtcNow) : null;
                 try
                 {
                     for (int wait = 1; !p.WaitForExit(500); wait++)

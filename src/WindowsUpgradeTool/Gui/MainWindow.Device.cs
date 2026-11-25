@@ -86,7 +86,7 @@ namespace WindowsUpgradeTool.Gui
                 TxtDeviceName.Text = Environment.MachineName;
                 _deviceWindows = $"Windows 10 {EditionName(edition)} {build}.{ubr}";
                 TxtDeviceOs.Text = $"{_deviceWindows} · {arch} · {language.DisplayName}";
-                TxtFree.Text = Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";
+                TxtFree.Text = " · " + Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";
                 // Home always takes the ISO lane, as Pro.
                 _needsProKey = Routing.Classify(edition) == Family.Home;
                 RowProKey.Visibility = Show(_needsProKey);
@@ -156,8 +156,9 @@ namespace WindowsUpgradeTool.Gui
             BtnChangeMedia.Visibility = Show(_media != null);
             if (_media == null)
             {
-                TxtMediaName.Text = "No installation media chosen";
+                TxtMediaName.Text = "None chosen";
                 TxtMediaSub.Text = "";
+                TxtHeroMediaFolder.Text = "";
             }
             else
             {
@@ -165,13 +166,15 @@ namespace WindowsUpgradeTool.Gui
                 bool built = File.Exists(trimmed + PackageIndex.ManifestSuffix);
                 bool keys = File.Exists(trimmed + PackageIndex.EsuSuffix);
                 TxtMediaName.Text = Path.GetFileName(trimmed);
+                TxtHeroMediaFolder.Text = "In " + Path.GetDirectoryName(trimmed);
                 TxtMediaSub.Text = string.Join(" · ", new[]
                 {
-                    Path.GetDirectoryName(trimmed),
                     built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : _win11 ? "stock media: no updates" : "stock media: no updates or ESU keys",
                     _win11 ? "no ESU needed: Windows 11 26H2 gets updates until October 2028" : keys ? "ESU keys beside it" : null,
                 }.Where(p => !string.IsNullOrEmpty(p)));
             }
+            TxtMediaSub.Visibility = Show(TxtMediaSub.Text.Length > 0);
+            TxtHeroMediaFolder.Visibility = Show(TxtHeroMediaFolder.Text.Length > 0);
             Inputs_Changed();
         }
 
@@ -811,7 +814,15 @@ namespace WindowsUpgradeTool.Gui
             if (Fact("ESU") is string esu) summary.Add(Pair("Security updates", esu));
             if (Fact("Warnings") is string warnings) summary.Add(Pair("Warnings", warnings));
 
-            var technical = SheetWindow.Facts(facts.Where(f => f.Key != "Device" && f.Key != "ESU" && f.Key != "Warnings")
+            // An in-place upgrade (Setup, the ISO lane) reminds about backups where apps and files are promised to stay.
+            var backup = new DockPanel { Margin = new Thickness(4, 12, 0, 0), Visibility = Show(Fact("Backup") != null) };
+            var backupGlyph = new Image { Source = Glyph("GlyphWarning"), Width = 16, Height = 16, Margin = new Thickness(0, 1, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+            System.Windows.Automation.AutomationProperties.SetName(backupGlyph, "Warning");
+            DockPanel.SetDock(backupGlyph, Dock.Left);
+            backup.Children.Add(backupGlyph);
+            backup.Children.Add(new TextBlock { Text = Fact("Backup") ?? "", TextWrapping = TextWrapping.Wrap });
+
+            var technical = SheetWindow.Facts(facts.Where(f => f.Key != "Device" && f.Key != "ESU" && f.Key != "Warnings" && f.Key != "Backup")
                 .Select(f => f.Key == "Afterwards" ? Pair("Updates afterwards", f.Value) : f));
             technical.Visibility = Visibility.Collapsed;
             var disclosure = new ToggleButton { Content = "Technical Details", Style = (Style)FindResource("Disclosure") };
@@ -827,7 +838,7 @@ namespace WindowsUpgradeTool.Gui
 
             bool go = SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
                 "Nothing changes until you choose Upgrade. Updates and activation follow by themselves.",
-                "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(summary), disclosure, technical, restart, warning } });
+                "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(summary), backup, disclosure, technical, restart, warning } });
             if (go) _restartWhenReady = restart.IsChecked == true;
             return go;
         }

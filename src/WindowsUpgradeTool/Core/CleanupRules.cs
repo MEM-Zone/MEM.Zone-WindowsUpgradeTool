@@ -49,23 +49,32 @@ namespace WindowsUpgradeTool.Core
         public static string[] HandlersFor(bool rollbackPresent) =>
             rollbackPresent ? VolumeCacheHandlers.Except(RollbackHandlers).ToArray() : VolumeCacheHandlers;
 
-        /// <summary>Disk Cleanup profile for StateFlags&lt;nnnn&gt; and cleanmgr /sagerun.</summary>
-        public const int SageSet = 5432;
-
-        public const int CcmCacheAgeDays = 7;
-
         /// <summary>Orphaned ConfigMgr cache folders newer than this may be downloads in progress.</summary>
         public const int CcmOrphanMinAgeHours = 24;
 
-        /// <summary>cleanmgr pads the profile to four digits: /sageset:1 writes StateFlags0001.</summary>
-        public static string StateFlagsName(int sageSet) => "StateFlags" + sageSet.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
-
         /// <summary>
-        /// A ConfigMgr cache item goes only when not persisted, not referenced and last referenced before the cutoff.
-        /// Older clients lack some properties: missing persistence means not persisted, a missing reference count or
-        /// date keeps the item, since leaving content is safer than pulling it from under a deployment.
+        /// The ConfigMgr client's own rule for letting a cache item go: unreferenced once unused for its TombStoneDuration,
+        /// referenced once unused for its MaxCacheDuration. The client reports the last use without saying whether it's local
+        /// time or UTC (on a test device it was two hours from WMI's), so the shorter of the two ages counts. Anything
+        /// unknown keeps the item: leaving content is safer than pulling it from under a deployment.
         /// </summary>
-        public static bool CcmItemRemovable(bool? persisted, long? referenceCount, DateTime? lastReferenced, DateTime cutoff) =>
-            persisted != true && referenceCount == 0 && lastReferenced.HasValue && lastReferenced.Value <= cutoff;
+        public static bool CcmEligible(int? referenceCount, DateTime? lastReferenced, DateTime nowLocal, DateTime nowUtc,
+            TimeSpan? tombStone, TimeSpan? maxCache)
+        {
+            if (referenceCount == null || lastReferenced == null || tombStone == null || maxCache == null) return false;
+            var last = lastReferenced.Value;
+            var age = new[] { nowLocal - last, nowUtc - last }.Min();
+            return age >= (referenceCount == 0 ? tombStone.Value : maxCache.Value);
+        }
+
+        /// <summary>The client's durations are minutes (1440 and 43200 by default); a missing or non-positive one is unknown.</summary>
+        public static TimeSpan? CcmMinutes(object value)
+        {
+            if (value == null) return null;
+            double minutes;
+            try { minutes = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture); }
+            catch (Exception ex) when (ex is FormatException || ex is InvalidCastException || ex is OverflowException) { return null; }
+            return minutes > 0 ? TimeSpan.FromMinutes(minutes) : (TimeSpan?)null;
+        }
     }
 }

@@ -799,6 +799,10 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(0, DismProgress.Parse("[                           0.0%                           ]").Value, "empty bar");
             Assert.True(DismProgress.Parse("The operation completed successfully.") == null, "ordinary line");
             Assert.True(DismProgress.Parse("Image Version: 10.0.19045.7850") == null, "version line");
+            Assert.Equal(45, DismProgress.LastPercent("Verification 45% complete.").Value, "sfc");
+            Assert.Equal(45, DismProgress.LastPercent("Überprüfung 45 % abgeschlossen.").Value, "sfc, German");
+            Assert.Equal(10, DismProgress.LastPercent("Progress: 1234 of 9876 done; Stage: 26%; Total: 10%; ETA:   0:01:23").Value, "chkdsk total");
+            Assert.True(DismProgress.LastPercent("Beginning verification phase of system scan.") == null, "sfc without progress");
             Assert.Equal("Adding KB5136493", DismProgress.Label("/Image:\"C:\\m\" /Add-Package /PackagePath:\"C:\\temp\\updates\\windows10.0-kb5136493-x64_11be8880831b3f254f40a9a917.msu\""), "add");
             Assert.Equal("Adding KB5066128 (.NET 4.8.1)", DismProgress.Label("/Image:\"m\" /Add-Package /PackagePath:\"C:\\u\\windows10.0-kb5066128-x64-ndp481_0a1b.msu\""), ".NET 4.8.1");
             Assert.Equal("Adding KB5066128 (.NET 4.8)", DismProgress.Label("/Image:\"m\" /Add-Package /PackagePath:\"C:\\u\\windows10.0-kb5066128-x64-ndp48_0a1b.msu\""), ".NET 4.8");
@@ -865,23 +869,43 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(0, Parsers.OsBuildFromKbPage("<title>Microsoft Support</title><p>19045.1234</p>"), "only the title counts");
         }
 
+        public static void EsuReasonsSayWhy()
+        {
+            Assert.True(EsuStatus.WhyNotActive(2, null, null, null).StartsWith("No Year 2 key is installed."), "no key");
+            var refused = EsuStatus.WhyNotActive(2, "ABCDE", 5, new List<EndpointResult> { new EndpointResult { Host = "a", Ok = true } });
+            Assert.True(refused.StartsWith("Its key …ABCDE is installed but not activated, its grace period is over.") && refused.Contains("the log has the error"), "reachable, not activated: " + refused);
+            var blocked = EsuStatus.WhyNotActive(2, "ABCDE", 0, new List<EndpointResult>
+            {
+                new EndpointResult { Host = "activation-v2.sls.microsoft.com", Ok = false, Status = "certificate not trusted" },
+                new EndpointResult { Host = "go.microsoft.com", Ok = true },
+            });
+            Assert.True(blocked.Contains("can't reach 1 Microsoft address: activation-v2.sls.microsoft.com (certificate not trusted)"), "names the unreachable address: " + blocked);
+            Assert.Equal("activated", EsuStatus.LicenceWords(1), "licensed");
+            Assert.Equal("in an unknown state", EsuStatus.LicenceWords(null), "unknown");
+            Assert.True(EsuStatus.HttpsEndpoints.Length == 12 && EsuStatus.CrlEndpoint == "crl.microsoft.com", "Set-WindowsESU's 13 addresses");
+        }
+
         public static void CleanupRulesKeepWhatMayBeInUse()
         {
-            var cutoff = new DateTime(2026, 11, 10);
-            var old = cutoff.AddDays(-1);
-            Assert.True(CleanupRules.CcmItemRemovable(false, 0, old, cutoff), "unreferenced, old, not persisted");
-            Assert.True(CleanupRules.CcmItemRemovable(null, 0, old, cutoff), "older client without PersistInCache");
-            Assert.True(!CleanupRules.CcmItemRemovable(true, 0, old, cutoff), "persisted");
-            Assert.True(!CleanupRules.CcmItemRemovable(false, 1, old, cutoff), "referenced");
-            Assert.True(!CleanupRules.CcmItemRemovable(false, null, old, cutoff), "no reference count");
-            Assert.True(!CleanupRules.CcmItemRemovable(false, 0, null, cutoff), "no last reference");
-            Assert.True(!CleanupRules.CcmItemRemovable(false, 0, cutoff.AddHours(1), cutoff), "recent");
-            Assert.Equal("StateFlags5432", CleanupRules.StateFlagsName(CleanupRules.SageSet), "profile value");
+            // The test device's client: TombStoneDuration 1440, MaxCacheDuration 43200 (Int32 minutes).
+            var tomb = CleanupRules.CcmMinutes(1440);
+            var max = CleanupRules.CcmMinutes(43200);
+            Assert.True(tomb == TimeSpan.FromDays(1) && max == TimeSpan.FromDays(30), "durations are minutes");
+            Assert.True(CleanupRules.CcmMinutes(0) == null && CleanupRules.CcmMinutes(null) == null && CleanupRules.CcmMinutes("x") == null, "unknown duration");
+            var local = new DateTime(2026, 11, 25, 12, 0, 0);
+            var utc = local.AddHours(-2);
+            Assert.True(CleanupRules.CcmEligible(0, local.AddHours(-27), local, utc, tomb, max), "unreferenced past the tombstone");
+            Assert.True(!CleanupRules.CcmEligible(0, local.AddHours(-12), local, utc, tomb, max), "unreferenced, used today");
+            Assert.True(!CleanupRules.CcmEligible(0, utc.AddHours(-23), local, utc, tomb, max), "a day old only if the time is local: the shorter age counts");
+            Assert.True(!CleanupRules.CcmEligible(1, local.AddDays(-10), local, utc, tomb, max), "referenced, under the maximum");
+            Assert.True(CleanupRules.CcmEligible(1, local.AddDays(-31), local, utc, tomb, max), "referenced past the maximum");
+            Assert.True(!CleanupRules.CcmEligible(null, local.AddDays(-60), local, utc, tomb, max), "no reference count");
+            Assert.True(!CleanupRules.CcmEligible(0, null, local, utc, tomb, max), "no last use");
+            Assert.True(!CleanupRules.CcmEligible(0, local.AddDays(-60), local, utc, null, max), "no tombstone duration");
             Assert.True(!CleanupRules.HandlersFor(true).Contains("Temporary Setup Files"), "rollback kept until confirmed");
             Assert.True(CleanupRules.HandlersFor(false).Contains("Temporary Setup Files"), "no rollback: reference profile");
             Assert.True(CleanupRules.RollbackHandlers.Contains("Previous Installations"), "confirming removes Windows.old");
             Assert.True(CleanupRules.HandlersFor(true).Length + 3 == CleanupRules.VolumeCacheHandlers.Length, "only the rollback handlers drop");
-            Assert.Equal("StateFlags0001", CleanupRules.StateFlagsName(1), "padded");
             foreach (var unsafeHandler in new[] { "Recycle Bin", "Windows ESD installation files", "DownloadsFolder", "User file versions", "Previous Installations" })
                 Assert.True(!CleanupRules.VolumeCacheHandlers.Contains(unsafeHandler), unsafeHandler + " must not run");
         }

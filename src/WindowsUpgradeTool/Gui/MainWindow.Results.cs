@@ -77,7 +77,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void InitResults()
         {
-            TxtResultsToolLabel.Text = $"Results folder next to the tool ({Path.Combine(ExeDir, "Results")})";
+            TxtToolResults.Text = Path.Combine(ExeDir, "Results");
             TxtSharePath.TextChanged += (s, e) => TxtShareTest.Text = "Not tested yet.";
             UpdateAttentionBadge();
         }
@@ -103,6 +103,7 @@ namespace WindowsUpgradeTool.Gui
             if (RowSharePath == null) return;
             RowSharePath.IsEnabled = RbResultsShare.IsChecked == true;
             RowUsb.IsEnabled = RbResultsUsb.IsChecked == true;
+            RowToolResults.IsEnabled = RbResultsTool.IsChecked == true;
         }
 
         private void BtnSharePath_Click(object sender, RoutedEventArgs e)

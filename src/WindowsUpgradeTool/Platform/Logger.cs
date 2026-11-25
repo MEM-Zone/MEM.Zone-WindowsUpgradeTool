@@ -7,10 +7,13 @@ namespace WindowsUpgradeTool.Platform
     internal sealed class Logger
     {
         private readonly object _gate = new object();
+        private readonly bool _echo;
 
-        public Logger(string file)
+        /// <param name="echo">False for the window's own checks: their lines go to the file only, never into a running command's messages.</param>
+        public Logger(string file, bool echo = true)
         {
             File = file;
+            _echo = echo;
             Directory.CreateDirectory(Path.GetDirectoryName(file));
         }
 
@@ -52,7 +55,7 @@ namespace WindowsUpgradeTool.Platform
                     // The log is a record, not the work: a full or vanished drive only loses lines; the window still shows them.
                 }
             }
-            if (shown.HasValue) Ui.Message(shown.Value, message);
+            if (shown.HasValue && _echo) Ui.Message(shown.Value, message);
         }
     }
 }

@@ -26,6 +26,40 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
+        internal sealed class LicenceInfo
+        {
+            public uint? Status { get; set; }
+            public string PartialKey { get; set; }
+            /// <summary>For phone activation: the number the activation line asks for.</summary>
+            public string InstallationId { get; set; }
+        }
+
+        /// <summary>One licence's state, its key's last five characters and its Installation ID; null when it isn't on this device.</summary>
+        public static LicenceInfo Info(string activationId)
+        {
+            if (!Guid.TryParse(activationId, out _)) throw new ArgumentException("Not an activation ID: " + activationId);
+            using (var searcher = new ManagementObjectSearcher(Scope,
+                       $"SELECT LicenseStatus, PartialProductKey, OfflineInstallationId FROM SoftwareLicensingProduct WHERE ID='{activationId}'"))
+            {
+                foreach (ManagementObject mo in searcher.Get())
+                    using (mo)
+                        return new LicenceInfo
+                        {
+                            Status = mo["LicenseStatus"] == null ? (uint?)null : Convert.ToUInt32(mo["LicenseStatus"]),
+                            PartialKey = mo["PartialProductKey"] as string,
+                            InstallationId = mo["OfflineInstallationId"] as string,
+                        };
+            }
+            return null;
+        }
+
+        /// <summary>Windows' own licence state; null when no Windows key is installed.</summary>
+        public static uint? WindowsStatus()
+        {
+            using (var product = WindowsProduct())
+                return product == null ? (uint?)null : Convert.ToUInt32(product["LicenseStatus"]);
+        }
+
         public static bool WindowsActivated()
         {
             using (var product = WindowsProduct())

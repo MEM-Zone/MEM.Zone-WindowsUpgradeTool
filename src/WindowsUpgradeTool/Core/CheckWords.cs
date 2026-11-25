@@ -275,7 +275,7 @@ namespace WindowsUpgradeTool.Core
                     return null;
                 case "reboot":
                     if (title == "Restart pending") return Say("Restart needed", $"Windows is waiting for a restart. Use {Fix(CheckFix.Restart)}, then check again.");
-                    if (title == "Pending file rename operations") return Say("Windows has file changes waiting for a restart", "Often harmless; restart first if the upgrade fails.");
+                    if (title == "Pending file rename operations") return Say("Windows has file changes waiting for a restart", "The upgrade might fail while they wait. Restart first if you can; if they're back after every restart, security software is usually adding them.");
                     if (title == "Restart before upgrading" && (m = Match(detail, @"^The device should restart first: (.+?)\.( The repair before Setup asks for it\.)?$")) != null)
                         return Say(title, $"{Capital(m.Groups[1].Value)}. Use {Fix(CheckFix.Restart)} first.");
                     return null;

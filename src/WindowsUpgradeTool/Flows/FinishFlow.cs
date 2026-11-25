@@ -470,6 +470,19 @@ namespace WindowsUpgradeTool.Flows
                 if (Licensing.IsLicensed(key.ActivationId)) log.Success($"ESU Year {key.Year} activated.");
                 else allLicensed = false;
             }
+            // Why a year didn't activate, in the log: no key, the licence's state, unreachable activation addresses, and the
+            // Installation ID for phone activation.
+            if (!allLicensed)
+            {
+                try
+                {
+                    EsuDiagnosis.WhyNotActive(keys.Where(k => !Licensing.IsLicensed(k.ActivationId)).Select(k => k.Year), log, out _);
+                }
+                catch (Exception ex) when (Licensing.IsWmiError(ex))
+                {
+                    log.Warn("Why ESU didn't activate couldn't be read: " + Licensing.Describe(ex));
+                }
+            }
             // The year in effect is what protects the device: media with older years only isn't enough.
             int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
             var inEffect = keys.FirstOrDefault(k => k.Year == yearNow);

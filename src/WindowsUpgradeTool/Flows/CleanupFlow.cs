@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -37,8 +38,12 @@ namespace WindowsUpgradeTool.Flows
             @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
         };
 
+        /// <summary>What the last cleanup freed on all fixed drives together, for the window's outcome; null before one ends.</summary>
+        internal static long? Freed { get; private set; }
+
         public static int Run(Logger log)
         {
+            Freed = null;
             if (!SystemProbe.IsAdmin())
             {
                 log.Error("cleanup needs an elevated prompt.");
@@ -55,11 +60,14 @@ namespace WindowsUpgradeTool.Flows
 
             var before = FixedVolumes();
             bool rebootRequired = RunSteps(log, repairStore: true, asSteps: true);
+            long freed = 0;
             foreach (var after in FixedVolumes())
             {
                 if (!before.TryGetValue(after.Key, out var free)) continue;
                 log.Info($"{after.Key} {Text.Gb(after.Value)} free, reclaimed {Text.Gb(after.Value - free)}");
+                freed += after.Value - free;
             }
+            Freed = Math.Max(0, freed);
             if (rebootRequired)
             {
                 log.Warn("Component store changes apply after a restart. Restart before upgrading.");
@@ -105,7 +113,12 @@ namespace WindowsUpgradeTool.Flows
                 for (int i = 0; i < steps.Count; i++)
                 {
                     if (asSteps) log.Step($"{steps[i].Key} ({i + 1}/{steps.Count})");
-                    else log.Info(steps[i].Key + "…");
+                    else
+                    {
+                        // A part of the caller's step: its ring moves on and its line says which.
+                        log.Info(steps[i].Key + "…");
+                        Ui.Part(steps[i].Key);
+                    }
                     StepResult result;
                     try
                     {
@@ -122,7 +135,7 @@ namespace WindowsUpgradeTool.Flows
                     else log.Success("  " + result.Detail);
                 }
             }
-            if (incomplete > 0) log.Warn($"{incomplete} step(s) didn't complete; the others ran. Details are in the log.");
+            if (incomplete > 0) log.Warn((incomplete == 1 ? "One step" : $"{incomplete} steps") + " didn't complete; the others ran. Details are in the log.");
             return rebootRequired;
         }
 
@@ -233,74 +246,29 @@ namespace WindowsUpgradeTool.Flows
         #region Disk Cleanup
 
         /// <summary>
-        /// Enables only the allowlisted handlers for one sageset profile, runs cleanmgr /sagerun and clears the profile again.
-        /// The profile is cleared from every handler first, so a leftover flag can't re-enable Recycle Bin.
+        /// Runs Disk Cleanup's own cleaners for <paramref name="handlers"/> on the system drive, inside the tool: no Disk
+        /// Cleanup window, each category under the step's circle. Categories this Windows doesn't have are skipped.
         /// </summary>
         internal static StepResult VolumeCache(string[] handlers, Logger log)
         {
-            var cleanmgr = Path.Combine(Paths.System32, "cleanmgr.exe");
-            if (!File.Exists(cleanmgr)) return new StepResult { Status = Failed, Detail = "cleanmgr.exe not found" };
-            var flag = CleanupRules.StateFlagsName(CleanupRules.SageSet);
-
-            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var caches = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches", writable: true))
+            VolumeCaches.Outcome outcome;
+            try
             {
-                if (caches == null) return new StepResult { Status = Failed, Detail = "No Disk Cleanup handlers registered" };
-                var present = caches.GetSubKeyNames();
-                ClearProfile(caches, present, flag);
-                try
-                {
-                    var enabled = new List<string>();
-                    var missing = new List<string>();
-                    foreach (var handler in handlers)
-                    {
-                        var name = present.FirstOrDefault(p => string.Equals(p, handler, StringComparison.OrdinalIgnoreCase));
-                        if (name == null) { missing.Add(handler); continue; }
-                        using (var key = caches.OpenSubKey(name, writable: true)) key.SetValue(flag, 2, RegistryValueKind.DWord);
-                        enabled.Add(handler);
-                    }
-                    if (missing.Count > 0) log.Detail("Disk Cleanup handlers not on this build, skipped: " + string.Join(", ", missing));
-                    if (enabled.Count == 0) return new StepResult { Status = Failed, Detail = "None of the Disk Cleanup handlers exist on this system" };
-                    log.Detail("Disk Cleanup handlers: " + string.Join(", ", enabled));
-
-                    // Disk Cleanup shows its own progress window, as Start-WindowsCleanup's does: it needs no input.
-                    int exitCode;
-                    using (var p = Process.Start(new ProcessStartInfo(cleanmgr, "/sagerun:" + CleanupRules.SageSet) { UseShellExecute = false }))
-                    {
-                        WaitOrCancel(p);
-                        exitCode = p.ExitCode;
-                    }
-                    // cleanmgr can hand off to a second instance and return early.
-                    foreach (var other in Process.GetProcessesByName("cleanmgr"))
-                        using (other) WaitOrCancel(other);
-                    if (exitCode != 0) log.Warn($"cleanmgr.exe exited with {exitCode}.");
-                    return new StepResult { Status = Completed, Detail = $"{enabled.Count} handler(s) run" };
-                }
-                finally
-                {
-                    // Never leave the profile behind for a later manual /sagerun.
-                    ClearProfile(caches, present, flag);
-                }
+                outcome = VolumeCaches.Clean(handlers, Paths.SystemDriveRoot, log);
             }
-        }
-
-        /// <summary>Disk Cleanup only deletes cache files, so stopping it is safe; the finally block clears its profile.</summary>
-        private static void WaitOrCancel(Process p)
-        {
-            while (!p.WaitForExit(500))
+            catch (ToolException ex)
             {
-                if (!Cancellation.Requested) continue;
-                Proc.KillTree(p.Id);
-                p.WaitForExit();
-                throw new OperationCanceledException("Cancelled.");
+                return new StepResult { Status = Failed, Detail = ex.Message };
             }
-        }
-
-        private static void ClearProfile(RegistryKey caches, IEnumerable<string> handlers, string flag)
-        {
-            foreach (var name in handlers)
-                using (var key = caches.OpenSubKey(name, writable: true))
-                    key?.DeleteValue(flag, throwOnMissingValue: false);
+            if (outcome.Missing.Count > 0) log.Detail("Disk Cleanup categories not on this Windows, skipped: " + string.Join(", ", outcome.Missing));
+            foreach (var failed in outcome.Failed) log.Warn("Disk Cleanup couldn't clean " + failed + ".");
+            if (outcome.Cleaned.Count == 0 && outcome.Failed.Count > 0)
+                return new StepResult { Status = Failed, Detail = $"{outcome.Failed.Count} categor{(outcome.Failed.Count == 1 ? "y" : "ies")} failed" };
+            return new StepResult
+            {
+                Status = Completed,
+                Detail = outcome.Cleaned.Count == 0 ? "nothing to clean" : $"{outcome.Cleaned.Count} categor{(outcome.Cleaned.Count == 1 ? "y" : "ies")} cleaned",
+            };
         }
 
         #endregion
@@ -378,13 +346,17 @@ namespace WindowsUpgradeTool.Flows
         #region ConfigMgr cache
 
         /// <summary>
-        /// Deletes unreferenced, non-persisted cache items older than the age limit through the client SDK, so the client's
-        /// metadata matches the disk, then folders the client no longer tracks. Files at the cache root (skpswi.dat) stay.
+        /// Lets go of what the ConfigMgr client itself would, through its SDK, as Invoke-CCMCacheCleanup does: unreferenced
+        /// items past the client's TombStoneDuration, referenced ones past its MaxCacheDuration. Pinned content stays: the
+        /// delete isn't forced, and PersistInCache keeps an item too where a client still sets it. A peer cache source keeps
+        /// its cache for the devices it serves. Items whose folder is gone and folders the client doesn't list go as well;
+        /// files at the cache root (skpswi.dat) stay.
         /// </summary>
         private static StepResult CcmCache(Logger log)
         {
             var type = Type.GetTypeFromProgID("UIResource.UIResourceMgr");
             if (type == null) return new StepResult { Status = Skipped, Detail = "ConfigMgr client not installed" };
+            if (PeerCacheSource(log)) return new StepResult { Status = Skipped, Detail = "This device is a peer cache source: its cache serves other devices" };
 
             object manager = Activator.CreateInstance(type);
             object cacheInfo = null;
@@ -393,44 +365,64 @@ namespace WindowsUpgradeTool.Flows
                 cacheInfo = Invoke(manager, "GetCacheInfo");
                 var root = ((Get(cacheInfo, "Location") as string) ?? "").TrimEnd('\\');
                 if (root.Length == 0) return new StepResult { Status = Failed, Detail = "ConfigMgr cache location is empty" };
+                var tombStone = CleanupRules.CcmMinutes(Get(cacheInfo, "TombStoneDuration"));
+                var maxCache = CleanupRules.CcmMinutes(Get(cacheInfo, "MaxCacheDuration"));
+                log.Detail($"ConfigMgr cache: {root}, unreferenced items go after {tombStone?.TotalMinutes.ToString() ?? "?"} minutes, referenced after {maxCache?.TotalMinutes.ToString() ?? "?"}");
 
-                var itemCutoff = DateTime.Now.AddDays(-CleanupRules.CcmCacheAgeDays);
-                var orphanCutoff = DateTime.Now.AddHours(-CleanupRules.CcmOrphanMinAgeHours);
+                var pinned = PersistedLocations(log);
+                var elements = CacheElements(cacheInfo);
                 int removed = 0, kept = 0, orphans = 0, failed = 0;
-                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                using (var searcher = new ManagementObjectSearcher(@"root\ccm\SoftMgmtAgent", "SELECT * FROM CacheInfoEx"))
-                using (var items = searcher.Get())
+                var asked = new List<KeyValuePair<CacheElement, bool>>();
+                foreach (var element in elements)
                 {
-                    foreach (ManagementObject item in items)
+                    Cancellation.ThrowIfRequested();
+                    bool gone = !Directory.Exists(element.Location);
+                    bool eligible = gone || !pinned.Contains(element.Location)
+                        && CleanupRules.CcmEligible(element.ReferenceCount, element.LastReferenced, DateTime.Now, DateTime.UtcNow, tombStone, maxCache);
+                    if (!eligible)
                     {
-                        Cancellation.ThrowIfRequested();
-                        using (item)
+                        kept++;
+                        continue;
+                    }
+                    try
+                    {
+                        Invoke(cacheInfo, "DeleteCacheElementEx", element.Id, false);
+                        asked.Add(new KeyValuePair<CacheElement, bool>(element, gone));
+                    }
+                    catch (TargetInvocationException ex) when (ex.InnerException is COMException)
+                    {
+                        failed++;
+                        log.Detail($"Couldn't delete cache item {element.ContentId}: {ex.InnerException.Message}");
+                    }
+                }
+
+                // An unforced delete leaves pinned content in place without saying so: what the client still lists was pinned.
+                if (asked.Count > 0)
+                {
+                    var still = new HashSet<string>(CacheElements(cacheInfo).Select(e => e.Id), StringComparer.OrdinalIgnoreCase);
+                    foreach (var pair in asked)
+                    {
+                        var element = pair.Key;
+                        if (still.Contains(element.Id))
                         {
-                            var location = (Property(item, "Location") as string ?? "").TrimEnd('\\');
-                            if (location.Length > 0) known.Add(location);
-                            var lastReferenced = Property(item, "LastReferenced") as string;
-                            var removable = CleanupRules.CcmItemRemovable(
-                                Property(item, "PersistInCache") as bool?,
-                                Property(item, "ReferenceCount") == null ? (long?)null : Convert.ToInt64(Property(item, "ReferenceCount")),
-                                string.IsNullOrEmpty(lastReferenced) ? (DateTime?)null : ManagementDateTimeConverter.ToDateTime(lastReferenced),
-                                itemCutoff);
-                            if (!removable) { kept++; continue; }
-                            try
-                            {
-                                Invoke(cacheInfo, "DeleteCacheElement", Property(item, "CacheId") as string);
-                                removed++;
-                                log.Detail($"Deleted cache item {Property(item, "ContentId")} at {location}");
-                            }
-                            catch (TargetInvocationException ex) when (ex.InnerException is COMException)
-                            {
-                                failed++;
-                                log.Detail($"Couldn't delete cache item {Property(item, "ContentId")}: {ex.InnerException.Message}");
-                            }
+                            kept++;
+                            log.Detail($"Kept pinned cache item {element.ContentId} at {element.Location}");
+                        }
+                        else if (pair.Value)
+                        {
+                            orphans++;
+                            log.Detail($"Removed cache item {element.ContentId}: its folder {element.Location} was gone");
+                        }
+                        else
+                        {
+                            removed++;
+                            log.Detail($"Deleted cache item {element.ContentId} at {element.Location} (references: {element.ReferenceCount}, last used {element.LastReferenced:yyyy-MM-dd HH:mm})");
                         }
                     }
                 }
 
+                var known = new HashSet<string>(elements.Select(e => e.Location), StringComparer.OrdinalIgnoreCase);
+                var orphanCutoff = DateTime.Now.AddHours(-CleanupRules.CcmOrphanMinAgeHours);
                 if (Directory.Exists(root))
                 {
                     foreach (var folder in new DirectoryInfo(root).EnumerateDirectories())
@@ -450,7 +442,7 @@ namespace WindowsUpgradeTool.Flows
                     }
                 }
 
-                var detail = $"{removed} item(s) removed, {kept} kept, {orphans} orphaned folder(s) removed" + (failed > 0 ? $", {failed} failed" : "");
+                var detail = $"{removed} item(s) removed, {kept} kept, {orphans} orphaned removed" + (failed > 0 ? $", {failed} failed" : "");
                 return new StepResult { Status = failed > 0 ? Failed : Completed, Detail = detail };
             }
             finally
@@ -458,6 +450,91 @@ namespace WindowsUpgradeTool.Flows
                 if (cacheInfo != null) Marshal.ReleaseComObject(cacheInfo);
                 Marshal.ReleaseComObject(manager);
             }
+        }
+
+        private sealed class CacheElement
+        {
+            public string Id, ContentId, Location;
+            public int? ReferenceCount;
+            public DateTime? LastReferenced;
+        }
+
+        /// <summary>
+        /// The client's own list. Deletes take its ids ("{8DD386B2-…}"): CacheInfoEx's CacheId has no braces, and the client
+        /// refuses it with "Invalid class string" (0x800401F3).
+        /// </summary>
+        private static List<CacheElement> CacheElements(object cacheInfo)
+        {
+            var list = new List<CacheElement>();
+            var elements = Invoke(cacheInfo, "GetCacheElements");
+            try
+            {
+                foreach (object element in (IEnumerable)elements)
+                {
+                    try
+                    {
+                        var id = Get(element, "CacheElementId") as string;
+                        var location = ((Get(element, "Location") as string) ?? "").TrimEnd('\\');
+                        if (string.IsNullOrEmpty(id) || location.Length == 0) continue;
+                        var references = Get(element, "ReferenceCount");
+                        list.Add(new CacheElement
+                        {
+                            Id = id,
+                            ContentId = Get(element, "ContentId") as string,
+                            Location = location,
+                            ReferenceCount = references == null ? (int?)null : Convert.ToInt32(references, System.Globalization.CultureInfo.InvariantCulture),
+                            LastReferenced = Get(element, "LastReferenceTime") as DateTime?,
+                        });
+                    }
+                    finally
+                    {
+                        if (Marshal.IsComObject(element)) Marshal.ReleaseComObject(element);
+                    }
+                }
+            }
+            finally
+            {
+                if (elements != null && Marshal.IsComObject(elements)) Marshal.ReleaseComObject(elements);
+            }
+            return list;
+        }
+
+        /// <summary>Folders of items a client still marks PersistInCache (empty on current clients); none when WMI can't say.</summary>
+        private static HashSet<string> PersistedLocations(Logger log)
+        {
+            var pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\ccm\SoftMgmtAgent", "SELECT Location, PersistInCache FROM CacheInfoEx"))
+                using (var items = searcher.Get())
+                    foreach (ManagementObject item in items)
+                        using (item)
+                            if (Property(item, "PersistInCache") as bool? == true)
+                                pinned.Add((Property(item, "Location") as string ?? "").TrimEnd('\\'));
+            }
+            catch (ManagementException ex)
+            {
+                log.Detail("ConfigMgr cache: PersistInCache unreadable, only the client's own pinning protects content: " + ex.Message);
+            }
+            return pinned;
+        }
+
+        /// <summary>A peer cache source serves its cache to other devices; WMI without the class means it isn't one.</summary>
+        private static bool PeerCacheSource(Logger log)
+        {
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\ccm\Policy\Machine\ActualConfig", "SELECT CanBeSuperPeer FROM CCM_SuperPeerClientConfig"))
+                using (var items = searcher.Get())
+                    foreach (ManagementObject item in items)
+                        using (item)
+                            if (Property(item, "CanBeSuperPeer") as bool? == true) return true;
+            }
+            catch (ManagementException ex)
+            {
+                log.Detail("ConfigMgr peer cache setting unreadable: " + ex.Message);
+            }
+            return false;
         }
 
         private static object Invoke(object com, string method, params object[] args) =>

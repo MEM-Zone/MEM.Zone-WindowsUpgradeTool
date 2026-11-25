@@ -98,7 +98,7 @@ namespace WindowsUpgradeTool.Flows
             // The window lists the steps ahead with their circles; the upgrade's last one is known once the lane is.
             var steps = new List<string> { "Open the media", "Check the device" };
             if (o.Command == Command.Scan) steps.Add("Compatibility scan");
-            if (o.Command == Command.Upgrade) steps.AddRange(o.SkipRepair ? new[] { "Prepare the device", "Run Setup" } : new[] { RepairFlow.StepName, "Prepare the device", "Run Setup" });
+            if (o.Command == Command.Upgrade) steps.AddRange(o.SkipRepair ? new[] { "Prepare the device", "Run Setup" } : RepairFlow.Steps.Concat(new[] { "Prepare the device", "Run Setup" }));
             log.Plan(steps);
             log.Step("Open the media");
             log.Info(o.Iso);
@@ -182,6 +182,9 @@ namespace WindowsUpgradeTool.Flows
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
 
+        internal const string BackupReminder =
+            "Back up important files first. Setup keeps apps and files and undoes itself if it fails, but only a backup is certain.";
+
         private static bool Confirm(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo,
             List<PackageEntry> plan, Logger log)
         {
@@ -192,6 +195,8 @@ namespace WindowsUpgradeTool.Flows
             };
             if (report.Image != null) lines.Add($"Image: {report.Image}");
             if (report.Route.Lane == Lane.Iso) lines.Add($"Key: {Keys.Mask(report.SetupKey(pfo))}");
+            // Setup reinstalls Windows in place: the last moment to make sure files are safe elsewhere.
+            if (report.Route.Lane == Lane.Iso) lines.Add("Backup: " + BackupReminder);
             lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "no updates needed"));
             if (Targets.HasEsu(pfo.Target))
                 lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
