@@ -847,6 +847,51 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(EsuBlob.Problem(new List<string>()) != null, "no key");
         }
 
+        public static void EsuRefreshAddsYears()
+        {
+            var all = EsuRefresh.AddKeys(new List<string> { HomeKey }, new List<string> { YearTwoKey.ToLowerInvariant() }, out var problem);
+            Assert.True(problem == null, "Year 2 after a stored Year 1");
+            Assert.Equal(YearTwoKey, all[1], "added key normalised, after the stored one");
+            EsuRefresh.AddKeys(new List<string> { HomeKey }, new List<string>(), out problem);
+            Assert.True(problem.Contains("already cover Year 1"), "nothing to add");
+            EsuRefresh.AddKeys(new List<string>(), new List<string> { "", YearTwoKey }, out problem);
+            Assert.True(problem.Contains("cumulative"), "no Year 1 at all");
+        }
+
+        public static void EsuRefreshSwapsNewerUpdates()
+        {
+            var onMedia = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.BaseLcu, Kb = "5066791", File = "base.msu" },
+                    new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5072653", File = "old-lcu.msu", Ubr = 6575 },
+                    new PackageEntry { Role = PackageRoles.LatestDotNet, Kb = "5070000", File = "old-ndp.msu" },
+                },
+            };
+            var found = new PackageIndex
+            {
+                Packages =
+                {
+                    new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5080000", File = "new-lcu.msu", Ubr = 6700 },
+                    new PackageEntry { Role = PackageRoles.LatestDotNet, Kb = "5070000", File = "old-ndp.msu" },
+                },
+            };
+            var swapped = EsuRefresh.Swap(onMedia, found, out var dropped);
+            Assert.Equal("old-lcu.msu", dropped.Single().File, "only the cumulative update is newer");
+            Assert.Equal("new-lcu.msu", swapped.Find(PackageRoles.LatestLcu).File, "newer cumulative update in");
+            Assert.Equal("base.msu", swapped.Find(PackageRoles.BaseLcu).File, "the image's updates stay");
+            Assert.Equal(3, swapped.Packages.Count, "same .NET update kept once");
+
+            var older = new PackageIndex { Packages = { new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5060000", File = "older.msu", Ubr = 6400 } } };
+            EsuRefresh.Swap(onMedia, older, out dropped);
+            Assert.Equal(0, dropped.Count, "an older level never replaces the ISO's");
+
+            var none = new PackageIndex { Packages = { onMedia.Packages[0] } };
+            Assert.Equal(2, EsuRefresh.Swap(none, found, out dropped).Packages.Count(EsuRefresh.IsEsuUpdate), "ESU updates added to an ISO without them");
+            Assert.Equal(0, dropped.Count, "nothing to drop");
+        }
+
         // ---- Command line ----
 
         public static void CommandLineParsing()
@@ -865,6 +910,13 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a", "/TempDrive", "DD" }).Error != null, "bad drive");
             Assert.True(CommandLine.Parse(new[] { "bogus" }).Error.Contains("Unknown command"), "unknown command");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a" }).Error.Contains("/Out"), "patch needs /Out");
+            var refresh = CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Esu", "/EsuYear", "2", "/Updates" });
+            Assert.True(refresh.Error == null && refresh.Command == Command.UpdateIso && refresh.Esu && refresh.Updates && refresh.EsuYear == 2, "update-iso with keys and updates");
+            Assert.True(CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso" }).Error.Contains("/Esu, /Updates"), "update-iso needs something to do");
+            Assert.True(CommandLine.Parse(new[] { "update-iso", "/Esu" }).Error.Contains("/ISO"), "update-iso needs /ISO");
+            Assert.True(CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Esu", "/NoDotNet" }).Error.Contains("/Updates"), "update options need /Updates");
+            Assert.True(CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Updates", "/NoCatalog" }).Error.Contains("/MsuFolder"), "no Catalog needs a folder");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Updates" }).Error.Contains("update-iso"), "/Updates is update-iso's");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/NoCatalog" }).Error.Contains("/MsuFolder"), "offline needs folder");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/EsuYear", "2" }).Error.Contains("/Esu"), "year needs /Esu");
             var patch = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Esu", "/EsuYear", "3", "/ResultShare", @"\\srv\results" });

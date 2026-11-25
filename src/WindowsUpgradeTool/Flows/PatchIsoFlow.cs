@@ -930,17 +930,7 @@ namespace WindowsUpgradeTool.Flows
             Add(index, catalog, PackageRoles.BaseLcu, UpdatePicker.ByKb(catalog.Search("KB" + Thresholds.BaseLcuKb), Thresholds.BaseLcuKb, arch), updates, log);
             Add(index, catalog, PackageRoles.EsuPrep, UpdatePicker.ByKb(catalog.Search("KB" + Thresholds.EsuPrepKb), Thresholds.EsuPrepKb, arch), updates, log);
 
-            var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-            var lcuRows = catalog.Search(UpdatePicker.LcuQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), arch)));
-            var latest = UpdatePicker.LatestLcu(lcuRows, arch);
-            if (latest != null && latest.Kb != Thresholds.BaseLcuKb)
-            {
-                Add(index, catalog, PackageRoles.LatestLcu, latest, updates, log);
-                // Its level decides which images and devices need it; servicing fills it in when the page doesn't say.
-                int ubr = catalog.OsBuild(latest.Kb);
-                foreach (var entry in index.FindAll(PackageRoles.LatestLcu)) entry.Ubr = ubr;
-                log.Detail($"KB{latest.Kb} brings 19045.{(ubr > 0 ? ubr.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}");
-            }
+            AddLatestLcu(index, catalog, arch, updates, log);
 
             if (!o.NoDotNet)
             {
@@ -950,10 +940,7 @@ namespace WindowsUpgradeTool.Flows
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
                 else log.Warn("No public .NET Framework cumulative update (September or October 2025) in the catalog; the image keeps its own.");
-                // The newest one goes beside the image, for devices to install once ESU is activated.
-                var newestRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
-                var newest = UpdatePicker.LatestDotNet(newestRows, arch);
-                if (newest != null && newest.Kb != dotNet?.Kb) Add(index, catalog, PackageRoles.LatestDotNet, newest, updates, log);
+                AddLatestDotNet(index, catalog, arch, dotNet?.Kb, updates, log);
             }
 
             var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));
@@ -968,6 +955,29 @@ namespace WindowsUpgradeTool.Flows
             var enablement = EnablementPackage.Url(arch);
             if (enablement != null)
                 Download(index, catalog, PackageRoles.Enablement, Thresholds.EnablementKb, EnablementPackage.Title, new[] { enablement }, updates, log);
+        }
+
+        /// <summary>Windows 10's newest cumulative update, of this month or the last: an ESU update, which devices install once ESU is activated.</summary>
+        internal static void AddLatestLcu(PackageIndex index, CatalogClient catalog, string arch, string updates, Logger log)
+        {
+            var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            var lcuRows = catalog.Search(UpdatePicker.LcuQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), arch)));
+            var latest = UpdatePicker.LatestLcu(lcuRows, arch);
+            if (latest == null || latest.Kb == Thresholds.BaseLcuKb) return;
+            Add(index, catalog, PackageRoles.LatestLcu, latest, updates, log);
+            // Its level decides which images and devices need it; servicing fills it in when the page doesn't say.
+            int ubr = catalog.OsBuild(latest.Kb);
+            foreach (var entry in index.FindAll(PackageRoles.LatestLcu)) entry.Ubr = ubr;
+            log.Detail($"KB{latest.Kb} brings 19045.{(ubr > 0 ? ubr.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}");
+        }
+
+        /// <summary>Windows 10's newest .NET Framework update, unless it's the image's (<paramref name="imageKb"/>): it goes beside the image, for devices to install once ESU is activated.</summary>
+        internal static void AddLatestDotNet(PackageIndex index, CatalogClient catalog, string arch, string imageKb, string updates, Logger log)
+        {
+            var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            var newestRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+            var newest = UpdatePicker.LatestDotNet(newestRows, arch);
+            if (newest != null && newest.Kb != imageKb) Add(index, catalog, PackageRoles.LatestDotNet, newest, updates, log);
         }
 
         private static void Add(PackageIndex index, CatalogClient catalog, string role, CatalogEntry entry, string updates, Logger log)
@@ -1106,7 +1116,7 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        private static void FromFolder(PackageIndex index, string folder, string updates, bool noDotNet, Target target, string arch,
+        internal static void FromFolder(PackageIndex index, string folder, string updates, bool noDotNet, Target target, string arch,
             CatalogClient catalog, Logger log)
         {
             if (!Directory.Exists(folder)) throw new ToolException($"MSU folder not found: {folder}");

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso }
 
     public static class ExitCode
     {
@@ -45,6 +45,8 @@ namespace WindowsUpgradeTool.Core
         public bool NoDotNet { get; set; }
         public bool Esu { get; set; }
         public int EsuYear { get; set; }
+        /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
+        public bool Updates { get; set; }
         public string ResultShare { get; set; }
         /// <summary>RestartPolicy written into the ISO for the post-upgrade stage.</summary>
         public string Restarts { get; set; }
@@ -65,7 +67,10 @@ namespace WindowsUpgradeTool.Core
         public PrereqFix Fix { get; set; }
         /// <summary>prepare-win11: the firmware password. Never logged, never stored; masked in the logged command line.</summary>
         public string BiosPassword { get; set; }
-        /// <summary>ESU MAKs typed in the window, Year 1 first; never read from the command line.</summary>
+        /// <summary>
+        /// ESU MAKs typed in the window, never read from the command line: for patch-iso Year 1 first, for update-iso the years
+        /// after those beside the ISO.
+        /// </summary>
         public List<string> EsuMaks { get; set; }
         public string Error { get; set; }
     }
@@ -101,6 +106,10 @@ Usage:
   WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
   WindowsUpgradeTool update-boot /ISO <built iso>                          Service a built ISO's boot image only, for the bootable stick
   WindowsUpgradeTool write-iso /ISO <media folder>                         Write the media folder a build kept as its ISO, without building again
+  WindowsUpgradeTool update-iso /ISO <built iso> [/Esu [/EsuYear 1|2|3]] [/Updates [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]]
+                                                                          Windows 10: add the next years' ESU keys beside a built
+                                                                          ISO, and swap the newest ESU updates into it, without
+                                                                          building it again
   WindowsUpgradeTool patch-iso /ISO <stock 22H2 or 26H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
                                /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
                                [/NoDotNet] [/BootImage] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
@@ -132,7 +141,11 @@ Usage:
   /Editions       Images to keep: Pro (also for Home devices), Enterprise (also for LTSB/LTSC) or both (default).
   /Esu            Prompts (hidden) for the ESU MAKs of Year 1 up to /EsuYear (default: the current year) and stores
                   them scrambled beside the ISO (<iso>.esu.dat), never inside it. ESU is cumulative: every year needs the
-                  earlier ones. Windows 10 media only.
+                  earlier ones. Windows 10 media only. update-iso: prompts only for the years after the keys already
+                  beside the ISO, up to /EsuYear (default: the current year); the ISO itself isn't touched.
+  /Updates        update-iso: the newest ESU cumulative and .NET updates replace the ISO's, which is written again. They
+                  never go into the image (devices install them once ESU is activated), so no image is serviced. From
+                  /MsuFolder only the cumulative update is taken, unless the folder's updates.json names a LatestDotNet.
   /ResultShare    Share where each device copies result.json, readiness.json and its logs (share\COMPUTERNAME).
                   Default: a Results folder next to the exe the tool was started from.
   /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
@@ -197,6 +210,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "nocatalog": o.NoCatalog = true; break;
                     case "nodotnet": o.NoDotNet = true; break;
                     case "esu": o.Esu = true; break;
+                    case "updates": o.Updates = true; break;
                     case "silent": o.Silent = true; break;
                     case "frommicrosoft": o.FromMicrosoft = true; break;
                     case "language": if (!Value(args, ref i, out var language)) return Missing(o, a); o.Language = language.Trim(); break;
@@ -269,7 +283,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
         {
             bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
                             || o.Command == Command.Stick || o.Command == Command.BootStick || o.Command == Command.UpdateBoot
-                            || o.Command == Command.WriteIso
+                            || o.Command == Command.WriteIso || o.Command == Command.UpdateIso
                             || (o.Command == Command.PatchIso && !o.FromMicrosoft);
             if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
                 return o.Command == Command.PatchIso ? "/ISO is required (or /FromMicrosoft as a last resort)." : "/ISO is required.";
@@ -280,7 +294,11 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.BootEx && o.Command != Command.BootStick) return "/BootEx applies to boot-stick.";
             if (o.BootImage && o.Command != Command.PatchIso) return "/BootImage applies to patch-iso; update-boot does it for a built ISO.";
             if (o.Command == Command.ExportLogs && string.IsNullOrWhiteSpace(o.Out)) return "/Out is required: the .zip to write.";
-            if (o.Command == Command.PatchIso && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
+            if ((o.Command == Command.PatchIso || o.Command == Command.UpdateIso) && o.NoCatalog && string.IsNullOrWhiteSpace(o.MsuFolder)) return "/NoCatalog needs /MsuFolder.";
+            if (o.Command == Command.UpdateIso && !o.Esu && !o.Updates) return "update-iso needs /Esu, /Updates or both.";
+            if (o.Updates && o.Command != Command.UpdateIso) return "/Updates applies to update-iso.";
+            if (o.Command == Command.UpdateIso && !o.Updates && (o.MsuFolder != null || o.NoCatalog || o.NoDotNet))
+                return "/MsuFolder, /NoCatalog and /NoDotNet apply to update-iso's /Updates.";
             if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
             if (o.Editions != null && o.Editions.Count == 0) return "Keep at least one edition: Pro or Enterprise.";
             bool targeted = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
@@ -314,6 +332,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "boot-stick": command = Command.BootStick; return true;
                 case "update-boot": command = Command.UpdateBoot; return true;
                 case "write-iso": command = Command.WriteIso; return true;
+                case "update-iso": command = Command.UpdateIso; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
                 case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "help": command = Command.Help; return true;

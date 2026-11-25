@@ -126,6 +126,8 @@ namespace WindowsUpgradeTool
                         return BootImageFlow.Run(o, log);
                     case Command.WriteIso:
                         return WriteIsoFlow.Run(o, log);
+                    case Command.UpdateIso:
+                        return UpdateIsoFlow.Run(o, log);
                     case Command.Confirm:
                         return ConfirmFlow.Run(o, log);
                     case Command.GoBack:
@@ -170,6 +172,7 @@ namespace WindowsUpgradeTool
         {
             if (o.Command == Command.PatchIso) return Path.Combine(Path.GetFullPath(o.Out), "patch-iso.log");
             if (o.Command == Command.UpdateBoot) return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Iso)), "update-boot.log");
+            if (o.Command == Command.UpdateIso) return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Iso)), "update-iso.log");
             if (o.Command == Command.WriteIso) return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Iso).TrimEnd('\\')), "write-iso.log");
             if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool.log");
             Fs.EnsureSecureDir(Paths.WorkDir);

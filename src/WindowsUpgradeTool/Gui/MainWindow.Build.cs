@@ -471,6 +471,23 @@ namespace WindowsUpgradeTool.Gui
             bool bootUpdated = manifest?.BootImageUpdated() == true;
             TxtBootImage.Text = bootUpdated ? "Boot image updated for Secure Boot's changes." : "Boot image not updated for Secure Boot's changes.";
             BtnUpdateBoot.Visibility = Show(manifest != null && !bootUpdated);
+            // ESU: Windows 10 builds only; keys go beside the ISO, newer ESU updates into it, without building again.
+            PnlEsuUpdate.Visibility = Show(manifest != null && Targets.HasEsu(Targets.FromStored(manifest.Target)));
+            int yearNow = Keys.EsuYearFor(DateTime.Today);
+            // The file, not the manifest: older manifests name no year.
+            int? stored = 0;
+            try
+            {
+                if (File.Exists(_readyIso + PackageIndex.EsuSuffix)) stored = EsuBlob.Years(File.ReadAllText(_readyIso + PackageIndex.EsuSuffix)).DefaultIfEmpty(0).Max();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException)
+            {
+                stored = null;
+            }
+            TxtEsuRow.Text = (stored == null ? "The ESU keys beside the ISO can't be read."
+                    : stored == 0 ? "No ESU keys beside the ISO." : stored == 1 ? "Year 1 key beside the ISO." : $"Year 1 to {stored} keys beside the ISO.")
+                + (stored != null && stored < yearNow ? $" Year {yearNow} is in effect: add its key." : "")
+                + " Add keys or the newest ESU updates without building again.";
 
             var share = RememberedShare();
             BtnDeployShare.Content = share != null ? "Update Share" : "Create Share…";
@@ -655,6 +672,69 @@ namespace WindowsUpgradeTool.Gui
                     "Update", glyph: Glyph("GlyphInfo")))
                 return;
             Start(new Options { Command = Command.UpdateBoot, Iso = _readyIso });
+        }
+
+        /// <summary>update-iso from the window: the years after the stored keys, and the newest ESU updates into the ISO.</summary>
+        private void BtnUpdateEsu_Click(object sender, RoutedEventArgs e)
+        {
+            if (_readyIso == null) return;
+            var keysPath = _readyIso + PackageIndex.EsuSuffix;
+            List<string> stored;
+            try
+            {
+                stored = File.Exists(keysPath) ? EsuBlob.Unprotect(File.ReadAllText(keysPath)).OrderBy(k => k.Year).Select(k => k.Mak).ToList() : new List<string>();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
+                                       || ex is CryptographicException || ex is SerializationException)
+            {
+                Problem("The ESU keys beside the ISO can't be read", ex.Message + " Build the ISO again with every year's key.");
+                return;
+            }
+
+            var boxes = new List<PasswordBox>();
+            var rows = new StackPanel();
+            for (int year = stored.Count + 1; year <= 3; year++)
+            {
+                var box = new PasswordBox { Style = (Style)FindResource("SecretField"), Width = 260 };
+                System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} MAK");
+                var row = new DockPanel();
+                DockPanel.SetDock(box, Dock.Right);
+                row.Children.Add(box);
+                row.Children.Add(new TextBlock { Text = $"Year {year} MAK", VerticalAlignment = VerticalAlignment.Center });
+                boxes.Add(box);
+                rows.Children.Add(SheetWindow.Row(row, boxes.Count == 1));
+            }
+            var updates = new CheckBox
+            {
+                Content = "Swap in the newest ESU cumulative and .NET updates from Microsoft. The ISO is written again.",
+                IsChecked = true,
+                Margin = new Thickness(2, 12, 0, 0),
+            };
+            var body = new StackPanel();
+            if (boxes.Count > 0) body.Children.Add(SheetWindow.Group(rows));
+            body.Children.Add(updates);
+
+            List<string> added = null;
+            string message = (stored.Count == 0 ? "No keys are beside the ISO yet." : $"The ISO has the keys for Year 1{(stored.Count > 1 ? $" to {stored.Count}" : "")}; type only the years after them.")
+                + " Keys sit beside the ISO, so adding one takes seconds. The updates never go into the image: devices install them once ESU is activated, so no image is serviced."
+                + " Update shares and sticks made from the ISO afterwards; upgraded devices take the new ones when the tool runs on them again.";
+            if (!SheetWindow.Ask(this, "Update the ESU keys and updates?", message, "Update", glyph: Glyph("GlyphInfo"), body: body, validate: () =>
+                    {
+                        added = boxes.Select(b => b.Password.Trim()).ToList();
+                        while (added.Count > 0 && added[added.Count - 1].Length == 0) added.RemoveAt(added.Count - 1);
+                        if (added.Count == 0) return updates.IsChecked == true ? null : "Type a key, or choose the updates.";
+                        EsuRefresh.AddKeys(stored, added, out var problem);
+                        return problem;
+                    }))
+                return;
+            Start(new Options
+            {
+                Command = Command.UpdateIso,
+                Iso = _readyIso,
+                Esu = added.Count > 0,
+                EsuMaks = added.Count > 0 ? added : null,
+                Updates = updates.IsChecked == true,
+            });
         }
     }
 }
