@@ -64,13 +64,17 @@ namespace WindowsUpgradeTool.Core
         public static List<string> MissingPrivileges(IEnumerable<string> held) =>
             AdminPrivileges.Except(held, StringComparer.OrdinalIgnoreCase).ToList();
 
-        /// <summary>Services Setup starts, with the start type Windows installs them with (Start value: 2 automatic, 3 manual).</summary>
+        /// <summary>
+        /// Services Setup starts, with the start type Windows installs them with (Start value: 2 automatic, 3 manual). WIMMount
+        /// is the filter driver behind every WIM mount, such as Setup's of SafeOS\winre.wim late in its run.
+        /// </summary>
         public static readonly KeyValuePair<string, int>[] RequiredServices =
         {
             new KeyValuePair<string, int>("TrustedInstaller", 3),
             new KeyValuePair<string, int>("CryptSvc", 2),
             new KeyValuePair<string, int>("Winmgmt", 2),
             new KeyValuePair<string, int>("msiserver", 3),
+            new KeyValuePair<string, int>("WIMMount", 3),
         };
 
         /// <summary>A service's Start value when it's disabled.</summary>
