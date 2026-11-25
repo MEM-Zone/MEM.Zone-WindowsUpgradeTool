@@ -123,6 +123,25 @@ namespace WindowsUpgradeTool.Core
         public string ThirdPartyEncryption { get; set; }
         public long SystemFreeBytes { get; set; }
         public Win11Facts Win11 { get; set; }
+
+        // What the repair before Setup looks at. Null when it couldn't be read: the check is then left out.
+        /// <summary>Rights from Health.AdminPrivileges this process's token lacks.</summary>
+        public List<string> MissingPrivileges { get; set; }
+        /// <summary>Drives on USB disks, by letter, other than the one the tool or its media runs from.</summary>
+        public List<string> ExternalDrives { get; set; }
+        public List<string> ProfileProblems { get; set; }
+        /// <summary>Required services (Health.RequiredServices) set to Disabled.</summary>
+        public List<string> DisabledServices { get; set; }
+        public long? SystemPartitionFreeBytes { get; set; }
+        /// <summary>The system partition is an EFI system partition (GPT), not an MBR System Reserved one.</summary>
+        public bool? SystemPartitionEfi { get; set; }
+        public bool? VolumeDirty { get; set; }
+        public TimeSpan? Uptime { get; set; }
+        /// <summary>Devices whose driver reports a problem, by name.</summary>
+        public List<string> DriverProblems { get; set; }
+        public bool? DiskFailurePredicted { get; set; }
+        /// <summary>Earlier upgrade attempts' folders found (Health.Leftovers, and $WINDOWS.~BT on the temp drive), as full paths.</summary>
+        public List<string> UpgradeLeftovers { get; set; }
     }
 
     public sealed class MediaFacts

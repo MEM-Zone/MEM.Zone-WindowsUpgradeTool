@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Management;
+using Microsoft.Win32;
+using WindowsUpgradeTool.Core;
+
+namespace WindowsUpgradeTool.Platform
+{
+    /// <summary>
+    /// The device facts the repair before Setup looks at. Each is read on its own: one that can't be read stays null and its
+    /// check is left out, so a probe never fails the run.
+    /// </summary>
+    internal static class HealthProbe
+    {
+        public static void Fill(DeviceFacts d, Logger log)
+        {
+            // A filtered (non-elevated) token lacks these rights anyway: only an elevated one says anything about policy.
+            if (d.IsAdmin) d.MissingPrivileges = Read("privileges", log, () => MissingPrivileges(log));
+            d.ExternalDrives = Read("external drives", log, ExternalDrives);
+            d.ProfileProblems = Read("profiles", log, ProfileProblems);
+            d.DisabledServices = Read("services", log, DisabledServices);
+            Read("system partition", log, () =>
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT FreeSpace, FileSystem FROM Win32_Volume WHERE SystemVolume = TRUE"))
+                {
+                    var volume = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                    if (volume == null) return false;
+                    d.SystemPartitionFreeBytes = (long)(ulong)volume["FreeSpace"];
+                    // An EFI system partition is FAT32; MBR's System Reserved partition is NTFS.
+                    d.SystemPartitionEfi = string.Equals(volume["FileSystem"] as string, "FAT32", StringComparison.OrdinalIgnoreCase);
+                }
+                return true;
+            });
+            d.VolumeDirty = Read("dirty bit", log, () =>
+            {
+                var letter = Paths.SystemDriveRoot.TrimEnd('\\');
+                using (var searcher = new ManagementObjectSearcher($"SELECT DirtyBitSet FROM Win32_Volume WHERE DriveLetter = '{letter}'"))
+                    return searcher.Get().Cast<ManagementObject>().Select(v => v["DirtyBitSet"] as bool?).FirstOrDefault();
+            });
+            d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
+            d.DriverProblems = Read("drivers", log, DriverProblems);
+            d.DiskFailurePredicted = Read("disk health", log, () =>
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
+                {
+                    var disks = searcher.Get().Cast<ManagementObject>().ToList();
+                    return disks.Count == 0 ? (bool?)null : disks.Any(v => v["PredictFailure"] as bool? == true);
+                }
+            });
+            d.UpgradeLeftovers = Read("earlier upgrade files", log, () => Leftovers(null));
+        }
+
+        /// <summary>
+        /// The earlier upgrade attempts' folders on the system drive, and $WINDOWS.~BT on <paramref name="tempDrive"/>. While
+        /// Windows.old is there, Setup's $WINDOWS.~BT and $WINDOWS.~WS belong to its rollback and aren't leftovers.
+        /// </summary>
+        public static List<string> Leftovers(string tempDrive)
+        {
+            bool rollback = Directory.Exists(Path.Combine(Paths.SystemDriveRoot, "Windows.old"));
+            var found = Health.Leftovers.Select(l => Path.Combine(Paths.SystemDriveRoot, l)).ToList();
+            if (!string.IsNullOrEmpty(tempDrive)) found.Add(tempDrive + @":\$WINDOWS.~BT");
+            return found.Where(Directory.Exists)
+                .Where(f => !rollback || !new[] { "$WINDOWS.~BT", "$WINDOWS.~WS" }.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static T Read<T>(string what, Logger log, Func<T> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (ex is ManagementException || ex is System.Runtime.InteropServices.COMException || ex is IOException
+                                       || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is InvalidCastException
+                                       || ex is NullReferenceException)
+            {
+                log.Detail($"Couldn't read {what}: {ex.Message}");
+                return default(T);
+            }
+        }
+
+        private static List<string> MissingPrivileges(Logger log)
+        {
+            var r = Proc.Run(Path.Combine(Paths.System32, "whoami.exe"), "/priv /fo csv /nh", log);
+            var held = Health.ParseWhoamiPrivileges(r.Output);
+            return r.ExitCode == 0 && held.Count > 0 ? Health.MissingPrivileges(held) : null;
+        }
+
+        /// <summary>Drives on USB disks and removable drives, except the one the tool runs from (an upgrade stick).</summary>
+        private static List<string> ExternalDrives()
+        {
+            var letters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var disks = new ManagementObjectSearcher("SELECT DeviceID FROM Win32_DiskDrive WHERE InterfaceType = 'USB'"))
+            {
+                foreach (ManagementObject disk in disks.Get())
+                {
+                    var diskId = ((string)disk["DeviceID"]).Replace(@"\", @"\\");
+                    using (var parts = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_DiskDrive.DeviceID='{diskId}'}} WHERE AssocClass = Win32_DiskDriveToDiskPartition"))
+                    foreach (ManagementObject part in parts.Get())
+                    using (var volumes = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_DiskPartition.DeviceID='{part["DeviceID"]}'}} WHERE AssocClass = Win32_LogicalDiskToPartition"))
+                    foreach (ManagementObject volume in volumes.Get())
+                        letters.Add((string)volume["DeviceID"]);
+                }
+            }
+            foreach (var drive in DriveInfo.GetDrives().Where(v => v.DriveType == DriveType.Removable && v.IsReady))
+                letters.Add(drive.Name.TrimEnd('\\'));
+            letters.Remove(Path.GetPathRoot(Paths.RunningExe).TrimEnd('\\'));
+            return letters.OrderBy(l => l).ToList();
+        }
+
+        private static List<string> ProfileProblems()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var list = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"))
+            {
+                if (list == null) return null;
+                var entries = new List<ProfileEntry>();
+                foreach (var sid in list.GetSubKeyNames())
+                {
+                    using (var key = list.OpenSubKey(sid))
+                    {
+                        var path = key?.GetValue("ProfileImagePath") as string;
+                        if (path == null) continue;
+                        entries.Add(new ProfileEntry { Sid = sid, Path = path, PathExists = Directory.Exists(path) });
+                    }
+                }
+                string Raw(string name) => list.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                return Health.ProfileProblems(entries, Raw("ProfilesDirectory"), Raw("ProgramData"), Paths.SystemDriveRoot);
+            }
+        }
+
+        private static List<string> DisabledServices()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                return Health.RequiredServices.Select(s => s.Key).Where(name =>
+                {
+                    using (var key = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + name))
+                        return key?.GetValue("Start") as int? == Health.Disabled;
+                }).ToList();
+        }
+
+        /// <summary>Present devices whose driver reports a problem; disabled ones (22) and disconnected ones (24, 45) aren't.</summary>
+        private static List<string> DriverProblems()
+        {
+            using (var searcher = new ManagementObjectSearcher("SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
+                return searcher.Get().Cast<ManagementObject>()
+                    .Where(p => !new uint?[] { 22, 24, 45 }.Contains(p["ConfigManagerErrorCode"] as uint?))
+                    .Select(p => $"{p["Name"] as string ?? "Unknown device"} (code {p["ConfigManagerErrorCode"]})")
+                    .Distinct().ToList();
+        }
+    }
+}

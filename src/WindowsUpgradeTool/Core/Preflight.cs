@@ -167,8 +167,14 @@ namespace WindowsUpgradeTool.Core
 
             if (d.RebootPendingCbs || d.RebootPendingWu)
                 Add("reboot", Severity.Stop, "Restart pending", "Restart the device, then run the checks again.");
+            else if (route.Lane == Lane.Iso && d.Uptime is System.TimeSpan uptime
+                     && Health.RestartReason(d.PendingFileRename, d.VolumeDirty == true, uptime) is string restart)
+                Add("reboot", Severity.Warn, "Restart before upgrading", $"The device should restart first: {restart}. The repair before Setup asks for it.");
             else if (d.PendingFileRename)
                 Add("reboot", Severity.Warn, "Pending file rename operations", "Often stale; restart first if Setup fails.");
+            if (route.Lane == Lane.Iso && d.Uptime is System.TimeSpan up && Health.LongUptime(up))
+                Add("uptime", Severity.Warn, $"Running for {(int)up.TotalDays} days since the last restart",
+                    "Restart before the upgrade if you can: it clears pending changes and files in use. Shutting down with Fast Startup on doesn't count.");
 
             if (d.SetupRunning)
                 Add("setuprunning", Severity.Stop, "Windows Setup is already running", "Wait for it to finish or restart the device.");
@@ -192,6 +198,8 @@ namespace WindowsUpgradeTool.Core
                     Add("encryption", Severity.Pass, $"{d.ThirdPartyEncryption} driver passed to Setup", o.ReflectDrivers);
             }
 
+            if (route.Lane == Lane.Iso) AddHealthChecks(d, m, Add);
+
             if (win11)
             {
                 if (d.Win11 == null) Add("hardware", Severity.Stop, "Hardware not checked", "The device's Windows 11 requirements couldn't be read.");
@@ -207,6 +215,39 @@ namespace WindowsUpgradeTool.Core
             }
 
             return report;
+        }
+
+        /// <summary>What can make Setup fail on this device, and whether the repair before Setup takes care of it.</summary>
+        private static void AddHealthChecks(DeviceFacts d, MediaFacts m, System.Action<string, Severity, string, string> add)
+        {
+            // The drive the media is on stays: unplugging it would take the media away.
+            var mediaDrive = m?.SourcePath?.Length >= 2 && m.SourcePath[1] == ':' ? m.SourcePath.Substring(0, 2) : null;
+            var external = d.ExternalDrives?.Where(x => !string.Equals(x, mediaDrive, System.StringComparison.OrdinalIgnoreCase)).ToList();
+            if (d.MissingPrivileges?.Count > 0)
+                add("privileges", Severity.Warn, "Administrators lack rights Setup uses: " + string.Join(", ", d.MissingPrivileges),
+                    "A policy took them from Administrators; Setup can fail with 0x80070522. The repair before Setup offers to grant them back " +
+                    "(a restart follows); a domain policy grants or removes them again at its next refresh, so fix it there for good.");
+            if (d.DisabledServices?.Count > 0)
+                add("services", Severity.Warn, "Services Setup needs are disabled: " + string.Join(", ", d.DisabledServices),
+                    "The repair before Setup sets them back to their default start; a policy that disables them does so again at its next refresh.");
+            if (d.UpgradeLeftovers?.Count > 0)
+                add("leftovers", Severity.Info, "Files from an earlier upgrade attempt",
+                    string.Join(", ", d.UpgradeLeftovers) + ". The repair before Setup keeps their Setup logs and removes them.");
+            if (d.SystemPartitionFreeBytes < Health.SystemPartitionMinFreeBytes)
+                add("syspart", Severity.Warn, $"The system partition has {d.SystemPartitionFreeBytes / 1024 / 1024} MB free",
+                    d.SystemPartitionEfi == true
+                        ? "Setup can fail to update it (0x800F0922). The repair before Setup removes the boot manager's fonts from it, as Microsoft advises."
+                        : "Setup can fail to update it (0x800F0922). Free space on the System Reserved partition by Microsoft's steps for 0x800F0922.");
+            if (external?.Count > 0)
+                add("external", Severity.Warn, "External drives connected: " + string.Join(", ", external),
+                    "Disconnect them for the upgrade: Setup can fail on them (0xC1900101), and may give drives other letters.");
+            if (d.DriverProblems?.Count > 0)
+                add("drivers", Severity.Warn, "Devices with driver problems: " + string.Join(", ", d.DriverProblems.Take(5)) + (d.DriverProblems.Count > 5 ? $" and {d.DriverProblems.Count - 5} more" : ""),
+                    "Update or remove their drivers first: a failing driver is the commonest cause of 0xC1900101 rollbacks.");
+            if (d.ProfileProblems?.Count > 0)
+                add("profiles", Severity.Warn, "User profile problems", string.Join("; ", d.ProfileProblems) + ". Setup's migration of users can fail on them; fix them by hand.");
+            if (d.DiskFailurePredicted == true)
+                add("disk-health", Severity.Warn, "The system disk reports it may fail (SMART)", "Back it up and replace it before upgrading.");
         }
 
         private static void AddEsuCheck(DeviceFacts d, MediaFacts m, RouteDecision route, ImageInfo image, System.DateTime today,

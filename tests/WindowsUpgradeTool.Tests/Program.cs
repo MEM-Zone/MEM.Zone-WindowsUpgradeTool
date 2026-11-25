@@ -196,6 +196,69 @@ namespace WindowsUpgradeTool.Tests
 
         private static bool Has(PreflightReport r, string id, Severity s) => r.Checks.Any(c => c.Id == id && c.Severity == s);
 
+        public static void PreflightHealthChecks()
+        {
+            var d = Device("Professional", 17763);
+            d.MissingPrivileges = new List<string> { "SeBackupPrivilege" };
+            d.DisabledServices = new List<string> { "TrustedInstaller" };
+            d.UpgradeLeftovers = new List<string> { @"C:\$WINDOWS.~BT" };
+            d.SystemPartitionFreeBytes = 8 * 1024 * 1024;
+            d.SystemPartitionEfi = true;
+            d.ExternalDrives = new List<string> { "E:" };
+            d.DriverProblems = new List<string> { "a", "b", "c", "d", "e", "f" };
+            d.ProfileProblems = new List<string> { "x" };
+            d.DiskFailurePredicted = true;
+            d.Uptime = System.TimeSpan.FromDays(9);
+            var r = Evaluate(d, Media());
+            foreach (var id in new[] { "privileges", "services", "syspart", "external", "drivers", "profiles", "disk-health", "uptime" })
+                Assert.True(Has(r, id, Severity.Warn), id + " warns");
+            Assert.True(Has(r, "leftovers", Severity.Info), "leftovers are removed, so only noted");
+            Assert.True(r.Checks.Single(c => c.Id == "drivers").Title.EndsWith("and 1 more"), "driver list capped");
+            Assert.True(r.CanProceed, "none of them stops the upgrade");
+            var onStick = Media();
+            onStick.SourcePath = @"E:\Kit\win10.iso";
+            Assert.True(!Evaluate(d, onStick).Checks.Any(c => c.Id == "external"), "the drive holding the media isn't one to unplug");
+
+            var unknown = Evaluate(Device("Professional", 17763), Media());
+            Assert.True(!unknown.Checks.Any(c => new[] { "privileges", "services", "syspart", "external", "drivers", "profiles", "disk-health", "leftovers" }.Contains(c.Id)),
+                "facts that couldn't be read add no checks");
+        }
+
+        public static void HealthRules()
+        {
+            var csv = "\"SeShutdownPrivilege\",\"Herunterfahren des Systems\",\"Deaktiviert\"\r\n\"SeBackupPrivilege\",\"x\",\"y\"\r\n";
+            Assert.Equal("SeShutdownPrivilege,SeBackupPrivilege", string.Join(",", Health.ParseWhoamiPrivileges(csv)), "names from a localized whoami");
+            var missing = Health.MissingPrivileges(Health.ParseWhoamiPrivileges(csv));
+            Assert.True(missing.Contains("SeRestorePrivilege") && !missing.Contains("SeBackupPrivilege"), "missing ones only");
+
+            Assert.True(Health.RestartReason(true, false, System.TimeSpan.FromMinutes(20)) == null, "renames right after a restart don't loop");
+            Assert.True(Health.RestartReason(true, false, System.TimeSpan.FromHours(3)).Contains("file replacements"), "stale renames");
+            Assert.True(Health.RestartReason(false, false, System.TimeSpan.FromDays(8)) == null && Health.LongUptime(System.TimeSpan.FromDays(8)), "long uptime only warns");
+            Assert.True(Health.RestartReason(false, true, System.TimeSpan.FromMinutes(1)).Contains("disk check"), "dirty volume");
+
+            var now = new System.DateTime(2026, 11, 25, 12, 0, 0, System.DateTimeKind.Utc);
+            var boot = now.AddHours(-5);
+            Assert.True(Health.MayAskRestart(null, boot, now), "first time");
+            var asked = new RepairMarker { RestartAskedUtc = "2026-11-25T08:00:00Z", RestartAskedBootUtc = "2026-11-25T07:00:00Z" };
+            Assert.True(Health.MayAskRestart(asked, boot, now), "same boot: the same request again");
+            Assert.True(!Health.MayAskRestart(asked, now.AddMinutes(-30), now), "after the restart it asked for: not again");
+            Assert.True(Health.MayAskRestart(asked, now.AddMinutes(-30), now.AddDays(2)), "a day later it may");
+            Assert.True(Health.ScansRecent(new RepairMarker { ScansUtc = "2026-11-25T08:00:00Z" }, now) && !Health.ScansRecent(null, now), "scans once a day");
+
+            Assert.Equal(ComponentStore.Healthy, Health.ParseScanHealth("...\r\nNo component store corruption detected.\r\nThe operation completed successfully."), "healthy");
+            Assert.Equal(ComponentStore.Repairable, Health.ParseScanHealth("The component store is repairable."), "repairable");
+            Assert.Equal(ComponentStore.NotRepairable, Health.ParseScanHealth("The component store cannot be repaired."), "not repairable");
+            Assert.Equal(ComponentStore.Unknown, Health.ParseScanHealth("Fehler: 87"), "anything else is unknown");
+
+            var problems = Health.ProfileProblems(new[]
+            {
+                new ProfileEntry { Sid = "S-1-5-21-1-2-3-1001", Path = @"C:\Users\gone", PathExists = false },
+                new ProfileEntry { Sid = "S-1-5-21-1-2-3-1002.bak", Path = @"C:\Users\dup", PathExists = true },
+                new ProfileEntry { Sid = "S-1-5-18", Path = @"%systemroot%\x", PathExists = false },
+            }, @"D:\Users", @"%SystemDrive%\ProgramData", @"C:\");
+            Assert.Equal(3, problems.Count, "missing folder, .bak, Users moved; system accounts and %SystemDrive% paths are fine");
+        }
+
         public static void PreflightCleanProDevice()
         {
             var r = Evaluate(Device(), Media());

@@ -23,10 +23,16 @@ namespace WindowsUpgradeTool.Platform
                 var psi = new ProcessStartInfo(setup, arguments) { UseShellExecute = false, WorkingDirectory = mediaRoot };
                 using (var p = Process.Start(psi))
                 {
+                    bool accountLogged = false;
                     while (!p.WaitForExit(5000))
                     {
                         var percent = ReadProgress();
                         if (percent.HasValue) Ui.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
+                        if (!accountLogged && SetupHostAccount() is string account)
+                        {
+                            log.Info("SetupHost.exe runs as " + account + ".");
+                            accountLogged = true;
+                        }
                     }
                     Ui.EndProgress();
                     var outcome = SetupExitCodes.Describe(p.ExitCode, scanOnly);
@@ -73,6 +79,30 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>A name for a $WINDOWS.~BT's contents among others: "Setup" for C:'s, "Setup on D" for the temporary drive's.</summary>
         public static string SetupFolderName(string folder) =>
             string.Equals(folder, Paths.WindowsBt, StringComparison.OrdinalIgnoreCase) ? "Setup" : "Setup on " + folder.Substring(0, 1);
+
+        /// <summary>
+        /// The account SetupHost.exe runs as, once it has started; null before or when it can't be read. Logged because whether
+        /// Setup works with the starting administrator's token or SYSTEM's decides whether rights a policy took from
+        /// Administrators can make it fail.
+        /// </summary>
+        private static string SetupHostAccount()
+        {
+            try
+            {
+                using (var searcher = new System.Management.ManagementObjectSearcher("SELECT ProcessId FROM Win32_Process WHERE Name = 'SetupHost.exe'"))
+                {
+                    foreach (System.Management.ManagementObject process in searcher.Get())
+                    {
+                        var owner = process.InvokeMethod("GetOwner", null, null);
+                        if (owner?["User"] is string user) return (owner["Domain"] is string domain && domain.Length > 0 ? domain + "\\" : "") + user;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is System.Management.ManagementException || ex is System.Runtime.InteropServices.COMException)
+            {
+            }
+            return null;
+        }
 
         /// <summary>Unverified: Setup's own progress value (0–100) under MoSetup\Volatile.</summary>
         private static int? ReadProgress()
@@ -182,17 +212,7 @@ namespace WindowsUpgradeTool.Platform
             try
             {
                 Fs.DeleteDirectoryIfExists(FailureLogs);
-                foreach (var setup in SetupFolders(tempDrive))
-                {
-                    var drive = string.Equals(setup, Paths.WindowsBt, StringComparison.OrdinalIgnoreCase) ? null : setup.Substring(0, 1);
-                    foreach (var part in new[] { "Panther", "Rollback" })
-                    {
-                        var source = Path.Combine(setup, "Sources", part);
-                        // Setup's folders hold subfolders only SYSTEM may list: what can be read is kept.
-                        foreach (var file in LogBundle.FilesUnder(source, null).Where(f => IsLog(f) && File.GetLastWriteTimeUtc(f) >= startedUtc))
-                            if (CopyShared(file, Path.Combine(FailureLogs, LogNames.Setup(drive, part, file.Substring(source.Length + 1))), log)) kept++;
-                    }
-                }
+                foreach (var setup in SetupFolders(tempDrive)) kept += CopySetupLogs(setup, FailureLogs, startedUtc, log);
                 if (File.Exists(Paths.SetupDiagResults) && File.GetLastWriteTimeUtc(Paths.SetupDiagResults) >= startedUtc
                     && CopyShared(Paths.SetupDiagResults, Path.Combine(FailureLogs, Path.GetFileName(Paths.SetupDiagResults)), log)) kept++;
             }
@@ -202,6 +222,24 @@ namespace WindowsUpgradeTool.Platform
                 return;
             }
             log.Info(kept > 0 ? $"{kept} Setup log file(s) from this run kept in {FailureLogs}, for the device's results folder." : "Setup wrote no logs in this run to keep.");
+        }
+
+        /// <summary>
+        /// A $WINDOWS.~BT's Panther and Rollback logs written since <paramref name="sinceUtc"/>, copied into
+        /// <paramref name="destination"/> under their flat names (LogNames). How many were copied.
+        /// </summary>
+        internal static int CopySetupLogs(string setup, string destination, DateTime sinceUtc, Logger log)
+        {
+            int copied = 0;
+            var drive = string.Equals(setup.TrimEnd('\\'), Paths.WindowsBt, StringComparison.OrdinalIgnoreCase) ? null : setup.Substring(0, 1);
+            foreach (var part in new[] { "Panther", "Rollback" })
+            {
+                var source = Path.Combine(setup, "Sources", part);
+                // Setup's folders hold subfolders only SYSTEM may list: what can be read is kept.
+                foreach (var file in LogBundle.FilesUnder(source, null).Where(f => IsLog(f) && File.GetLastWriteTimeUtc(f) >= sinceUtc))
+                    if (CopyShared(file, Path.Combine(destination, LogNames.Setup(drive, part, file.Substring(source.Length + 1))), log)) copied++;
+            }
+            return copied;
         }
 
         private static bool IsLog(string file)

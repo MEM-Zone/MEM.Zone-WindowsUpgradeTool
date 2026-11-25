@@ -60,6 +60,7 @@ namespace WindowsUpgradeTool.Platform
             var system = new DriveInfo(Paths.SystemDriveRoot);
             d.SystemFreeBytes = system.AvailableFreeSpace;
             d.Win11 = Win11(log, system.TotalSize, Environment.Is64BitOperatingSystem);
+            HealthProbe.Fill(d, log);
             return d;
         }
 
