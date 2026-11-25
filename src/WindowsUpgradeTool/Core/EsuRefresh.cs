@@ -40,6 +40,31 @@ namespace WindowsUpgradeTool.Core
             return result;
         }
 
+        /// <summary>The ESU updates an ISO carries, for the window: "KB5068781 (19045.6575) and .NET KB5066129"; "None on the ISO" when it carries none.</summary>
+        public static string Describe(IEnumerable<PackageEntry> carried)
+        {
+            var list = carried?.ToList() ?? new List<PackageEntry>();
+            var parts = new List<string>();
+            var lcu = list.FirstOrDefault(p => p.Role == PackageRoles.LatestLcu);
+            if (lcu != null) parts.Add($"KB{lcu.Kb}" + (lcu.Ubr > 0 ? $" (19045.{lcu.Ubr})" : ""));
+            var dotNet = list.FirstOrDefault(p => p.Role == PackageRoles.LatestDotNet);
+            if (dotNet != null) parts.Add($".NET KB{dotNet.Kb}");
+            return parts.Count == 0 ? "None on the ISO" : string.Join(" and ", parts);
+        }
+
+        /// <summary>
+        /// "Up to date", or the newer ESU updates Microsoft has (by KB; the Catalog's newest of this month or the last). A null
+        /// newest means the Catalog has none, which counts as nothing newer.
+        /// </summary>
+        public static string Status(IEnumerable<PackageEntry> carried, string newestLcuKb, string newestDotNetKb)
+        {
+            var list = carried?.ToList() ?? new List<PackageEntry>();
+            var newer = new List<string>();
+            if (newestLcuKb != null && list.FirstOrDefault(p => p.Role == PackageRoles.LatestLcu)?.Kb != newestLcuKb) newer.Add($"KB{newestLcuKb}");
+            if (newestDotNetKb != null && list.FirstOrDefault(p => p.Role == PackageRoles.LatestDotNet)?.Kb != newestDotNetKb) newer.Add($".NET KB{newestDotNetKb}");
+            return newer.Count == 0 ? "Up to date" : "Newer from Microsoft: " + string.Join(" and ", newer);
+        }
+
         /// <summary>
         /// The ESU keys after adding years: the stored ones, Year 1 first, then <paramref name="added"/>. Problems are
         /// <see cref="EsuBlob.Problem"/>'s, plus nothing to add.

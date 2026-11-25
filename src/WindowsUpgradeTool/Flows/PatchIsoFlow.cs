@@ -221,6 +221,7 @@ namespace WindowsUpgradeTool.Flows
                     ResultShare = o.ResultShare,
                     UnattendedRestart = o.Restarts,
                     Target = target.ToString(),
+                    EsuUpdates = Targets.HasEsu(target) ? packages.Packages.Where(EsuRefresh.IsEsuUpdate).ToList() : null,
                 };
 
                 // The ADK's oscdimg.exe when it's installed, else Windows' own writer, whose ISO is checked against the media.
@@ -927,8 +928,8 @@ namespace WindowsUpgradeTool.Flows
         {
             log.Info("Looking up updates in the Microsoft Update Catalog…");
             var catalog = new CatalogClient(log);
-            Add(index, catalog, PackageRoles.BaseLcu, UpdatePicker.ByKb(catalog.Search("KB" + Thresholds.BaseLcuKb), Thresholds.BaseLcuKb, arch), updates, log);
-            Add(index, catalog, PackageRoles.EsuPrep, UpdatePicker.ByKb(catalog.Search("KB" + Thresholds.EsuPrepKb), Thresholds.EsuPrepKb, arch), updates, log);
+            AddByKb(index, catalog, PackageRoles.BaseLcu, Thresholds.BaseLcuKb, arch, updates, log);
+            AddByKb(index, catalog, PackageRoles.EsuPrep, Thresholds.EsuPrepKb, arch, updates, log);
 
             AddLatestLcu(index, catalog, arch, updates, log);
 
@@ -957,13 +958,32 @@ namespace WindowsUpgradeTool.Flows
                 Download(index, catalog, PackageRoles.Enablement, Thresholds.EnablementKb, EnablementPackage.Title, new[] { enablement }, updates, log);
         }
 
-        /// <summary>Windows 10's newest cumulative update, of this month or the last: an ESU update, which devices install once ESU is activated.</summary>
-        internal static void AddLatestLcu(PackageIndex index, CatalogClient catalog, string arch, string updates, Logger log)
+        /// <summary>One update by its KB, for this architecture, downloaded into <paramref name="updates"/>.</summary>
+        internal static void AddByKb(PackageIndex index, CatalogClient catalog, string role, string kb, string arch, string updates, Logger log) =>
+            Add(index, catalog, role, UpdatePicker.ByKb(catalog.Search("KB" + kb), kb, arch), updates, log);
+
+        /// <summary>Windows 10's newest cumulative update in the Catalog, of this month or the last; null when there's none past the ESU baseline.</summary>
+        internal static CatalogEntry NewestLcu(CatalogClient catalog, string arch)
         {
             var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
             var lcuRows = catalog.Search(UpdatePicker.LcuQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), arch)));
             var latest = UpdatePicker.LatestLcu(lcuRows, arch);
-            if (latest == null || latest.Kb == Thresholds.BaseLcuKb) return;
+            return latest == null || latest.Kb == Thresholds.BaseLcuKb ? null : latest;
+        }
+
+        /// <summary>Windows 10's newest .NET Framework update in the Catalog, of this month or the last.</summary>
+        internal static CatalogEntry NewestDotNet(CatalogClient catalog, string arch)
+        {
+            var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            var rows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+            return UpdatePicker.LatestDotNet(rows, arch);
+        }
+
+        /// <summary>Windows 10's newest cumulative update, of this month or the last: an ESU update, which devices install once ESU is activated.</summary>
+        internal static void AddLatestLcu(PackageIndex index, CatalogClient catalog, string arch, string updates, Logger log)
+        {
+            var latest = NewestLcu(catalog, arch);
+            if (latest == null) return;
             Add(index, catalog, PackageRoles.LatestLcu, latest, updates, log);
             // Its level decides which images and devices need it; servicing fills it in when the page doesn't say.
             int ubr = catalog.OsBuild(latest.Kb);
@@ -974,9 +994,7 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>Windows 10's newest .NET Framework update, unless it's the image's (<paramref name="imageKb"/>): it goes beside the image, for devices to install once ESU is activated.</summary>
         internal static void AddLatestDotNet(PackageIndex index, CatalogClient catalog, string arch, string imageKb, string updates, Logger log)
         {
-            var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-            var newestRows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
-            var newest = UpdatePicker.LatestDotNet(newestRows, arch);
+            var newest = NewestDotNet(catalog, arch);
             if (newest != null && newest.Kb != imageKb) Add(index, catalog, PackageRoles.LatestDotNet, newest, updates, log);
         }
 

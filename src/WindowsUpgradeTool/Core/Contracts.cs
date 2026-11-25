@@ -48,6 +48,11 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 15)] public string UnattendedRestart { get; set; }
         /// <summary>"Win10" or "Win11"; manifests from before 2.1.0 have none and are Windows 10.</summary>
         [DataMember(Order = 16)] public string Target { get; set; }
+        /// <summary>
+        /// Windows 10: the ESU updates WindowsUpgradeTool\packages.json carries, which devices install once ESU is activated.
+        /// Manifests before 3.21.0 have none; the window reads them from the ISO once and records them here.
+        /// </summary>
+        [DataMember(Order = 17)] public List<PackageEntry> EsuUpdates { get; set; }
 
         /// <summary>boot.wim got the cumulative update, in the build or by update-boot: its "WinPE:KB…" entry.</summary>
         public bool BootImageUpdated() => UpdatesApplied?.Any(u => u.StartsWith("WinPE:", StringComparison.Ordinal)) == true;

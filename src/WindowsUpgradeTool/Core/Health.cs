@@ -7,6 +7,16 @@ namespace WindowsUpgradeTool.Core
 {
     public enum ComponentStore { Healthy, Repairable, NotRepairable, Unknown }
 
+    /// <summary>A drive Setup's temporary files could go on.</summary>
+    public sealed class DriveSpace
+    {
+        public string Letter { get; set; }
+        public long FreeBytes { get; set; }
+        public bool Fixed { get; set; }
+        /// <summary>On a USB disk: Windows reports those as fixed too.</summary>
+        public bool External { get; set; }
+    }
+
     public sealed class ProfileEntry
     {
         public string Sid { get; set; }
@@ -108,6 +118,20 @@ namespace WindowsUpgradeTool.Core
         }
 
         public static bool LongUptime(TimeSpan uptime) => uptime > TimeSpan.FromDays(StaleUptimeDays);
+
+        /// <summary>
+        /// Where Setup's temporary files go when C: has less free than the ISO upgrade needs: the internal fixed drive with
+        /// the most free space past the minimum; null when C: has enough or no drive qualifies. External disks are left out:
+        /// unplugged during the upgrade's restarts, they would strand it.
+        /// </summary>
+        public static string ChooseTempDrive(long systemFreeBytes, IEnumerable<DriveSpace> drives)
+        {
+            if (systemFreeBytes >= Thresholds.IsoLaneFreeBytes) return null;
+            return drives.Where(d => d.Fixed && !d.External && d.FreeBytes >= Thresholds.TempDriveMinFreeBytes)
+                .OrderByDescending(d => d.FreeBytes)
+                .Select(d => d.Letter.TrimEnd(':', '\\').ToUpperInvariant())
+                .FirstOrDefault();
+        }
 
         /// <summary>
         /// The long scans already ran in the last day: the run after the repair's restart, or a repair right before the

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair, Esu }
 
     public static class ExitCode
     {
@@ -47,6 +47,11 @@ namespace WindowsUpgradeTool.Core
         public int EsuYear { get; set; }
         /// <summary>upgrade: Setup starts without the repair before it.</summary>
         public bool SkipRepair { get; set; }
+        /// <summary>
+        /// upgrade from the window's Upgrade Anyway: an earlier run's lock doesn't stop the checks, and it's removed only once
+        /// the upgrade is confirmed, so cancelling leaves it in place. No command-line switch.
+        /// </summary>
+        public bool PassLock { get; set; }
         /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
         public bool Updates { get; set; }
         public string ResultShare { get; set; }
@@ -92,6 +97,11 @@ Usage:
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>] [/SkipRepair] [/Yes] [/NoRestart]
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
+  WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoDotNet] [/Yes] [/NoRestart]
+                                                                          A Windows 10 22H2 device: install and activate ESU and the
+                                                                          newest updates, no upgrade. Keys and updates from the build
+                                                                          (/ISO, or one beside the tool); otherwise the keys are asked
+                                                                          for and the updates downloaded from Microsoft
   WindowsUpgradeTool prepare-win11 [/Fix Tpm|SecureBoot|Gpt|All] [/BiosPassword <password>] [/Yes] [/NoRestart]
                                                                           Check the Windows 11 hardware requirements; with /Fix,
                                                                           turn on the TPM and Secure Boot and convert the disk to GPT
@@ -132,7 +142,8 @@ Usage:
                   stored. Without it, a device that has one is left unchanged (exit code 6).
 
   /ProKey         Pro key for Home devices. Prompted (hidden) when omitted.
-  /TempDrive      Drive letter for Setup's temporary files on low-space devices.
+  /TempDrive      Drive letter for Setup's temporary files. Without it, when C: is short, the internal fixed drive with
+                  the most free space is used (USB disks never).
   /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
   /ReflectDrivers Folder with a third-party disk encryption driver (.inf) for Setup; get it from the vendor.
   /SkipRepair     upgrade: start Setup without the repair before it. The repair restarts a device with file replacements
@@ -310,7 +321,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.SkipRepair && o.Command != Command.Upgrade) return "/SkipRepair applies to upgrade.";
             if (o.Command == Command.UpdateIso && !o.Updates && (o.MsuFolder != null || o.NoCatalog || o.NoDotNet))
                 return "/MsuFolder, /NoCatalog and /NoDotNet apply to update-iso's /Updates.";
-            if (o.EsuYear != 0 && !o.Esu) return "/EsuYear needs /Esu.";
+            if (o.EsuYear != 0 && !o.Esu && o.Command != Command.Esu) return "/EsuYear needs /Esu.";
             if (o.Editions != null && o.Editions.Count == 0) return "Keep at least one edition: Pro or Enterprise.";
             bool targeted = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade || o.Command == Command.PatchIso;
             if (o.Target != null && !targeted) return "/Target applies to check, scan, upgrade and patch-iso.";
@@ -345,6 +356,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "write-iso": command = Command.WriteIso; return true;
                 case "update-iso": command = Command.UpdateIso; return true;
                 case "repair": command = Command.Repair; return true;
+                case "esu": command = Command.Esu; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
                 case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "help": command = Command.Help; return true;

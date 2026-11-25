@@ -91,6 +91,31 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>Drives on USB disks and removable drives, except the one the tool runs from (an upgrade stick).</summary>
         private static List<string> ExternalDrives()
         {
+            var letters = UsbDriveLetters();
+            foreach (var drive in DriveInfo.GetDrives().Where(v => v.DriveType == DriveType.Removable && v.IsReady))
+                letters.Add(drive.Name.TrimEnd('\\'));
+            letters.Remove(Path.GetPathRoot(Paths.RunningExe).TrimEnd('\\'));
+            return letters.OrderBy(l => l).ToList();
+        }
+
+        /// <summary>
+        /// The drive for Setup's temporary files when C: is short (Health.ChooseTempDrive), or null. A USB disk that can't be
+        /// told apart counts as external.
+        /// </summary>
+        public static string AutoTempDrive(Logger log)
+        {
+            var system = new DriveInfo(Paths.SystemDriveRoot);
+            if (system.AvailableFreeSpace >= Thresholds.IsoLaneFreeBytes) return null;
+            var usb = Read("USB drives", log, UsbDriveLetters) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var candidates = DriveInfo.GetDrives()
+                .Where(v => v.IsReady && !string.Equals(v.Name, system.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(v => new DriveSpace { Letter = v.Name.Substring(0, 1), FreeBytes = v.AvailableFreeSpace, Fixed = v.DriveType == DriveType.Fixed, External = usb.Contains(v.Name.TrimEnd('\\')) });
+            return Health.ChooseTempDrive(system.AvailableFreeSpace, candidates);
+        }
+
+        /// <summary>Letters of the volumes on USB disks.</summary>
+        private static HashSet<string> UsbDriveLetters()
+        {
             var letters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var disks = new ManagementObjectSearcher("SELECT DeviceID FROM Win32_DiskDrive WHERE InterfaceType = 'USB'"))
             {
@@ -104,10 +129,7 @@ namespace WindowsUpgradeTool.Platform
                         letters.Add((string)volume["DeviceID"]);
                 }
             }
-            foreach (var drive in DriveInfo.GetDrives().Where(v => v.DriveType == DriveType.Removable && v.IsReady))
-                letters.Add(drive.Name.TrimEnd('\\'));
-            letters.Remove(Path.GetPathRoot(Paths.RunningExe).TrimEnd('\\'));
-            return letters.OrderBy(l => l).ToList();
+            return letters;
         }
 
         private static List<string> ProfileProblems()

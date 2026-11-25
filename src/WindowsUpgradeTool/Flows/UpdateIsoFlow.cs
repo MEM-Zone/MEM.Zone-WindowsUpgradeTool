@@ -135,6 +135,11 @@ namespace WindowsUpgradeTool.Flows
                     swapped = EsuRefresh.Swap(onMedia, found, out dropped);
                     if (dropped.Count == 0 && swapped.Packages.Count == onMedia.Packages.Count)
                     {
+                        if (manifest.EsuUpdates == null)
+                        {
+                            manifest.EsuUpdates = onMedia.Packages.Where(EsuRefresh.IsEsuUpdate).ToList();
+                            Json.WriteFile(manifestPath, manifest);
+                        }
                         var carried = onMedia.Packages.Where(EsuRefresh.IsEsuUpdate).Select(p => "KB" + p.Kb).ToList();
                         log.Success(carried.Count > 0 ? $"The ISO already carries the newest ESU updates ({string.Join(", ", carried)}); it isn't written again."
                             : "No ESU updates found to add; the ISO isn't written again.");
@@ -162,6 +167,7 @@ namespace WindowsUpgradeTool.Flows
                 Json.WriteFile(packagesJson, swapped);
 
                 manifest.Sha256 = PatchIsoFlow.WriteVerifiedIso(media, iso, manifest.Architecture, Target.Win10, log);
+                manifest.EsuUpdates = swapped.Packages.Where(EsuRefresh.IsEsuUpdate).ToList();
                 Json.WriteFile(manifestPath, manifest);
                 log.Success($"ESU updates in {Path.GetFileName(iso)}: {string.Join(", ", swapped.Packages.Where(EsuRefresh.IsEsuUpdate).Select(p => p.Title))}.");
             }

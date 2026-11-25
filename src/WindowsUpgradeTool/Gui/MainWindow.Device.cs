@@ -33,26 +33,30 @@ namespace WindowsUpgradeTool.Gui
         private bool _checksArrived;
         private List<CheckResult> _checks;
         private DateTime? _checkedUtc;
+        /// <summary>"Windows 10 Pro 19045.5131": what the upgrade sheet says it upgrades from.</summary>
+        private string _deviceWindows;
+        /// <summary>A Home device becomes Pro with a typed key: the only one that needs one.</summary>
+        private bool _needsProKey;
+        /// <summary>The disk encryption driver folder Setup is given, when the check asks for one.</summary>
+        private string _reflectDrivers;
+        /// <summary>
+        /// A temporary-files drive given on the command line. The window has no choice of its own: without one the
+        /// upgrade picks a drive when C: is short.
+        /// </summary>
+        private string _tempDrive;
 
         private void InitDevice()
         {
             LoadDevice();
-            LoadTempDrives();
             // The kit the tool was started from comes first: a built ISO beside it is the one meant for this device, over one
             // remembered from an earlier run.
             _mediaWin10 = IsoFor(ExeDir, win11: false, builtOnly: true) ?? Existing(_settings.Media) ?? IsoFor(ExeDir, win11: false);
             _mediaWin11 = IsoFor(ExeDir, win11: true, builtOnly: true) ?? Existing(_settings.MediaWin11) ?? IsoFor(ExeDir, win11: true);
-            (_settings.Target == "Win11" ? SegWin11 : SegWin10).IsChecked = true;
-            ChkIgnoreWarnings.IsChecked = _settings.IgnoreWarnings;
+            ((KitTarget ?? _settings.Target) == "Win11" ? SegWin11 : SegWin10).IsChecked = true;
             PwdProKey.PasswordChanged += (s, e) => Inputs_Changed();
-            ChkIgnoreWarnings.Checked += (s, e) => Inputs_Changed();
-            ChkIgnoreWarnings.Unchecked += (s, e) => Inputs_Changed();
-            CmbTempDrive.SelectionChanged += (s, e) => Inputs_Changed();
-            TxtReflectDrivers.TextChanged += (s, e) => Inputs_Changed();
             _restartTimer.Tick += RestartTick;
-            if (PwdProKey.IsEnabled) TglOptions.IsChecked = true;
+            SetDrivers(null);
             LoadLastReadiness();
-            RenderOptionsSummary();
             UpdateGate();
         }
 
@@ -61,24 +65,15 @@ namespace WindowsUpgradeTool.Gui
             _settings.Media = Optional(_mediaWin10);
             _settings.MediaWin11 = Optional(_mediaWin11);
             _settings.Target = _win11 ? "Win11" : "Win10";
-            _settings.IgnoreWarnings = ChkIgnoreWarnings.IsChecked == true;
         }
 
         private void PrefillDevice(Options o)
         {
             if (o.Target != null) (o.Target == Target.Win11 ? SegWin11 : SegWin10).IsChecked = true;
             if (o.Iso != null) SetMedia(o.Iso);
-            if (PwdProKey.IsEnabled && o.ProKey != null) PwdProKey.Password = o.ProKey;
-            if (o.IgnoreWarnings) ChkIgnoreWarnings.IsChecked = true;
-            if (o.ReflectDrivers != null) TxtReflectDrivers.Text = o.ReflectDrivers;
-            if (o.TempDrive == null) return;
-            var item = CmbTempDrive.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == o.TempDrive);
-            if (item == null)
-            {
-                item = new ComboBoxItem { Content = $"On {o.TempDrive}: (not ready)", Tag = o.TempDrive };
-                CmbTempDrive.Items.Add(item);
-            }
-            CmbTempDrive.SelectedItem = item;
+            if (_needsProKey && o.ProKey != null) PwdProKey.Password = o.ProKey;
+            if (o.ReflectDrivers != null) SetDrivers(o.ReflectDrivers);
+            _tempDrive = o.TempDrive;
         }
 
         private void LoadDevice()
@@ -89,11 +84,12 @@ namespace WindowsUpgradeTool.Gui
                 var language = new CultureInfo(Native.GetSystemDefaultUILanguage());
                 var arch = SystemProbe.Architecture();
                 TxtDeviceName.Text = Environment.MachineName;
-                TxtDeviceOs.Text = $"Windows 10 {EditionName(edition)} {build}.{ubr} · {arch} · {language.DisplayName}";
+                _deviceWindows = $"Windows 10 {EditionName(edition)} {build}.{ubr}";
+                TxtDeviceOs.Text = $"{_deviceWindows} · {arch} · {language.DisplayName}";
                 TxtFree.Text = Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";
-                bool home = Routing.Classify(edition) == Family.Home;
-                PwdProKey.IsEnabled = home;
-                TxtProKeyHint.Text = home ? "This Home device becomes Pro: a retail or MAK Pro key." : "Only needed when a Home device becomes Pro.";
+                // Home always takes the ISO lane, as Pro.
+                _needsProKey = Routing.Classify(edition) == Family.Home;
+                RowProKey.Visibility = Show(_needsProKey);
             }
             catch (ToolException ex)
             {
@@ -114,22 +110,7 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        private void LoadTempDrives()
-        {
-            CmbTempDrive.Items.Add(new ComboBoxItem { Content = "On C:", Tag = null });
-            foreach (var drive in DriveInfo.GetDrives())
-            {
-                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
-                if (string.Equals(drive.Name, Paths.SystemDriveRoot, StringComparison.OrdinalIgnoreCase)) continue;
-                var letter = drive.Name.Substring(0, 1).ToUpperInvariant();
-                CmbTempDrive.Items.Add(new ComboBoxItem { Content = $"On {letter}: ({Text.Gb(drive.AvailableFreeSpace)} free)", Tag = letter });
-            }
-            CmbTempDrive.SelectedIndex = 0;
-        }
-
         private string TargetName => _win11 ? "11 26H2" : "10 22H2";
-
-        private string SelectedTempDrive() => (CmbTempDrive.SelectedItem as ComboBoxItem)?.Tag as string;
 
         /// <summary>
         /// The newest ISO in a folder for a target, built ones first (only those with <paramref name="builtOnly"/>). Build ISO
@@ -171,10 +152,12 @@ namespace WindowsUpgradeTool.Gui
             _media = Optional(path);
             if (_win11) _mediaWin11 = _media;
             else _mediaWin10 = _media;
+            // Without media the main card asks for it, with its own button.
+            BtnChangeMedia.Visibility = Show(_media != null);
             if (_media == null)
             {
                 TxtMediaName.Text = "No installation media chosen";
-                TxtMediaSub.Text = $"A Windows {TargetName} ISO made with Build ISO, or a stock one.";
+                TxtMediaSub.Text = "";
             }
             else
             {
@@ -185,7 +168,7 @@ namespace WindowsUpgradeTool.Gui
                 TxtMediaSub.Text = string.Join(" · ", new[]
                 {
                     Path.GetDirectoryName(trimmed),
-                    built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : _win11 ? "stock ISO: no updates" : "stock ISO: no updates or ESU keys",
+                    built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : _win11 ? "stock media: no updates" : "stock media: no updates or ESU keys",
                     _win11 ? "no ESU needed: Windows 11 26H2 gets updates until October 2028" : keys ? "ESU keys beside it" : null,
                 }.Where(p => !string.IsNullOrEmpty(p)));
             }
@@ -198,7 +181,6 @@ namespace WindowsUpgradeTool.Gui
             // Any change can fix what the last check found: Upgrade Now checks again anyway.
             if (_checks != null) _checksStale = true;
             _checkPassed = false;
-            RenderOptionsSummary();
             UpdateGate();
         }
 
@@ -251,10 +233,15 @@ namespace WindowsUpgradeTool.Gui
                     : "Setup is ready. The upgrade finishes during the restart; until then the device keeps its current Windows.";
                 tile = HeroGreen;
             }
+            else if (_media == null)
+            {
+                title = "Choose the installation media";
+                text = $"Windows {TargetName} installation media made with Build ISO, or a stock one from Microsoft. Nothing changes until you upgrade.";
+            }
             else if (other.Count > 0)
             {
                 title = other.Count == 1 ? "Fix 1 problem first" : $"Fix {other.Count} problems first";
-                text = other[0].Title + (other.Count > 1 ? $", and {other.Count - 1} more below." : ".");
+                text = CheckWords.For(other[0]).Title + (other.Count > 1 ? $", and {other.Count - 1} more below." : ".");
                 tile = HeroOrange;
             }
             else if (firmware != PrereqFix.None)
@@ -276,12 +263,19 @@ namespace WindowsUpgradeTool.Gui
             TxtHeroText.Text = text;
             HeroTile.Background = tile;
             bool before = !restart && !_restarting;
-            BtnUpgrade.Visibility = Show(before && (other.Count > 0 || firmware == PrereqFix.None));
+            BtnChooseMedia.Visibility = Show(before && _media == null);
+            BtnUpgrade.Visibility = Show(before && _media != null && (other.Count > 0 || firmware == PrereqFix.None));
             BtnUpgrade.IsEnabled = !_busy && other.Count == 0;
-            BtnPrepare.Visibility = Show(before && other.Count == 0 && firmware != PrereqFix.None);
+            BtnPrepare.Visibility = Show(before && _media != null && other.Count == 0 && firmware != PrereqFix.None);
             BtnPrepare.IsEnabled = !_busy;
             BtnRestartNow.Visibility = Show(restart && !_restarting);
             BtnRestartLater.Visibility = Show(restart && !_restarting && _restartTimer.IsEnabled);
+            // The progress card stays in view whatever the page is scrolled to, and on every page: the countdown shows there too.
+            bool countdown = !_busy && (_restartTimer.IsEnabled || _restarting);
+            TxtCountdown.Visibility = Show(countdown);
+            if (!countdown) return;
+            TxtCountdown.Text = _restarting ? "Windows restarts in a few seconds." : $"The device restarts in 0:{_restartSecondsLeft:00}. Save open work.";
+            RunCard.Visibility = Visibility.Visible;
         }
 
         /// <summary>The firmware changes the check asked for, as one prepare-win11 run: GPT brings Secure Boot with it.</summary>
@@ -335,6 +329,7 @@ namespace WindowsUpgradeTool.Gui
                 {
                     _restartSecondsLeft = 60;
                     _restartTimer.Start();
+                    CallAttention();
                 }
             }
             // With the restart known: which of the device's story and its upgrade show.
@@ -345,8 +340,18 @@ namespace WindowsUpgradeTool.Gui
             bool stopsShown = upgradeShown && _checks != null && !_checksStale && _checks.Any(c => c.Severity == Severity.Stop);
             bool expected = (exitCode == Core.ExitCode.Blocked && stopsShown)
                             || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null && upgradeShown);
-            if (expected && command != Command.Cleanup) RunCard.Visibility = Visibility.Collapsed;
+            // The countdown keeps the card: it says when the device restarts.
+            if (expected && command != Command.Cleanup && !_restartTimer.IsEnabled) RunCard.Visibility = Visibility.Collapsed;
             RenderHero();
+        }
+
+        /// <summary>The device restarts in a minute: the window comes forward on This Device, or flashes when Windows won't let it.</summary>
+        private void CallAttention()
+        {
+            ShowPage(Page.Device);
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            Native.FlashUntilFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         }
 
         #region The restart after Setup
@@ -415,39 +420,6 @@ namespace WindowsUpgradeTool.Gui
 
         #endregion
 
-        #region Options and the menu
-
-        private void RenderOptionsSummary()
-        {
-            if (TxtOptionsSummary == null) return;
-            var key = !PwdProKey.IsEnabled ? "Pro key not needed" : PwdProKey.Password.Trim().Length > 0 ? "Pro key entered" : "Pro key needed";
-            var drive = SelectedTempDrive();
-            TxtOptionsSummary.Text = string.Join(" · ", new[]
-            {
-                key,
-                $"temporary files on {drive ?? "C"}:",
-                Optional(TxtReflectDrivers.Text) != null ? "disk encryption driver chosen" : null,
-                ChkIgnoreWarnings.IsChecked == true ? "ignores dismissible warnings" : null,
-            }.Where(p => p != null));
-        }
-
-        private void TglOptions_Changed(object sender, RoutedEventArgs e)
-        {
-            bool open = TglOptions.IsChecked == true;
-            PnlOptions.Visibility = Show(open);
-            TglOptions.Content = open ? "Hide" : "Edit";
-        }
-
-        private void BtnMore_Click(object sender, RoutedEventArgs e)
-        {
-            var menu = BtnMore.ContextMenu;
-            menu.PlacementTarget = BtnMore;
-            menu.Placement = PlacementMode.Bottom;
-            menu.IsOpen = true;
-        }
-
-        #endregion
-
         /// <summary>The last check or scan this device ran, from readiness.json, so the page opens with what's known.</summary>
         private void LoadLastReadiness()
         {
@@ -487,23 +459,25 @@ namespace WindowsUpgradeTool.Gui
             _checksStale = false;
             var all = _checks ?? new List<CheckResult>();
             LstIssues.ItemsSource = all.Where(c => c.Severity == Severity.Stop).Concat(all.Where(c => c.Severity == Severity.Warn))
-                .Select(c => new IssueRow
+                .Select(c => CheckWords.For(c)).Select(c => new IssueRow
                 {
                     Glyph = Glyph(c.Severity == Severity.Stop ? "GlyphProblem" : "GlyphWarning"),
+                    GlyphName = c.Severity == Severity.Stop ? "Problem" : "Warning",
                     Title = c.Title,
                     Detail = c.Detail,
                     Fix = CheckFixes.For(c),
                 }).ToList();
             var passed = all.Where(c => c.Severity == Severity.Pass || c.Severity == Severity.Info).ToList();
-            LstPassed.ItemsSource = passed.Select(c => new IssueRow
+            LstPassed.ItemsSource = passed.Select(c => CheckWords.For(c)).Select(c => new IssueRow
             {
                 Glyph = Glyph(c.Severity == Severity.Info ? "GlyphInfo" : "GlyphPassed"),
+                GlyphName = c.Severity == Severity.Info ? "Information" : "Passed",
                 Title = c.Title,
                 Detail = c.Detail,
             }).ToList();
             TxtPassed.Text = $"{passed.Count} check{(passed.Count == 1 ? "" : "s")} passed";
             RowPassed.Visibility = Show(passed.Count > 0);
-            RowDrivers.Visibility = Show(all.Any(c => c.Id == "encryption") || TxtReflectDrivers.Text.Trim().Length > 0);
+            RowDrivers.Visibility = Show(all.Any(c => c.Id == "encryption") || _reflectDrivers != null);
             RenderSummary();
         }
 
@@ -511,17 +485,17 @@ namespace WindowsUpgradeTool.Gui
         {
             if (_checks == null)
             {
-                ImgSummary.Source = Glyph("GlyphInfo");
+                SetGlyph(ImgSummary, "GlyphInfo");
                 TxtSummary.Text = "Not checked yet";
                 TxtSummarySub.Text = "Upgrade Now checks the device first. A check alone takes a few seconds and changes nothing.";
-                BtnCheckOnly.Content = "Check Only";
+                BtnCheckOnly.Content = "Check Device";
                 UpdateGate();
                 return;
             }
             int stops = _checks.Count(c => c.Severity == Severity.Stop);
             int warns = _checks.Count(c => c.Severity == Severity.Warn);
             int passed = _checks.Count - stops - warns;
-            ImgSummary.Source = Glyph(stops > 0 ? "GlyphAction" : "GlyphPassed");
+            SetGlyph(ImgSummary, stops > 0 ? "GlyphAction" : "GlyphPassed");
             TxtSummary.Text = stops > 0 ? $"Fix {stops} problem{(stops == 1 ? "" : "s")} before upgrading"
                 : warns > 0 ? $"Ready to upgrade, with {warns} warning{(warns == 1 ? "" : "s")}" : "Ready to upgrade";
             TxtSummarySub.Text = string.Join(" · ", new[]
@@ -543,7 +517,7 @@ namespace WindowsUpgradeTool.Gui
             if (readiness != null && Targets.FromStored(readiness.Target) != target) readiness = null;
             bool hasScan = Targets.HasScan(target, _deviceBuild);
             var scan = hasScan ? readiness?.ScanResult : null;
-            ImgScan.Source = Glyph(scan == null ? "GlyphWaiting" : scan.StartsWith("Passed", StringComparison.Ordinal) ? "GlyphPassed" : "GlyphProblem");
+            SetGlyph(ImgScan, scan == null ? "GlyphWaiting" : scan.StartsWith("Passed", StringComparison.Ordinal) ? "GlyphPassed" : "GlyphProblem");
             bool setupLane = readiness == null || readiness.Lane == null || readiness.Lane == nameof(Lane.Iso);
             TxtScanSub.Text = _deviceBuild >= Targets.Win11DeviceFirstBuild ? "This device already runs Windows 11; it gets feature updates from Windows Update or WSUS."
                 : !hasScan ? "Only for upgrades to Windows 11. A Windows 10 upgrade runs the same check when it starts."
@@ -551,6 +525,7 @@ namespace WindowsUpgradeTool.Gui
                 : scan == null ? "Not run yet · takes about 20 minutes and changes nothing"
                 : $"{scan.Replace("Passed: ", "").Replace("Failed: ", "")} · last run {Ago(Utc(readiness.ScanUtc))} · takes about 20 minutes";
             BtnScan.IsEnabled = hasScan && setupLane;
+            RowWarningsScan.Visibility = Show(hasScan && setupLane && scan != null && !scan.StartsWith("Passed", StringComparison.Ordinal) && StoppedByWarnings(scan));
             // Only where a scan applies: Windows 10 to Windows 11.
             RowScan.Visibility = Show(hasScan);
         }
@@ -580,7 +555,8 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnUpgrade_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Upgrade, null);
 
-        private void BtnCleanup_Click(object sender, RoutedEventArgs e) => FreeUpSpace();
+
+        private void BtnFreeUpSpace_Click(object sender, RoutedEventArgs e) => FreeUpSpace();
 
         /// <summary>Windows' own cleanup and a component store repair: long, and it removes files, so it asks first.</summary>
         private void FreeUpSpace()
@@ -593,24 +569,34 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnRepair_Click(object sender, RoutedEventArgs e)
         {
-            if (SheetWindow.Ask(this, "Repair the device before the upgrade?",
-                    "What the upgrade runs before Setup, now, ahead of the upgrade window: it checks and repairs the component store, system files, " +
-                    "the file system and WMI, turns disabled services Setup needs back on, removes earlier upgrade attempts' files and cleans caches. " +
-                    "It can take an hour, and may ask for a restart.",
+            if (SheetWindow.Ask(this, "Repair Windows now?",
+                    "Runs the upgrade's repairs now, so the upgrade itself is shorter: system files, disk, WMI and services. " +
+                    "Up to an hour; it may need a restart. Nothing is upgraded.",
                     "Repair", glyph: Glyph("GlyphInfo")))
                 Start(new Options { Command = Command.Repair });
         }
 
-        private void BtnIso_Click(object sender, RoutedEventArgs e)
+        private void BtnIso_Click(object sender, RoutedEventArgs e) => ChooseMedia();
+
+        private bool ChooseMedia()
         {
-            var iso = PickIso(_media, $"Windows {TargetName} ISO");
+            var iso = PickIso(_media, $"Windows {TargetName} installation media");
             if (iso != null) SetMedia(iso);
+            return iso != null;
         }
 
         private void BtnReflectDrivers_Click(object sender, RoutedEventArgs e)
         {
-            var folder = PickFolder(TxtReflectDrivers.Text, "Folder with the disk encryption driver (.inf) from its vendor");
-            if (folder != null) TxtReflectDrivers.Text = folder;
+            var folder = PickFolder(_reflectDrivers, "Folder with the disk encryption driver (.inf) from its vendor");
+            if (folder != null) SetDrivers(folder);
+        }
+
+        private void SetDrivers(string folder)
+        {
+            _reflectDrivers = Optional(folder);
+            TxtDriversSub.Text = _reflectDrivers ?? "Setup needs your encryption vendor's driver folder.";
+            if (_reflectDrivers != null) RowDrivers.Visibility = Visibility.Visible;
+            Inputs_Changed();
         }
 
         private void BtnFix_Click(object sender, RoutedEventArgs e)
@@ -621,14 +607,11 @@ namespace WindowsUpgradeTool.Gui
                 case CheckFix.Restart: RestartNow(); break;
                 case CheckFix.CheckAgain: RunDevice(Command.Check, null); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;
-                case CheckFix.EnterKey: TglOptions.IsChecked = true; PwdProKey.Focus(); break;
-                case CheckFix.ChooseTempDrive: TglOptions.IsChecked = true; CmbTempDrive.Focus(); CmbTempDrive.IsDropDownOpen = true; break;
+                case CheckFix.EnterKey: PwdProKey.Focus(); break;
+                // The drive came from the command line and won't do: the upgrade picks one itself.
+                case CheckFix.ChooseTempDrive: _tempDrive = null; RunDevice(Command.Check, null); break;
                 case CheckFix.RemoveLock: RemoveLock(); break;
-                case CheckFix.ChooseDrivers:
-                    TglOptions.IsChecked = true;
-                    RowDrivers.Visibility = Visibility.Visible;
-                    BtnReflectDrivers_Click(sender, e);
-                    break;
+                case CheckFix.ChooseDrivers: BtnReflectDrivers_Click(sender, e); break;
                 case CheckFix.EnableTpm: PrepareWin11(PrereqFix.Tpm); break;
                 case CheckFix.EnableSecureBoot: PrepareWin11(PrereqFix.SecureBoot); break;
                 case CheckFix.ConvertToGpt: PrepareWin11(PrereqFix.Gpt | PrereqFix.SecureBoot); break;
@@ -650,24 +633,21 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        /// <param name="launch">The command-line options when the window was started with this command; their /Yes and /NoRestart apply.</param>
-        private void RunDevice(Command command, Options launch)
+        /// <param name="launch">The command-line options when the window was started with this command; their /Yes, /NoRestart and /IgnoreWarnings apply.</param>
+        /// <param name="ignoreWarnings">Upgrade Anyway: Setup continues past the compatibility warnings it can dismiss.</param>
+        private void RunDevice(Command command, Options launch, bool ignoreWarnings = false, bool passLock = false)
         {
-            if (_media == null)
-            {
-                Problem("Choose the installation media", $"A Windows {TargetName} ISO made with Build ISO, or a stock one.");
-                return;
-            }
+            // Choosing the media is the next step, not an error: the run goes on with what was chosen.
+            if (_media == null && !ChooseMedia()) return;
             if (!File.Exists(_media) && !Directory.Exists(_media))
             {
                 Problem("The media isn't there", _media);
                 return;
             }
             // The flow would prompt for the key; the window has a box for it instead.
-            if (command != Command.Check && PwdProKey.IsEnabled && PwdProKey.Password.Trim().Length == 0)
+            if (command != Command.Check && _needsProKey && PwdProKey.Password.Trim().Length == 0)
             {
-                Problem("Enter the Pro key", "This Home device becomes Pro: a retail or MAK Pro key is needed.");
-                TglOptions.IsChecked = true;
+                Problem("Enter the Pro key", "This Home device becomes Pro: it needs a Windows 10 Pro product key from IT.");
                 PwdProKey.Focus();
                 return;
             }
@@ -675,15 +655,36 @@ namespace WindowsUpgradeTool.Gui
             {
                 Command = command,
                 Iso = _media,
-                ProKey = PwdProKey.IsEnabled ? PwdProKey.Password : null,
-                TempDrive = SelectedTempDrive(),
-                IgnoreWarnings = ChkIgnoreWarnings.IsChecked == true,
-                ReflectDrivers = Optional(TxtReflectDrivers.Text),
+                ProKey = _needsProKey ? PwdProKey.Password : null,
+                TempDrive = _tempDrive,
+                IgnoreWarnings = ignoreWarnings || launch?.IgnoreWarnings == true,
+                PassLock = passLock,
+                ReflectDrivers = _reflectDrivers,
                 Target = _win11 ? Target.Win11 : Target.Win10,
                 Yes = launch?.Yes == true,
                 NoRestart = launch?.NoRestart == true,
             });
         }
+
+        #region Continuing past Setup's warnings
+
+        /// <summary>SetupExitCodes' titles for the two outcomes Setup's /IgnoreWarnings can get past, when the warnings are dismissible.</summary>
+        private static bool StoppedByWarnings(string outcome) =>
+            outcome != null && (outcome.Contains("Compatibility block") || outcome.Contains("Compatibility issues stopped Setup"));
+
+        private void BtnUpgradeAnyway_Click(object sender, RoutedEventArgs e)
+        {
+            bool locked = File.Exists(Paths.Lock);
+            if (!SheetWindow.Ask(this, "Continue past Setup's warnings?",
+                    "The upgrade runs again, and Setup dismisses the compatibility warnings it can. An app or driver that truly blocks " +
+                    "the upgrade still stops it. Only when IT says the warnings don't apply." + (locked ? " The upgrade lock is removed once you confirm the upgrade." : ""),
+                    "Continue", glyph: Glyph("GlyphWarning")))
+                return;
+            // A lock goes only when the upgrade's own confirmation is accepted: cancelling there keeps the device locked.
+            RunDevice(Command.Upgrade, null, ignoreWarnings: true, passLock: locked);
+        }
+
+        #endregion
 
         /// <summary>
         /// Windows 11 prerequisites through the device's firmware: each asks first; converting the disk is irreversible, so
@@ -753,7 +754,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 if (SheetWindow.Ask(this, "Turn on Secure Boot in the firmware settings",
                         "This model's firmware can't be changed from Windows. Restart into its settings, turn Secure Boot on (Boot or Security page), then save and exit.",
-                        "Restart into Settings", glyph: Glyph("GlyphInfo"), cancel: "Later"))
+                        "Restart into Settings", glyph: Glyph("GlyphInfo"), cancel: "Not Now"))
                 {
                     try
                     {
@@ -769,7 +770,7 @@ namespace WindowsUpgradeTool.Gui
             if (exitCode != Core.ExitCode.Ok && exitCode != Core.ExitCode.RestartRequired) return;
             if (SheetWindow.Ask(this, "Restart to finish",
                     "The firmware changes take effect at the next start. Check this device again once Windows is back.",
-                    "Restart Now", glyph: Glyph("GlyphPassed"), cancel: "Restart Later"))
+                    "Restart Now", glyph: Glyph("GlyphPassed"), cancel: "Not Now"))
                 RestartFirmware();
         }
 
@@ -785,16 +786,48 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        /// <summary>The upgrade sheet: what happens next, from the flow's "Label: value" lines, before anything changes.</summary>
+        /// <summary>
+        /// The upgrade sheet, from the flow's "Label: value" lines, before anything changes: from what to what, how long it
+        /// takes and what stays. The plan, image, key and updates fold away under Technical Details.
+        /// </summary>
         private bool ConfirmUpgrade(string details)
         {
-            var facts = details.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.IndexOf(':') > 0)
-                .Select(l => new KeyValuePair<string, string>(l.Substring(0, l.IndexOf(':')), l.Substring(l.IndexOf(':') + 1).Trim()))
-                .Where(f => f.Key != "Device").ToList();
+            var facts = Facts(details);
+            string Fact(string key) => facts.Where(f => f.Key == key).Select(f => f.Value).FirstOrDefault();
+            KeyValuePair<string, string> Pair(string key, string value) => new KeyValuePair<string, string>(key, value);
+            var plan = Fact("Plan") ?? "";
+            var target = _win11 ? Target.Win11 : Target.Win10;
+            var to = Targets.Windows(target) + (plan.Contains("Home → Pro") ? " Pro " : " ") + Targets.Release(target);
+            // Only the ISO lane has a key line: it repairs, then Setup restarts the device. The fast lane installs one package.
+            var takes = Fact("Key") != null ? "A repair (up to an hour), then 2–3 restarts"
+                : plan.StartsWith("Fast lane", StringComparison.Ordinal) ? "A few minutes, then a restart"
+                : "Minutes for the updates, then a restart if they need one";
+            var summary = new List<KeyValuePair<string, string>>
+            {
+                Pair("Upgrade", $"{_deviceWindows ?? Fact("Device")} → {to}"),
+                Pair("Takes about", takes),
+                Pair("Apps and files", "Stay"),
+            };
+            if (Fact("ESU") is string esu) summary.Add(Pair("Security updates", esu));
+            if (Fact("Warnings") is string warnings) summary.Add(Pair("Warnings", warnings));
+
+            var technical = SheetWindow.Facts(facts.Where(f => f.Key != "Device" && f.Key != "ESU" && f.Key != "Warnings")
+                .Select(f => f.Key == "Afterwards" ? Pair("Updates afterwards", f.Value) : f));
+            technical.Visibility = Visibility.Collapsed;
+            var disclosure = new ToggleButton { Content = "Technical Details", Style = (Style)FindResource("Disclosure") };
+            disclosure.Checked += (s, e) => technical.Visibility = Visibility.Visible;
+            disclosure.Unchecked += (s, e) => technical.Visibility = Visibility.Collapsed;
+
             var restart = new CheckBox { Content = "Restart by itself when Setup is ready", IsChecked = _restartWhenReady, Margin = new Thickness(2, 14, 0, 0) };
+            var warning = SheetWindow.Note("Save open work: the device restarts by itself.");
+            warning.Margin = new Thickness(22, 4, 0, 0);
+            warning.Visibility = Show(_restartWhenReady);
+            restart.Checked += (s, e) => warning.Visibility = Visibility.Visible;
+            restart.Unchecked += (s, e) => warning.Visibility = Visibility.Collapsed;
+
             bool go = SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
-                "Nothing changes until you choose Upgrade. Setup works in the background, then the device restarts 2–3 times; updates and activation follow by themselves.",
-                "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(facts), restart } });
+                "Nothing changes until you choose Upgrade. Updates and activation follow by themselves.",
+                "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(summary), disclosure, technical, restart, warning } });
             if (go) _restartWhenReady = restart.IsChecked == true;
             return go;
         }

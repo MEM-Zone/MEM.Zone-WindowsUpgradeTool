@@ -1,0 +1,463 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+using System.Xml;
+using System.Xml.Linq;
+using WindowsUpgradeTool.Core;
+
+namespace WindowsUpgradeTool.Gui
+{
+    /// <summary>
+    /// The tool's log reader: its own log, Setup's setupact.log and setuperr.log and SetupDiag's result, as rows a person can
+    /// read. Problems are marked and counted, the first error is a click away, error codes are explained in words, a search
+    /// narrows the rows, and a log that's still being written is followed. Notepad stays one click away for the raw file.
+    /// </summary>
+    internal sealed class LogWindow : Window
+    {
+        /// <summary>A big Setup log is read from its end: what matters for a failure is there.</summary>
+        private const long MaxRead = 16L * 1024 * 1024;
+
+        /// <summary>A row as the list binds it.</summary>
+        public sealed class Row
+        {
+            public LogEntry Entry { get; set; }
+            public string Time { get; set; }
+            public Brush Dot { get; set; }
+            public Brush Tint { get; set; }
+            public string Source { get; set; }
+            public string Text { get; set; }
+        }
+
+        private static readonly Brush ErrorDot = Frozen("#C4001A"), WarningDot = Frozen("#C77700"), StepDot = Frozen("#0063D1"),
+            InfoDot = Frozen("#AEAEB2"), DetailDot = Frozen("#D1D1D6"), ErrorTint = Frozen("#FDEFF1"), WarningTint = Frozen("#FFF6E8");
+
+        private readonly ComboBox _pick = new ComboBox { Width = 260, Height = 26, VerticalContentAlignment = VerticalAlignment.Center, DisplayMemberPath = "Key" };
+        private readonly RadioButton _all, _problems;
+        private readonly CheckBox _details;
+        private readonly TextBox _search;
+        private readonly TextBlock _summary = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        private readonly Button _firstError;
+        private readonly TextBlock _note;
+        private readonly ListBox _list = new ListBox { BorderThickness = new Thickness(0), SelectionMode = SelectionMode.Extended };
+        private readonly TextBox _detail = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Brushes.Transparent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        private readonly TextBlock _where;
+        private readonly TextBlock _meaning;
+        private readonly DispatcherTimer _follow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+
+        private List<LogEntry> _entries = new List<LogEntry>();
+        private string _path;
+        private long _length = -1;
+        private DateTime _written;
+        private bool _loading;
+
+        public static void Open(Window owner, string title, IList<KeyValuePair<string, string>> logs, string select)
+        {
+            var existing = logs.Where(l => File.Exists(l.Value)).ToList();
+            if (existing.Count == 0)
+            {
+                SheetWindow.Ask(owner, "No logs yet", "Nothing has been logged here yet. Logs appear once a check, an upgrade or a build has run.", "OK",
+                    glyph: (ImageSource)Application.Current.FindResource("GlyphInfo"), cancel: null);
+                return;
+            }
+            new LogWindow(title, existing, select) { Owner = owner, Icon = owner.Icon }.Show();
+        }
+
+        private LogWindow(string title, List<KeyValuePair<string, string>> logs, string select)
+        {
+            Title = title;
+            Width = 1080;
+            Height = 720;
+            MinWidth = 720;
+            MinHeight = 420;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = (Brush)FindResource("Content");
+            FontFamily = new FontFamily("Segoe UI");
+            FontSize = 13;
+
+            _all = new RadioButton { Style = StyleOf("Segment"), GroupName = "LogShow", Content = "All", IsChecked = true };
+            _problems = new RadioButton { Style = StyleOf("Segment"), GroupName = "LogShow", Content = "Problems" };
+            _details = new CheckBox { Style = StyleOf("Switch"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            AutomationName(_details, "Show technical details");
+            _search = new TextBox { Style = StyleOf("Field"), Width = 220, VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationName(_search, "Search the log");
+            _firstError = new Button { Style = StyleOf("BtnLink"), Content = "Go to the first error", Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _note = new TextBlock { Style = StyleOf("Sub"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
+            _where = new TextBlock { Style = StyleOf("Sub"), Margin = new Thickness(0, 0, 0, 6) };
+            _meaning = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+
+            _list.ItemTemplate = RowTemplate();
+            VirtualizingPanel.SetIsVirtualizing(_list, true);
+            VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
+            ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+            Grid.SetIsSharedSizeScope(_list, true);
+            _list.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+
+            Content = Layout();
+
+            _pick.ItemsSource = logs;
+            _pick.SelectedIndex = Math.Max(0, logs.FindIndex(l => string.Equals(l.Value, select, StringComparison.OrdinalIgnoreCase)));
+            _pick.SelectionChanged += (s, e) => Load(scrollToEnd: true);
+            _all.Checked += (s, e) => Filter();
+            _problems.Checked += (s, e) => Filter();
+            _details.Click += (s, e) => Filter();
+            _search.TextChanged += (s, e) => Filter();
+            _firstError.Click += (s, e) => GoToFirstError();
+            _list.SelectionChanged += (s, e) => ShowSelected();
+            _follow.Tick += (s, e) => FollowFile();
+            Loaded += (s, e) => Load(scrollToEnd: true);
+            Closed += (s, e) => _follow.Stop();
+            PreviewKeyDown += OnKey;
+            _follow.Start();
+        }
+
+        private UIElement Layout()
+        {
+            var copy = MakeButton("Copy", (s, e) => Copy());
+            var explorer = MakeButton("Show in Folder", (s, e) => ShowInFolder());
+            var notepad = MakeButton("Open in Notepad", (s, e) => OpenRaw());
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var b in new[] { copy, explorer, notepad }) actions.Children.Add(b);
+            DockPanel.SetDock(actions, Dock.Right);
+            header.Children.Add(actions);
+            header.Children.Add(new TextBlock { Text = "Log", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            header.Children.Add(_pick);
+
+            var show = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            show.Children.Add(new Border { Background = (Brush)FindResource("Pill"), CornerRadius = new CornerRadius(7), Padding = new Thickness(2), Child = Pair(_all, _problems) });
+            show.Children.Add(new TextBlock { Text = "Technical details", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 0, 0) });
+            show.Children.Add(_details);
+            var search = new StackPanel { Orientation = Orientation.Horizontal };
+            search.Children.Add(new TextBlock { Text = "Find", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            search.Children.Add(_search);
+            var filters = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            DockPanel.SetDock(search, Dock.Right);
+            filters.Children.Add(search);
+            filters.Children.Add(show);
+
+            var summary = new DockPanel();
+            DockPanel.SetDock(_firstError, Dock.Right);
+            summary.Children.Add(_firstError);
+            summary.Children.Add(_summary);
+            var summaryBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 10),
+                Child = new StackPanel { Children = { summary, _note } } };
+
+            var listBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(0, 2, 0, 2), Child = _list };
+            var detailBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 10, 0, 0),
+                Child = new DockPanel { Children = { Docked(_where, Dock.Top), Docked(_meaning, Dock.Bottom), _detail } } };
+
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(170) });
+            grid.Children.Add(listBox);
+            Grid.SetRow(detailBox, 1);
+            grid.Children.Add(detailBox);
+
+            var root = new DockPanel { Margin = new Thickness(20, 16, 20, 16) };
+            foreach (var top in new UIElement[] { header, filters, summaryBox }) root.Children.Add(Docked(top, Dock.Top));
+            root.Children.Add(grid);
+            return root;
+        }
+
+        /// <summary>Reads the chosen log (its end when it's big) off the window's thread, then shows it.</summary>
+        private async void Load(bool scrollToEnd)
+        {
+            if (!(_pick.SelectedItem is KeyValuePair<string, string> log) || _loading) return;
+            _loading = true;
+            var path = log.Value;
+            _summary.Text = "Reading…";
+            try
+            {
+                var read = await Task.Run(() => Read(path));
+                if (!(_pick.SelectedItem is KeyValuePair<string, string> still) || still.Value != path) return;
+                _path = path;
+                _entries = read.Entries;
+                _length = read.Length;
+                _written = read.Written;
+                _note.Text = read.Note ?? "";
+                _note.Visibility = read.Note == null ? Visibility.Collapsed : Visibility.Visible;
+                Filter();
+                if (scrollToEnd && _list.Items.Count > 0) _list.ScrollIntoView(_list.Items[_list.Items.Count - 1]);
+            }
+            finally
+            {
+                _loading = false;
+            }
+        }
+
+        private sealed class ReadResult
+        {
+            public List<LogEntry> Entries { get; set; }
+            public long Length { get; set; }
+            public DateTime Written { get; set; }
+            public string Note { get; set; }
+        }
+
+        private static ReadResult Read(string path)
+        {
+            var info = new FileInfo(path);
+            try
+            {
+                if (path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                    return new ReadResult { Entries = XmlEntries(path), Length = info.Length, Written = info.LastWriteTimeUtc };
+                string note = null;
+                var lines = new List<string>();
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (stream.Length > MaxRead)
+                    {
+                        stream.Seek(-MaxRead, SeekOrigin.End);
+                        note = $"Showing the last {MaxRead / 1024 / 1024} MB of {stream.Length / 1024 / 1024} MB: where a failure is. Open in Notepad for all of it.";
+                    }
+                    using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+                    {
+                        if (note != null) reader.ReadLine();
+                        string line;
+                        while ((line = reader.ReadLine()) != null) lines.Add(line);
+                    }
+                }
+                return new ReadResult { Entries = LogLines.Parse(lines), Length = info.Length, Written = info.LastWriteTimeUtc, Note = note };
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is XmlException)
+            {
+                return new ReadResult
+                {
+                    Entries = new List<LogEntry> { new LogEntry { Level = LogLevel.Error, Message = $"This log can't be read: {ex.Message}" } },
+                    Length = -1,
+                };
+            }
+        }
+
+        /// <summary>SetupDiag's result as rows: what failed, where, and the log line that shows it.</summary>
+        private static List<LogEntry> XmlEntries(string path)
+        {
+            var doc = XDocument.Load(path);
+            var problems = new[] { "ProfileName", "FailureData", "FailureDetails", "LogErrorLine", "Remediation" };
+            return doc.Descendants().Where(e => !e.HasElements && !string.IsNullOrWhiteSpace(e.Value))
+                .Select(e => new LogEntry
+                {
+                    Level = problems.Contains(e.Name.LocalName) ? LogLevel.Error : LogLevel.Info,
+                    Source = e.Name.LocalName,
+                    Message = e.Value.Trim(),
+                }).ToList();
+        }
+
+        /// <summary>A log still being written (a run in progress) is read again when it grows; the view stays at the end if it was there.</summary>
+        private void FollowFile()
+        {
+            if (_path == null || _loading || !IsVisible) return;
+            try
+            {
+                var info = new FileInfo(_path);
+                if (!info.Exists || (info.Length == _length && info.LastWriteTimeUtc == _written)) return;
+            }
+            catch (IOException)
+            {
+                return;
+            }
+            Load(scrollToEnd: AtEnd());
+        }
+
+        private bool AtEnd()
+        {
+            var viewer = FindScrollViewer(_list);
+            return viewer == null || viewer.VerticalOffset >= viewer.ScrollableHeight - 1;
+        }
+
+        private void Filter()
+        {
+            if (_entries == null) return;
+            bool problemsOnly = _problems.IsChecked == true, details = _details.IsChecked == true;
+            var find = _search.Text.Trim();
+            var shown = _entries.Where(e =>
+                    (!problemsOnly || e.Level >= LogLevel.Warning)
+                    && (details || problemsOnly || e.Level != LogLevel.Detail)
+                    && (find.Length == 0 || e.Message.IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0 || e.Source.IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0))
+                .Select(ToRow).ToList();
+            _list.ItemsSource = shown;
+
+            int errors = _entries.Count(e => e.Level == LogLevel.Error), warnings = _entries.Count(e => e.Level == LogLevel.Warning);
+            var result = _entries.LastOrDefault(e => e.Message.StartsWith("Result: ", StringComparison.Ordinal));
+            var parts = new List<string>();
+            if (result != null) parts.Add(result.Message);
+            parts.Add(errors == 0 && warnings == 0 ? "No problems in this log"
+                : $"{Count(errors, "error")} · {Count(warnings, "warning")}" + (_entries.FirstOrDefault(e => e.Level == LogLevel.Error)?.Time is DateTime first ? $" · first error at {first:HH:mm:ss}" : ""));
+            if (find.Length > 0) parts.Add($"{Count(shown.Count, "line")} with \"{find}\"");
+            _summary.Text = string.Join("   ·   ", parts);
+            _summary.Foreground = errors > 0 ? (Brush)FindResource("Destructive") : (Brush)FindResource("Label");
+            _firstError.Visibility = errors > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_list.SelectedItem == null) ShowSelected();
+        }
+
+        private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
+
+        private Row ToRow(LogEntry e) => new Row
+        {
+            Entry = e,
+            Time = e.Time?.ToString("HH:mm:ss") ?? "",
+            Dot = e.Level == LogLevel.Error ? ErrorDot : e.Level == LogLevel.Warning ? WarningDot : e.Level == LogLevel.Step ? StepDot : e.Level == LogLevel.Detail ? DetailDot : InfoDot,
+            Tint = e.Level == LogLevel.Error ? ErrorTint : e.Level == LogLevel.Warning ? WarningTint : Brushes.Transparent,
+            Source = e.Source,
+            Text = e.Message.Split('\n')[0].TrimEnd('\r'),
+        };
+
+        private void GoToFirstError()
+        {
+            // Problems may be hidden by the search: the first error is shown with everything else again.
+            if (_search.Text.Length > 0) _search.Text = "";
+            var row = (_list.ItemsSource as List<Row>)?.FirstOrDefault(r => r.Entry.Level == LogLevel.Error);
+            if (row == null) return;
+            _list.SelectedItem = row;
+            _list.ScrollIntoView(row);
+            _list.Focus();
+        }
+
+        /// <summary>The selected row in full, where it is in the file, and what its error codes mean.</summary>
+        private void ShowSelected()
+        {
+            if (!(_list.SelectedItem is Row row))
+            {
+                _where.Text = "";
+                _detail.Text = "Select a line to read it in full.";
+                _meaning.Text = "";
+                return;
+            }
+            var e = row.Entry;
+            _where.Text = string.Join(" · ", new[]
+            {
+                e.Line > 0 ? $"Line {e.Line}" : null,
+                e.Time?.ToString("yyyy-MM-dd HH:mm:ss"),
+                e.Level.ToString(),
+                e.Source.Length > 0 ? e.Source : null,
+            }.Where(p => p != null));
+            _detail.Text = e.Message;
+            var meanings = LogLines.Codes(e.Message).Select(Explain).Where(m => m != null).ToList();
+            _meaning.Text = meanings.Count == 0 ? "" : "What it means:  " + string.Join("   ·   ", meanings);
+        }
+
+        /// <summary>An error code in words: Setup's own codes as the tool names them, Windows' from Windows itself.</summary>
+        private static string Explain(uint code)
+        {
+            var setup = SetupExitCodes.Describe(unchecked((int)code), false);
+            if (setup.Title != "Setup failed" && !setup.Success) return $"0x{code:X8}: {setup.Title}";
+            int win32 = (code & 0xFFFF0000) == 0x80070000 ? (int)(code & 0xFFFF) : unchecked((int)code);
+            var text = new Win32Exception(win32).Message;
+            return text.StartsWith("Unknown error", StringComparison.OrdinalIgnoreCase) ? null : $"0x{code:X8}: {text.TrimEnd('.', ' ', '\r', '\n')}";
+        }
+
+        private void Copy()
+        {
+            var rows = _list.SelectedItems.Cast<Row>().OrderBy(r => r.Entry.Line).ToList();
+            if (rows.Count == 0) rows = (_list.ItemsSource as List<Row>) ?? new List<Row>();
+            var text = string.Join(Environment.NewLine, rows.Select(r =>
+                $"{r.Entry.Time:yyyy-MM-dd HH:mm:ss} [{r.Entry.Level}]{(r.Entry.Source.Length > 0 ? " " + r.Entry.Source : "")} {r.Entry.Message}"));
+            if (text.Length > 0) Clipboard.SetText(text);
+        }
+
+        private void ShowInFolder()
+        {
+            if (_path != null && File.Exists(_path)) Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + _path + "\"") { UseShellExecute = false });
+        }
+
+        private void OpenRaw()
+        {
+            if (_path != null && File.Exists(_path)) Process.Start(new ProcessStartInfo("notepad.exe", "\"" + _path + "\"") { UseShellExecute = false });
+        }
+
+        private void OnKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                _search.Focus();
+                _search.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                if (_search.Text.Length > 0) _search.Text = "";
+                else Close();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && _list.IsKeyboardFocusWithin)
+            {
+                Copy();
+                e.Handled = true;
+            }
+        }
+
+        /// <summary>A row: time, a coloured dot for the kind of line, Setup's component, and the line's first row of text.</summary>
+        private static DataTemplate RowTemplate() => (DataTemplate)XamlReader.Parse(@"
+<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+  <Border Background='{Binding Tint}' Padding='10,3' CornerRadius='4'>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width='72'/>
+        <ColumnDefinition Width='18'/>
+        <ColumnDefinition Width='Auto' SharedSizeGroup='Source'/>
+        <ColumnDefinition Width='*'/>
+      </Grid.ColumnDefinitions>
+      <TextBlock Text='{Binding Time}' Foreground='#6E6E73' FontFamily='Consolas'/>
+      <Ellipse Grid.Column='1' Width='8' Height='8' Fill='{Binding Dot}' VerticalAlignment='Center' HorizontalAlignment='Left'/>
+      <TextBlock Grid.Column='2' Text='{Binding Source}' Foreground='#6E6E73' Margin='0,0,10,0' MinWidth='0'/>
+      <TextBlock Grid.Column='3' Text='{Binding Text}' TextTrimming='CharacterEllipsis'/>
+    </Grid>
+  </Border>
+</DataTemplate>");
+
+        private Button MakeButton(string text, RoutedEventHandler click)
+        {
+            var b = new Button { Style = StyleOf("Btn"), Content = text, Margin = new Thickness(8, 0, 0, 0) };
+            b.Click += click;
+            return b;
+        }
+
+        private static StackPanel Pair(UIElement a, UIElement b)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(a);
+            panel.Children.Add(b);
+            return panel;
+        }
+
+        private static UIElement Docked(UIElement element, Dock dock)
+        {
+            DockPanel.SetDock(element, dock);
+            return element;
+        }
+
+        private static void AutomationName(DependencyObject element, string name) =>
+            System.Windows.Automation.AutomationProperties.SetName(element, name);
+
+        private Style StyleOf(string key) => (Style)FindResource(key);
+
+        private static Brush Frozen(string color)
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static ScrollViewer FindScrollViewer(DependencyObject parent)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is ScrollViewer viewer) return viewer;
+                var found = FindScrollViewer(child);
+                if (found != null) return found;
+            }
+            return null;
+        }
+    }
+}

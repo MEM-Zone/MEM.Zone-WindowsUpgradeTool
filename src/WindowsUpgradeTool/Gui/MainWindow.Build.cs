@@ -4,7 +4,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Net;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using WindowsUpgradeTool.Core;
@@ -104,15 +106,20 @@ namespace WindowsUpgradeTool.Gui
         private void RefreshBuildSetup()
         {
             if (TxtSourceIso == null) return;
-            TxtSourceIso.Text = _sourceIso ?? "None chosen";
-            // The public image is a fallback: only offered while there's no stock ISO.
-            RowFromMicrosoft.Visibility = Show(!_buildWin11 && (_sourceIso == null || !File.Exists(_sourceIso)));
+            TxtSourceIso.Text = _sourceIso == null ? "None chosen" : NoStockIso() ? "Not found: " + _sourceIso : _sourceIso;
+            // The public ISO is a fallback: only offered while there's no stock ISO.
+            RowFromMicrosoft.Visibility = Show(!_buildWin11 && NoStockIso());
             TxtMsuFolder.Text = _msuFolder ?? "No folder chosen";
             TxtOut.Text = _out ?? "None chosen";
-            TxtOutSub.Text = OutSpace();
+            TxtOutSub.Text = OutSpace(out bool lowSpace);
+            if (lowSpace) TxtOutSub.SetResourceReference(TextBlock.ForegroundProperty, "WarningText");
+            else TxtOutSub.ClearValue(TextBlock.ForegroundProperty);
             TxtBuildResults.Text = !ResultsConfigured ? "Next to the tool · set in All Devices"
                 : _settings.ResultsKind == KindShare ? ResultsRoot + " · set in All Devices" : "Next to the tool on each device · set in All Devices";
-            BtnLastBuild.Visibility = Show(_page == Page.BuildSetup && LastBuild() != null);
+            var lastBuild = LastBuild();
+            RowLastBuild.Visibility = Show(lastBuild != null);
+            if (lastBuild != null)
+                TxtLastBuild.Text = $"Last build: {Path.GetFileName(lastBuild)} · {Ago(Utc(ReadShared<MediaManifest>(lastBuild + PackageIndex.ManifestSuffix)?.CreatedUtc) ?? File.GetLastWriteTimeUtc(lastBuild))}";
             var mediaFolder = LastMediaFolder();
             RowMediaFolder.Visibility = Show(mediaFolder != null);
             if (mediaFolder != null) TxtMediaFolder.Text = $"The last build kept its media as a folder: {Path.GetFileName(mediaFolder)}";
@@ -131,6 +138,16 @@ namespace WindowsUpgradeTool.Gui
                     : "The newest cumulative, Setup and Safe OS updates" + (folder ? ", plus the chosen folder's packages" : ""))
                 + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET")
                 + (ChkBootImage.IsChecked == true ? ", and the boot image" : "");
+            // Without a stock ISO the build can only fail: the card asks for one, and its button opens the picker.
+            if (NoStockIso())
+            {
+                TxtBuildHeroTitle.Text = "Choose a stock ISO to build";
+                TxtBuildHeroText.Text = (_buildWin11 ? "The Windows 11 26H2 ISO" : "The Windows 10 22H2 business ISO")
+                    + ", as Microsoft ships it. The build then updates it with the settings below.";
+                BtnBuild.Content = "Choose ISO…";
+                return;
+            }
+            BtnBuild.Content = "Build ISO";
             TxtBuildHeroTitle.Text = _buildWin11 ? "Windows 11 26H2, updated" : "Windows 10 22H2, updated";
             TxtBuildHeroText.Text = string.Join(" · ", new[]
             {
@@ -194,12 +211,19 @@ namespace WindowsUpgradeTool.Gui
             TglAdvanced.Content = open ? "Hide" : "Advanced";
         }
 
-        private string OutSpace()
+        private bool NoStockIso() => _sourceIso == null || !File.Exists(_sourceIso);
+
+        /// <summary>The same 40 GB patch-iso checks before it starts.</summary>
+        private const long BuildFreeBytes = 40 * Thresholds.GiB;
+
+        private string OutSpace(out bool low)
         {
+            low = false;
             try
             {
                 if (string.IsNullOrEmpty(_out) || Fs.IsNetworkPath(_out)) return "The ISO, its settings, the keys and the tool go here.";
                 var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_out)));
+                low = drive.AvailableFreeSpace < BuildFreeBytes;
                 return $"The ISO, its settings, the keys and the tool go here. {drive.Name.TrimEnd('\\')} has {Text.Gb(drive.AvailableFreeSpace)} free; a build needs 40 GB.";
             }
             catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)
@@ -340,7 +364,7 @@ namespace WindowsUpgradeTool.Gui
         {
             var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
             var arch = SystemProbe.Architecture();
-            if (!SheetWindow.Ask(this, "Download Microsoft's public Windows 10 22H2 image?",
+            if (!SheetWindow.Ask(this, "Download Microsoft's public Windows 10 22H2 ISO?",
                     $"A last resort when no stock ISO is at hand: build 19045.3803 (December 2023), {language} {arch}, about 4 GB. It is verified, then patched like any ISO. " +
                     "For another language, run: WindowsUpgradeTool patch-iso /FromMicrosoft /Language xx-xx /Out <folder>",
                     "Download and Build", glyph: Glyph("GlyphInfo")))
@@ -348,7 +372,11 @@ namespace WindowsUpgradeTool.Gui
             RunBuild(fromMicrosoft: true);
         }
 
-        private void BtnBuild_Click(object sender, RoutedEventArgs e) => RunBuild();
+        private void BtnBuild_Click(object sender, RoutedEventArgs e)
+        {
+            if (NoStockIso()) BtnSourceIso_Click(sender, e);
+            else RunBuild();
+        }
 
         /// <summary><paramref name="cli"/>: the command line's patch-iso switches, for the build it starts; later builds don't get them.</summary>
         private void RunBuild(bool fromMicrosoft = false, Options cli = null)
@@ -378,7 +406,7 @@ namespace WindowsUpgradeTool.Gui
             if (!fromMicrosoft && (o.Iso == null || !File.Exists(o.Iso)))
             {
                 Problem("Choose the stock ISO", _buildWin11 ? "The Windows 11 26H2 ISO to build from."
-                    : "The Windows 10 22H2 business ISO to build from, or download Microsoft's public image as a last resort.");
+                    : "The Windows 10 22H2 business ISO to build from, or download Microsoft's public ISO as a last resort.");
                 return;
             }
             if (string.IsNullOrEmpty(o.Out))
@@ -426,11 +454,11 @@ namespace WindowsUpgradeTool.Gui
         {
             LstBuildFacts.ItemsSource = new List<KeyValuePair<string, string>>
             {
-                new KeyValuePair<string, string>("Source", o.FromMicrosoft ? "Microsoft's public 22H2 image" : Path.GetFileName(o.Iso)),
+                new KeyValuePair<string, string>("Source", o.FromMicrosoft ? "Microsoft's public 22H2 ISO" : Path.GetFileName(o.Iso)),
                 new KeyValuePair<string, string>("Save to", o.Out),
                 new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
                 new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
-                new KeyValuePair<string, string>("Boot image", o.BootImage ? "Updated, with Setup's setup.exe from it" : "Not updated; the bootable stick needs it"),
+                new KeyValuePair<string, string>("Boot image", o.BootImage ? "Updated, with Setup's setup.exe from it" : "Not updated (only the emergency stick needs it)"),
                 new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included"
                     : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}")) + (_reusableEsu != null && !_enteringKeys ? ", from the last build" : "")),
                 new KeyValuePair<string, string>("Device restarts", ((CmbRestarts.SelectedItem as ComboBoxItem)?.Content as string) ?? ""),
@@ -448,13 +476,29 @@ namespace WindowsUpgradeTool.Gui
             }
             var manifest = ReadShared<MediaManifest>(_readyIso + PackageIndex.ManifestSuffix);
             var size = new FileInfo(_readyIso).Length;
+            bool esuMedia = manifest != null && Targets.HasEsu(Targets.FromStored(manifest.Target));
+            bool win11 = IsWin11Name(_readyIso);
             TxtReadySub.Text = string.Join(" · ", new[]
             {
-                manifest != null ? (IsWin11Name(_readyIso) ? $"Windows 11 26H2 26300.{manifest.ImageUbr}" : $"Windows 10 22H2 19045.{manifest.ImageUbr}") : null,
+                win11 ? "Windows 11 26H2" : "Windows 10 22H2",
                 Text.Gb(size),
                 $"built {Ago(Utc(manifest?.CreatedUtc) ?? File.GetLastWriteTimeUtc(_readyIso))}",
-                manifest?.Sha256 != null ? "hash recorded" : null,
-            }.Where(p => p != null));
+            });
+            bool bootUpdated = manifest?.BootImageUpdated() == true;
+            var facts = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("Windows", manifest == null ? "Unknown: the ISO's settings file is missing"
+                    : win11 ? $"Windows 11 26H2, build 26300.{manifest.ImageUbr}" : $"Windows 10 22H2, build 19045.{manifest.ImageUbr}"),
+            };
+            // Windows 10: what devices install once ESU is activated, against Microsoft's newest, and exactly which keys go with it.
+            if (esuMedia)
+            {
+                facts.Add(new KeyValuePair<string, string>("ESU updates", EsuUpdatesValue(_readyIso)));
+                facts.Add(new KeyValuePair<string, string>("ESU keys", EsuKeysValue(_readyIso)));
+            }
+            facts.Add(new KeyValuePair<string, string>("Boot image", bootUpdated ? "Updated for Secure Boot's boot manager changes" : "Not updated (only the emergency stick needs it)"));
+            facts.Add(new KeyValuePair<string, string>("Integrity", manifest?.Sha256 != null ? "Fingerprint recorded: each device checks the ISO before using it" : "No fingerprint recorded"));
+            LstImageFacts.ItemsSource = facts;
             var folder = Path.GetDirectoryName(_readyIso);
             TxtKitHeader.Text = "Deployment Folder · " + folder;
             var kit = new List<KeyValuePair<string, string>>
@@ -467,35 +511,42 @@ namespace WindowsUpgradeTool.Gui
                 kit.Add(new KeyValuePair<string, string>("…iso" + PackageIndex.EsuSuffix, manifest?.EsuYear > 0 ? $"ESU keys, Year 1 to {manifest.EsuYear}, scrambled" : "ESU keys, scrambled"));
             kit.Add(new KeyValuePair<string, string>(@"Results\", "Where devices report back"));
             LstKit.ItemsSource = kit;
-            // The bootable stick's boot image: updated in the build, afterwards, or not at all.
-            bool bootUpdated = manifest?.BootImageUpdated() == true;
-            TxtBootImage.Text = bootUpdated ? "Boot image updated for Secure Boot's changes." : "Boot image not updated for Secure Boot's changes.";
+            // Status only, in a few words: the details are in This ISO, the action is each row's button.
+            RowEsuKeys.Visibility = RowEsuUpdates.Visibility = Show(esuMedia);
+            if (esuMedia)
+            {
+                int yearNow = Keys.EsuYearFor(DateTime.Today);
+                // The file, not the manifest: older manifests name no year.
+                int? stored = 0;
+                try
+                {
+                    if (File.Exists(_readyIso + PackageIndex.EsuSuffix)) stored = EsuBlob.Years(File.ReadAllText(_readyIso + PackageIndex.EsuSuffix)).DefaultIfEmpty(0).Max();
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException)
+                {
+                    stored = null;
+                }
+                TxtEsuKeysStatus.Text = stored == null ? "Keys can't be read"
+                    : stored == 0 ? "No keys"
+                    : (stored == 1 ? "Year 1 key" : $"Year 1–{stored} keys")
+                      + (stored + 1 == yearNow ? $" · Year {yearNow} key missing" : stored < yearNow ? $" · Year {stored + 1}–{yearNow} keys missing" : "");
+                // All three years are there: nothing is left to add.
+                BtnAddKeys.Visibility = Show(stored == null || stored < 3);
+                // _esuCheck is this ISO's: EsuUpdatesValue above starts a new check when the ISO changes.
+                TxtEsuUpdatesStatus.Text = _esuCheck == null ? "Checking…"
+                    : _esuCheck.UpToDate == true ? "Up to date"
+                    : _esuCheck.UpToDate == false ? "Newer from Microsoft"
+                    : "Couldn't check with Microsoft";
+            }
+            // The boot image matters to the emergency stick only: updated in the build, afterwards, or not at all.
+            TxtBootImage.Text = bootUpdated ? "Updated for Secure Boot's boot manager changes" : "Not updated (only the emergency stick needs it)";
             BtnUpdateBoot.Visibility = Show(manifest != null && !bootUpdated);
-            // ESU: Windows 10 builds only; keys go beside the ISO, newer ESU updates into it, without building again.
-            PnlEsuUpdate.Visibility = Show(manifest != null && Targets.HasEsu(Targets.FromStored(manifest.Target)));
-            int yearNow = Keys.EsuYearFor(DateTime.Today);
-            // The file, not the manifest: older manifests name no year.
-            int? stored = 0;
-            try
-            {
-                if (File.Exists(_readyIso + PackageIndex.EsuSuffix)) stored = EsuBlob.Years(File.ReadAllText(_readyIso + PackageIndex.EsuSuffix)).DefaultIfEmpty(0).Max();
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException)
-            {
-                stored = null;
-            }
-            TxtEsuRow.Text = (stored == null ? "The ESU keys beside the ISO can't be read."
-                    : stored == 0 ? "No ESU keys beside the ISO." : stored == 1 ? "Year 1 key beside the ISO." : $"Year 1 to {stored} keys beside the ISO.")
-                + (stored != null && stored < yearNow ? $" Year {yearNow} is in effect: add its key." : "")
-                + " Add keys or the newest ESU updates without building again.";
 
             var share = RememberedShare();
-            BtnDeployShare.Content = share != null ? "Update Share" : "Create Share…";
-            BtnShareOther.Visibility = Show(share != null);
-            BtnShareOther.Content = "Another Share…";
-            TxtShareRow.Text = share != null
-                ? $@"Update Share copies this build to \\{Environment.MachineName}\{share.Value.Value}, the share devices already use. Another Share… makes a new one."
-                : "Creates a share devices can reach, with the right permissions, and copies this folder to it.";
+            RowUpdateShare.Visibility = Show(share != null);
+            if (share != null) TxtUpdateShare.Text = $@"\\{Environment.MachineName}\{share.Value.Value}";
+            BtnDeployShare.Content = share != null ? "Update Share…" : "Create Share…";
+            BtnShareOther.Content = share != null ? "Another Share…" : "Create Share…";
         }
 
         /// <summary>The deployment share this computer made last, while its folder is still there.</summary>
@@ -512,14 +563,18 @@ namespace WindowsUpgradeTool.Gui
                 BtnCreateShare_Click(sender, e);
                 return;
             }
-            // The same share, folder and permissions as when it was made: no questions, only the new build copied in.
+            // The same share, folder and permissions as when it was made: only the new build is copied in.
             var problem = DeploymentRules.ShareFolderProblem(share.Value.Key, DeployFlow.EmptyOrOurs(share.Value.Key));
             if (problem != null)
             {
                 Problem("The share's folder can't be updated", problem);
                 return;
             }
-            _pendingShare = $@"\\{Environment.MachineName}\{share.Value.Value}\Results";
+            // Devices take whatever build the share holds when the tool starts: replacing it is asked first.
+            var unc = $@"\\{Environment.MachineName}\{share.Value.Value}";
+            if (!SheetWindow.Ask(this, $"Replace the build on {unc}?", "Devices that start the tool afterwards get this one.", "Update Share", glyph: Glyph("GlyphInfo")))
+                return;
+            _pendingShare = unc + @"\Results";
             _pendingDeployShare = share;
             Start(new Options { Command = Command.Share, Iso = _readyIso, Out = share.Value.Key, ShareName = share.Value.Value });
         }
@@ -638,9 +693,9 @@ namespace WindowsUpgradeTool.Gui
                     SheetWindow.Facts(new[]
                     {
                         new KeyValuePair<string, string>("Holds", "Windows only: no tool, keys or settings"),
-                        new KeyValuePair<string, string>("Boots", "UEFI and legacy BIOS (FAT32, the image split in parts)"),
+                        new KeyValuePair<string, string>("Boots", "UEFI and legacy BIOS (FAT32, Windows split in parts)"),
                         new KeyValuePair<string, string>("Boot image", bootUpdated ? "Updated for Secure Boot's boot manager changes"
-                            : "Not updated: devices with Secure Boot's boot manager changes (KB5025885) may refuse the stick. Update Boot Image first."),
+                            : "Not updated: devices with the 2023 Secure Boot update (KB5025885) may refuse the stick. Update the boot image first, under Maintain This Build."),
                     }),
                     bootEx,
                     confirm,
@@ -665,13 +720,129 @@ namespace WindowsUpgradeTool.Gui
         {
             if (_readyIso == null) return;
             if (!SheetWindow.Ask(this, "Update the ISO's boot image?",
-                    "For the bootable stick on devices with Secure Boot's boot manager changes (KB5025885). The cumulative update the ISO already " +
+                    "Only for the emergency bootable stick on devices with the 2023 Secure Boot update (KB5025885). The cumulative update the ISO already " +
                     "carries goes into its boot image, and Setup's setup.exe is replaced with the boot image's, as Microsoft's media script does. " +
                     "The Windows images aren't touched. About 20–30 minutes. " +
                     "The ISO is written again: update shares and sticks made from it afterwards.",
                     "Update", glyph: Glyph("GlyphInfo")))
                 return;
             Start(new Options { Command = Command.UpdateBoot, Iso = _readyIso });
+        }
+
+        private sealed class EsuCheck
+        {
+            public string Text { get; set; }
+            /// <summary>Null when it couldn't be told.</summary>
+            public bool? UpToDate { get; set; }
+        }
+
+        /// <summary>The ISO the ESU check is for, and its result once done (null while it runs).</summary>
+        private string _esuCheckFor;
+        private EsuCheck _esuCheck;
+        /// <summary>The open Update ESU sheet's parts that follow the check: its updates line, the switch and the switch's line.</summary>
+        private TextBlock _esuSheetStatus;
+        private TextBlock _esuSheetActionSub;
+        private CheckBox _esuSheetSwitch;
+        private bool _esuSwitchTouched;
+
+        /// <summary>
+        /// The ISO's ESU updates against Microsoft's newest, for the window. Checked once per ISO in the background: reading an
+        /// older build's ISO and asking the Catalog take seconds.
+        /// </summary>
+        private string EsuUpdatesValue(string iso)
+        {
+            if (!string.Equals(_esuCheckFor, iso, StringComparison.OrdinalIgnoreCase))
+            {
+                _esuCheckFor = iso;
+                _esuCheck = null;
+                Task.Run(() => CheckEsuUpdates(iso)).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+                {
+                    if (!string.Equals(_esuCheckFor, iso, StringComparison.OrdinalIgnoreCase)) return;
+                    _esuCheck = t.IsFaulted ? new EsuCheck { Text = "couldn't be checked: " + t.Exception?.GetBaseException().Message } : t.Result;
+                    if (_esuSheetStatus != null)
+                    {
+                        _esuSheetStatus.Text = _esuCheck.Text;
+                        _esuSheetActionSub.Text = EsuUpdateActionText();
+                        if (!_esuSwitchTouched) _esuSheetSwitch.IsChecked = _esuCheck.UpToDate != true;
+                    }
+                    if (_page == Page.BuildReady) RefreshBuildReady();
+                })));
+            }
+            return _esuCheck?.Text ?? "Checking with Microsoft…";
+        }
+
+        /// <summary>What getting the newest updates would do, for the switch's line.</summary>
+        private string EsuUpdateActionText() =>
+            _esuCheck == null ? "Checking with Microsoft…"
+            : _esuCheck.UpToDate == true ? "The ISO already has the newest; there's nothing to get."
+            : _esuCheck.UpToDate == false ? "Newer ones are available. Getting them writes the ISO again (about 10–20 minutes)."
+            : "Couldn't check with Microsoft. If newer ones exist, getting them writes the ISO again (about 10–20 minutes).";
+
+        /// <summary>
+        /// What the ISO carries for devices to install after ESU activation, and whether Microsoft has newer. An older build's
+        /// manifest doesn't say: the ISO is opened once and its manifest records them.
+        /// </summary>
+        private static EsuCheck CheckEsuUpdates(string iso)
+        {
+            var log = new Logger(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"));
+            var manifestPath = iso + PackageIndex.ManifestSuffix;
+            List<PackageEntry> carried;
+            string arch;
+            try
+            {
+                var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+                arch = manifest.Architecture;
+                carried = manifest.EsuUpdates;
+                if (carried == null)
+                {
+                    using (var mounted = MediaAccess.Mount(iso, log))
+                    {
+                        var json = Path.Combine(mounted.Root, Paths.MediaToolFolder, "packages.json");
+                        carried = (File.Exists(json) ? Json.ReadFile<PackageIndex>(json) : new PackageIndex()).Packages.Where(EsuRefresh.IsEsuUpdate).ToList();
+                    }
+                    manifest.EsuUpdates = carried;
+                    try
+                    {
+                        Json.WriteFile(manifestPath, manifest);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        log.Detail($"{manifestPath} not updated with the ISO's ESU updates: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+            {
+                return new EsuCheck { Text = "couldn't be read from the ISO: " + ex.Message };
+            }
+            var described = EsuRefresh.Describe(carried);
+            try
+            {
+                var catalog = new CatalogClient(log);
+                var status = EsuRefresh.Status(carried, UpdateResolver.NewestLcu(catalog, arch)?.Kb, UpdateResolver.NewestDotNet(catalog, arch)?.Kb);
+                return new EsuCheck { Text = $"{described} · {status}", UpToDate = status == "Up to date" };
+            }
+            catch (WebException ex)
+            {
+                return new EsuCheck { Text = $"{described} · couldn't reach the Microsoft Update Catalog ({ex.Message})" };
+            }
+        }
+
+        /// <summary>The ESU keys beside an ISO, one line per year, each by its last group: exactly which keys devices get.</summary>
+        private static string EsuKeysValue(string iso)
+        {
+            var path = iso + PackageIndex.EsuSuffix;
+            if (!File.Exists(path)) return "None beside the ISO";
+            try
+            {
+                return string.Join("\n", EsuBlob.Unprotect(File.ReadAllText(path)).OrderBy(k => k.Year)
+                    .Select(k => $"Year {k.Year}   •••••-•••••-•••••-•••••-{Keys.Normalize(k.Mak).Substring(24)}"));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
+                                       || ex is CryptographicException || ex is SerializationException)
+            {
+                return "The keys file beside the ISO can't be read (" + ex.Message + ")";
+            }
         }
 
         /// <summary>update-iso from the window: the years after the stored keys, and the newest ESU updates into the ISO.</summary>
@@ -697,44 +868,76 @@ namespace WindowsUpgradeTool.Gui
             {
                 var box = new PasswordBox { Style = (Style)FindResource("KeyField"), Width = 260 };
                 KeyFields.Attach(box);
-                System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} MAK");
-                var row = new DockPanel();
-                DockPanel.SetDock(box, Dock.Right);
-                row.Children.Add(box);
-                row.Children.Add(new TextBlock { Text = $"Year {year} MAK", VerticalAlignment = VerticalAlignment.Center });
+                System.Windows.Automation.AutomationProperties.SetName(box, $"Year {year} key");
                 boxes.Add(box);
-                rows.Children.Add(SheetWindow.Row(row, boxes.Count == 1));
+                rows.Children.Add(SheetWindow.Field($"Year {year} key", box, boxes.Count == 1));
             }
-            var updates = new CheckBox
+
+            // What the image has now.
+            _esuSheetStatus = new TextBlock { Text = EsuUpdatesValue(_readyIso), TextWrapping = TextWrapping.Wrap };
+            var now = new StackPanel
             {
-                Content = "Swap in the newest ESU cumulative and .NET updates from Microsoft. The ISO is written again.",
-                IsChecked = true,
-                Margin = new Thickness(2, 12, 0, 0),
+                Children =
+                {
+                    SheetWindow.Fact("Keys", new TextBlock { Text = EsuKeysValue(_readyIso), TextWrapping = TextWrapping.Wrap }, true),
+                    SheetWindow.Fact("Updates", _esuSheetStatus, false),
+                },
             };
+
+            // Getting the newest updates: its own row, its own switch, what it does underneath.
+            _esuSwitchTouched = false;
+            _esuSheetSwitch = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = _esuCheck?.UpToDate != true };
+            System.Windows.Automation.AutomationProperties.SetName(_esuSheetSwitch, "Get the newest updates");
+            _esuSheetSwitch.Click += (s, a) => _esuSwitchTouched = true;
+            _esuSheetActionSub = new TextBlock { Text = EsuUpdateActionText(), Style = (Style)FindResource("Sub"), TextWrapping = TextWrapping.Wrap };
+            var updateRow = new DockPanel();
+            DockPanel.SetDock(_esuSheetSwitch, Dock.Right);
+            _esuSheetSwitch.VerticalAlignment = VerticalAlignment.Center;
+            _esuSheetSwitch.Margin = new Thickness(12, 0, 0, 0);
+            updateRow.Children.Add(_esuSheetSwitch);
+            updateRow.Children.Add(new StackPanel { Children = { new TextBlock { Text = "Get the newest updates" }, _esuSheetActionSub } });
+
             var body = new StackPanel();
-            if (boxes.Count > 0) body.Children.Add(SheetWindow.Group(rows));
-            body.Children.Add(updates);
+            body.Children.Add(SheetWindow.Header("This ISO", first: true));
+            body.Children.Add(SheetWindow.Group(now));
+            body.Children.Add(SheetWindow.Header("Add keys", first: false));
+            if (boxes.Count > 0)
+            {
+                body.Children.Add(SheetWindow.Group(rows));
+                body.Children.Add(SheetWindow.Note($"Year {Keys.EsuYearFor(DateTime.Today)} is in effect now. Each year needs the years before it."));
+            }
+            else body.Children.Add(SheetWindow.Note("All three years' keys are beside the ISO."));
+            body.Children.Add(SheetWindow.Header("Updates", first: false));
+            body.Children.Add(SheetWindow.Group(SheetWindow.Row(updateRow, true)));
+            body.Children.Add(SheetWindow.Note("Afterwards, update shares and sticks made from this ISO. Upgraded devices get the new keys and updates the next time the tool runs on them."));
 
             List<string> added = null;
-            string message = (stored.Count == 0 ? "No keys are beside the ISO yet." : $"The ISO has the keys for Year 1{(stored.Count > 1 ? $" to {stored.Count}" : "")}; type only the years after them.")
-                + " Keys sit beside the ISO, so adding one takes seconds. The updates never go into the image: devices install them once ESU is activated, so no image is serviced."
-                + " Update shares and sticks made from the ISO afterwards; upgraded devices take the new ones when the tool runs on them again.";
-            if (!SheetWindow.Ask(this, "Update the ESU keys and updates?", message, "Update", glyph: Glyph("GlyphInfo"), body: body, validate: () =>
+            bool go;
+            try
+            {
+                go = SheetWindow.Ask(this, "Update ESU", "Add ESU keys or get newer ESU updates for this ISO, without building it again.", "Update",
+                    glyph: Glyph("GlyphInfo"), body: body, validate: () =>
                     {
                         added = boxes.Select(b => b.Password.Trim()).ToList();
                         while (added.Count > 0 && added[added.Count - 1].Length == 0) added.RemoveAt(added.Count - 1);
-                        if (added.Count == 0) return updates.IsChecked == true ? null : "Type a key, or choose the updates.";
+                        if (added.Count == 0) return _esuSheetSwitch.IsChecked == true ? null : "Type a key, or turn on Get the newest updates.";
                         EsuRefresh.AddKeys(stored, added, out var problem);
                         return problem;
-                    }))
-                return;
+                    });
+            }
+            finally
+            {
+                _esuSheetStatus = null;
+            }
+            bool getUpdates = _esuSheetSwitch.IsChecked == true;
+            if (!go) return;
             Start(new Options
             {
                 Command = Command.UpdateIso,
                 Iso = _readyIso,
                 Esu = added.Count > 0,
                 EsuMaks = added.Count > 0 ? added : null,
-                Updates = updates.IsChecked == true,
+                Updates = getUpdates,
             });
         }
     }

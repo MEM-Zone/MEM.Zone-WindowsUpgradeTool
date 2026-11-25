@@ -49,7 +49,7 @@ namespace WindowsUpgradeTool.Gui
 
             if (pending)
                 ShowStatusHero("GlyphRunning", "Upgrade in progress",
-                    state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "The post-upgrade steps run at startup and every hour."));
+                    state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "Activation and updates finish by themselves at startup and every hour."));
             else if (result?.Outcome == "Success")
                 ShowStatusHero("GlyphPassed", "Upgrade complete",
                     $"{Targets.ProductName(Targets.FromStored(result.Target), result.TargetEdition)} {Targets.Release(Targets.FromStored(result.Target))} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
@@ -60,15 +60,19 @@ namespace WindowsUpgradeTool.Gui
                     string.Join(" · ", new[] { $"{Environment.MachineName} is on {result.FinalBuild}", Code(result.SetupExitCode), At(Utc(result.FinishedUtc)) }.Where(p => p != null)));
             else if (result?.Outcome == Results.WentBack)
                 ShowStatusHero("GlyphRolledBack", "Went back to the previous Windows", $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
+            else if (rollback && state == null && result == null)
+                // Windows.old with no record of this tool's upgrade: never presented as its own.
+                ShowStatusHero("GlyphInfo", "Not upgraded with this tool yet", $"Previous Windows from {PreviousWindowsCreated:d MMMM yyyy}, not from this tool.");
             else
                 ShowStatusHero("GlyphInfo", "No upgrade on this device yet", "Check it on This Device, then upgrade it from there.");
             BtnFinish.Visibility = Show(pending);
+            RowWarningsStatus.Visibility = Show(result?.Outcome == "Failed" && StoppedByWarnings(result.Detail));
 
             SecLock.Visibility = Show(locked != null);
             if (locked != null) TxtLockSub.Text = $"Locked since {At(Utc(locked.LockedUtc))} · {Paths.Lock}";
 
             SecRollback.Visibility = Show(rollback && !pending);
-            if (rollback) TxtRollbackSub.Text = RollbackEnds();
+            if (rollback && !pending) ShowPreviousWindows(state, result);
 
             var timeline = result?.Timeline?.Count > 0 ? result.Timeline : state?.Timeline;
             LstTimeline.ItemsSource = Timeline(timeline);
@@ -88,13 +92,16 @@ namespace WindowsUpgradeTool.Gui
             TxtUpgradeHeader.Visibility = Show(story && canUpgrade && !focus);
 
             bool failed = locked != null || result?.Outcome == "Failed" || result?.Outcome == "RolledBack";
+            PnlStatusLogs.Visibility = Show(failed);
+            // One filled button on the page: Export Logs… is it while the upgrade card, with its own, is hidden.
+            BtnStatusExport.Style = (Style)FindResource(canUpgrade ? "Btn" : "BtnDefault");
             SecLogs.Visibility = Show(failed);
             if (failed) RefreshLogList(state?.TempDrive);
         }
 
         private void ShowStatusHero(string glyph, string title, string sub)
         {
-            ImgStatus.Source = Glyph(glyph);
+            SetGlyph(ImgStatus, glyph);
             TxtStatusTitle.Text = title;
             TxtStatusSub.Text = sub;
         }
@@ -104,17 +111,85 @@ namespace WindowsUpgradeTool.Gui
 
         private static string Code(string exitCode) => string.IsNullOrEmpty(exitCode) ? null : "Setup result " + exitCode;
 
-        /// <summary>Windows removes Windows.old by itself when the uninstall window ends (10 days unless set; the tool sets 30).</summary>
-        private static string RollbackEnds()
+        #region The previous Windows
+
+        private static string PreviousWindowsFolder => Path.Combine(Paths.SystemDriveRoot, "Windows.old");
+
+        private static DateTime PreviousWindowsCreated => Directory.GetCreationTime(PreviousWindowsFolder);
+
+        /// <summary>What going back returns to, for its sheet: the Windows this tool upgraded from, when it did.</summary>
+        private string _previousWindows;
+        /// <summary>Windows.old's size, measured once per folder (its creation time).</summary>
+        private long _previousWindowsBytes;
+        private DateTime? _previousWindowsMeasured;
+
+        private void ShowPreviousWindows(FinishState state, UpgradeResult result)
         {
-            var old = Path.Combine(Paths.SystemDriveRoot, "Windows.old");
+            var created = PreviousWindowsCreated;
+            bool upgraded = result?.Outcome == "Success" || result?.Outcome == "Partial";
+            _previousWindows = upgraded && result.SourceBuild != null ? $"Windows 10 {EditionName(result.SourceEdition)} {result.SourceBuild}"
+                : result == null && state != null ? $"Windows 10 {EditionName(state.SourceEdition)} {state.SourceBuild}"
+                : $"the previous Windows from {created:d MMMM yyyy}";
+            var ends = PreviousWindowsEnds(created);
+            TxtGoBackSub.Text = "Apps and settings changed since are lost; files stay. "
+                                + (ends > DateTime.Now ? $"Possible until {ends:d MMMM}." : "Windows may delete it at any time now.");
+            if (_previousWindowsMeasured != created) MeasurePreviousWindows(created);
+            TxtDeleteSub.Text = Frees() + "You can't go back afterwards.";
+        }
+
+        private string Frees() => _previousWindowsBytes > 0 ? $"Frees about {Text.Gb(_previousWindowsBytes)} on C:. " : "";
+
+        /// <summary>Windows removes Windows.old by itself when the uninstall window ends (10 days unless set; the tool sets 30).</summary>
+        private static DateTime PreviousWindowsEnds(DateTime created)
+        {
             int days = 10;
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var setup = hklm.OpenSubKey(@"SYSTEM\Setup"))
                 if (setup?.GetValue("UninstallWindow") is int configured && configured > 0) days = configured;
-            var ends = Directory.GetCreationTime(old).AddDays(days);
-            return ends > DateTime.Now ? $"Windows removes it by itself on {ends:d MMMM}." : "Windows may remove it at any time now.";
+            return created.AddDays(days);
         }
+
+        /// <summary>Off the UI thread and once per folder: Windows.old holds hundreds of thousands of files.</summary>
+        private async void MeasurePreviousWindows(DateTime created)
+        {
+            _previousWindowsMeasured = created;
+            _previousWindowsBytes = 0;
+            var folder = new DirectoryInfo(PreviousWindowsFolder);
+            var bytes = await System.Threading.Tasks.Task.Run(() => FolderSize(folder));
+            if (_previousWindowsMeasured != created) return;
+            _previousWindowsBytes = bytes;
+            TxtDeleteSub.Text = Frees() + "You can't go back afterwards.";
+        }
+
+        /// <summary>
+        /// The files under a folder. Junctions aren't followed (Windows.old's point back into the live Windows) and a folder
+        /// that can't be read is left out: the size is a guide. Hard links count once per name, so it can be a little high.
+        /// </summary>
+        private static long FolderSize(DirectoryInfo root)
+        {
+            long bytes = 0;
+            var folders = new Stack<DirectoryInfo>();
+            folders.Push(root);
+            while (folders.Count > 0)
+            {
+                var folder = folders.Pop();
+                try
+                {
+                    foreach (var entry in folder.EnumerateFileSystemInfos())
+                    {
+                        if (entry is FileInfo file) bytes += file.Length;
+                        else if ((entry.Attributes & FileAttributes.ReparsePoint) == 0) folders.Push((DirectoryInfo)entry);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // Skipped: the rest still adds up.
+                }
+            }
+            return bytes;
+        }
+
+        #endregion
 
         private List<TimelineRow> Timeline(IEnumerable<TimelineEntry> entries) =>
             (entries ?? Enumerable.Empty<TimelineEntry>()).Select(t => new TimelineRow
@@ -168,12 +243,11 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnOpenLogFile_Click(object sender, RoutedEventArgs e)
         {
-            if (CmbLogs.SelectedItem is KeyValuePair<string, string> log) Open(log.Value);
+            if (CmbLogs.SelectedItem is KeyValuePair<string, string> log)
+                LogWindow.Open(this, "Logs · " + Environment.MachineName, (List<KeyValuePair<string, string>>)CmbLogs.ItemsSource, log.Value);
         }
 
         private void BtnFinish_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Finish });
-
-        private void BtnShowLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"));
 
         private void BtnExportLogs_Click(object sender, RoutedEventArgs e)
         {
@@ -193,17 +267,18 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnGoBack_Click(object sender, RoutedEventArgs e)
         {
-            if (SheetWindow.Ask(this, "Go back to the previous Windows?",
-                    "Apps and settings changed since the upgrade are lost, and the device restarts now. The upgrade is locked afterwards.",
+            if (SheetWindow.Ask(this, $"Go back to {_previousWindows}?",
+                    "Files stay. Apps and settings changed since are lost, and the device restarts now. " +
+                    "The upgrade is locked afterwards, so it doesn't start again by itself.",
                     "Go Back", SheetRole.Destructive, Glyph("GlyphWarning")))
                 Start(new Options { Command = Command.GoBack, Yes = true });
         }
 
         private void BtnConfirm_Click(object sender, RoutedEventArgs e)
         {
-            if (SheetWindow.Ask(this, "Remove the previous Windows now?",
-                    "This frees the space Windows.old takes. Going back is no longer possible afterwards.",
-                    "Remove Rollback", SheetRole.Destructive, Glyph("GlyphWarning")))
+            if (SheetWindow.Ask(this, "Delete the previous Windows?",
+                    Frees() + $"You can't go back to {_previousWindows} afterwards. This can't be undone.",
+                    "Delete", SheetRole.Destructive, Glyph("GlyphWarning")))
                 Start(new Options { Command = Command.Confirm, Yes = true });
         }
     }

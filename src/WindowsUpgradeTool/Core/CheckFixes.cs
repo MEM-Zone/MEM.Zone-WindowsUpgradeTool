@@ -38,12 +38,12 @@ namespace WindowsUpgradeTool.Core
         {
             switch (fix)
             {
-                case CheckFix.FreeUpSpace: return "Free Up Space";
+                case CheckFix.FreeUpSpace: return "Free Up Space…";
                 case CheckFix.Restart: return "Restart…";
                 case CheckFix.CheckAgain: return "Check Again";
                 case CheckFix.ChooseMedia: return "Choose…";
                 case CheckFix.EnterKey: return "Enter Key";
-                case CheckFix.ChooseTempDrive: return "Choose Drive";
+                case CheckFix.ChooseTempDrive: return "Choose Automatically";
                 case CheckFix.RemoveLock: return "Remove Lock…";
                 case CheckFix.ChooseDrivers: return "Choose Drivers…";
                 case CheckFix.EnableTpm: return "Turn On TPM…";

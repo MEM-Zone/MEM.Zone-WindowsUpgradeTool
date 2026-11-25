@@ -17,16 +17,20 @@ using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
 {
-    internal enum Page { Device, Status, ResultsSetup, Results, DeviceDetail, BuildSetup, BuildRunning, BuildReady }
+    internal enum Page { Device, Status, ResultsSetup, Results, DeviceDetail, BuildSetup, BuildRunning, BuildReady, Esu }
 
     internal sealed class IssueRow
     {
         public ImageSource Glyph { get; set; }
+        /// <summary>What the glyph says, for screen readers.</summary>
+        public string GlyphName { get; set; }
         public string Title { get; set; }
         public string Detail { get; set; }
         public Visibility DetailVisibility => string.IsNullOrEmpty(Detail) ? Visibility.Collapsed : Visibility.Visible;
         public CheckFix Fix { get; set; }
         public string FixLabel => CheckFixes.Label(Fix);
+        /// <summary>Several rows can offer the same fix: the name says which problem it's for.</summary>
+        public string FixName => $"{FixLabel?.TrimEnd('…')}: {Title}";
         public Visibility FixVisibility => Fix == CheckFix.None ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -64,6 +68,8 @@ namespace WindowsUpgradeTool.Gui
         private void Changed(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         public FontWeight Weight { get; set; } = FontWeights.Normal;
         public Brush Brush { get; set; }
+        /// <summary>What the circle says, for screen readers.</summary>
+        public string Status { get; set; }
     }
 
     /// <summary>
@@ -146,10 +152,12 @@ namespace WindowsUpgradeTool.Gui
             _launch = launch;
             InitializeComponent();
             FocusCues.Track(this);
+            SwitchRows.Track(this);
             foreach (var box in new[] { PwdProKey, PwdEsu1, PwdEsu2, PwdEsu3 }) KeyFields.Attach(box);
             TxtVersion.Text = "MEM.Zone · v" + Program.Version;
             LstSteps.ItemsSource = _steps;
             LstDeviceSteps.ItemsSource = _steps;
+            FollowAttention();
             if (_settings.OutputHeight >= OutputMinHeight) TxtOutput.Height = _settings.OutputHeight;
             InitDevice();
             InitBuild();
@@ -223,6 +231,9 @@ namespace WindowsUpgradeTool.Gui
         private void FitScreen()
         {
             var area = SystemParameters.WorkArea;
+            // A small or scaled screen wins over the minimum size too.
+            MinWidth = Math.Min(MinWidth, area.Width);
+            MinHeight = Math.Min(MinHeight, area.Height);
             Width = Math.Min(Width, area.Width);
             Height = Math.Min(Height, area.Height);
             Left = area.Left + (area.Width - Width) / 2;
@@ -239,6 +250,7 @@ namespace WindowsUpgradeTool.Gui
                 ShowPage(ResultsConfigured ? Page.Results : Page.ResultsSetup);
             else if (sender == NavBuild && _page != Page.BuildSetup && _page != Page.BuildRunning && _page != Page.BuildReady)
                 ShowPage(BuildPage());
+            else if (sender == NavEsu && _page != Page.Esu) ShowPage(Page.Esu);
         }
 
         private void ShowPage(Page page)
@@ -247,7 +259,8 @@ namespace WindowsUpgradeTool.Gui
             if (page == Page.Status) page = Page.Device;
             _page = page;
             var nav = page == Page.Device ? NavDevice
-                : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults : NavBuild;
+                : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults
+                : page == Page.Esu ? NavEsu : NavBuild;
             if (nav.IsChecked != true) nav.IsChecked = true;
 
             PageDevice.Visibility = Show(page == Page.Device);
@@ -256,14 +269,13 @@ namespace WindowsUpgradeTool.Gui
             PageBuildSetup.Visibility = Show(page == Page.BuildSetup);
             PageBuildRunning.Visibility = Show(page == Page.BuildRunning);
             PageBuildReady.Visibility = Show(page == Page.BuildReady);
+            PageEsu.Visibility = Show(page == Page.Esu);
 
             TxtTitle.Text = page == Page.Device ? "This Device"
-                : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : "Build ISO";
-            BoxTarget.Visibility = BtnMore.Visibility = Show(page == Page.Device);
-            BtnShowLog.Visibility = Show(page == Page.Device);
+                : page == Page.ResultsSetup || page == Page.Results ? "All Devices" : page == Page.Esu ? "ESU and Updates" : "Build ISO";
+            BoxTarget.Visibility = Show(page == Page.Device);
             BoxSearch.Visibility = BtnResultsRefresh.Visibility = Show(page == Page.Results);
             BtnNewBuild.Visibility = Show(page == Page.BuildReady);
-            BtnLastBuild.Visibility = Show(page == Page.BuildSetup && LastBuild() != null);
 
             BoxBuildTarget.Visibility = Show(page == Page.BuildSetup);
             // Every page's default button sits in its main card now.
@@ -274,9 +286,24 @@ namespace WindowsUpgradeTool.Gui
             if (page == Page.ResultsSetup) PrepareResultsSetup();
             if (page == Page.BuildSetup) RefreshBuildSetup();
             if (page == Page.BuildReady) RefreshBuildReady();
+            if (page == Page.Esu) RefreshEsuPage();
         }
 
         private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>
+        /// All Devices' attention count, wherever the results code writes it: a pill when there is one, and in the item's
+        /// name, which is all a screen reader hears of the sidebar.
+        /// </summary>
+        private void FollowAttention() =>
+            DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.TextBlock.TextProperty, typeof(System.Windows.Controls.TextBlock))
+                .AddValueChanged(TxtAttention, (s, e) =>
+                {
+                    int.TryParse(TxtAttention.Text, out var count);
+                    PillAttention.Visibility = Show(count > 0);
+                    System.Windows.Automation.AutomationProperties.SetName(NavResults,
+                        count > 0 ? $"All Devices, {count} need{(count == 1 ? "s" : "")} attention" : "All Devices");
+                });
 
         #endregion
 
@@ -401,9 +428,12 @@ namespace WindowsUpgradeTool.Gui
             Cancellation.Reset();
             SetBusy(true);
             _runStarted = DateTime.Now;
-            RunGlyph.Source = Glyph("GlyphRunning");
+            SetGlyph(RunGlyph, "GlyphRunning");
             TxtStep.Text = "Starting…";
             TxtStepDetail.Text = "";
+            WrapStepDetail(false);
+            TxtCountdown.Visibility = Visibility.Collapsed;
+            PnlOutcomeLogs.Visibility = Visibility.Collapsed;
             TxtElapsed.Text = "";
             _clock.Start();
             _buildRunning = o.Command == Command.PatchIso;
@@ -438,8 +468,19 @@ namespace WindowsUpgradeTool.Gui
         private void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var element in new UIElement[] { PageDevice, PageResultsSetup, PageBuildSetup, PageBuildReady, BoxTarget, BoxBuildTarget, BtnMore, BtnBuild, BtnNewBuild, BtnLastBuild })
+            // Only what starts or changes something: the pages still scroll, and their logs and lists can still be read.
+            // Controls whose IsEnabled is set elsewhere (Scan, Upgrade, Prepare) are disabled through their row or follow
+            // _busy in RenderHero.
+            foreach (var element in new UIElement[]
+                     {
+                         BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
+                         BtnCheckOnly, LstIssues, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
+                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall,
+                     })
                 element.IsEnabled = !busy;
+            // The other pages' own content, inside their scroll viewers.
+            foreach (var page in new[] { PageResultsSetup, PageBuildSetup, PageBuildReady })
+                ((UIElement)page.Content).IsEnabled = !busy;
             UpdateGate();
             RunCard.Visibility = Visibility.Visible;
             // A device command's progress takes the main card's place, with its step circles; the card comes back after.
@@ -495,7 +536,10 @@ namespace WindowsUpgradeTool.Gui
                 case Core.ExitCode.Cancelled:
                     glyph = "GlyphWarning"; title = "Stopped"; detail = StoppedDetail(command); break;
                 case Core.ExitCode.Blocked:
-                    glyph = "GlyphAction"; title = "Blocked"; detail = _lastProblem ?? "Fix the problems shown, then try again."; break;
+                    glyph = "GlyphAction";
+                    title = command == Command.Check || command == Command.Scan || command == Command.Upgrade ? "Can't upgrade yet" : $"{CommandName(command)} couldn't start";
+                    detail = _lastProblem ?? "Fix the problems shown, then try again.";
+                    break;
                 case Core.ExitCode.BiosPasswordNeeded:
                     glyph = "GlyphLock"; title = "The firmware needs its setup password"; detail = _lastProblem ?? ""; break;
                 case Core.ExitCode.FirmwareSetupNeeded:
@@ -513,10 +557,21 @@ namespace WindowsUpgradeTool.Gui
                 title = "Media folder built, not an ISO";
                 detail = (_lastProblem ?? "The ISO couldn't be written.") + " Write ISO on Build ISO makes it without building again.";
             }
-            RunGlyph.Source = Glyph(glyph);
+            SetGlyph(RunGlyph, glyph);
             TxtStep.Text = title;
             TxtStepDetail.Text = detail;
+            WrapStepDetail(true);
             TxtElapsed.Text = "Took " + Words(DateTime.Now - _runStarted);
+            PnlOutcomeLogs.Visibility = Show(glyph == "GlyphProblem");
+            // The bundle holds this device's logs: offered when this run's log is among them, which a build's isn't.
+            BtnOutcomeExport.Visibility = Show(_logFile != null && _logFile.StartsWith(Paths.Logs, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>While a command runs its detail is one line that changes often; how it ended is read in full.</summary>
+        private void WrapStepDetail(bool wrap)
+        {
+            TxtStepDetail.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            TxtStepDetail.TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis;
         }
 
         private static string CommandName(Command c)
@@ -528,9 +583,10 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Upgrade: return "The upgrade";
                 case Command.Cleanup: return "Freeing up space";
                 case Command.Repair: return "Repairing the device";
+                case Command.Esu: return "Installing ESU and updates";
                 case Command.PatchIso: return "The build";
                 case Command.Finish: return "The post-upgrade steps";
-                case Command.Confirm: return "Removing the rollback";
+                case Command.Confirm: return "Deleting the previous Windows";
                 case Command.GoBack: return "Going back";
                 case Command.Unlock: return "Removing the lock";
                 case Command.Share: return "Creating the share";
@@ -554,9 +610,10 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Upgrade: return "Upgrade started";
                 case Command.Cleanup: return "Space freed";
                 case Command.Repair: return "Device repaired";
+                case Command.Esu: return "ESU and updates installed";
                 case Command.PatchIso: return "ISO built";
                 case Command.Finish: return "Post-upgrade steps ran";
-                case Command.Confirm: return "Rollback removed";
+                case Command.Confirm: return "Previous Windows deleted";
                 case Command.GoBack: return "Going back to the previous Windows";
                 case Command.Unlock: return "Lock removed";
                 case Command.Share: return "Share created";
@@ -578,6 +635,9 @@ namespace WindowsUpgradeTool.Gui
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock) MarkChecksStale();
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
+            // update-iso changed the ISO's ESU updates: they're checked again.
+            if (command == Command.UpdateIso) _esuCheckFor = null;
+            if (command == Command.Esu) RefreshEsuPage();
             if (command == Command.UpdateBoot || command == Command.UpdateIso) RefreshBuildReady();
             if (command == Command.WriteIso)
             {
@@ -599,6 +659,11 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnCancel_Click(object sender, RoutedEventArgs e)
         {
+            // A build is mostly downloads and image work: one click shouldn't throw it away. It may end while the sheet is open.
+            if (_runCommand == Command.PatchIso
+                && (!SheetWindow.Ask(this, "Stop the build?", "Downloads are kept.", "Stop Build", SheetRole.Destructive, Glyph("GlyphWarning"), cancel: "Keep Building")
+                    || !_busy))
+                return;
             if (!Cancellation.Request(out var message))
             {
                 AppendOutput(message);
@@ -618,11 +683,24 @@ namespace WindowsUpgradeTool.Gui
             PnlDetails.Visibility = Show(open);
             TglDetails.Content = open ? "Hide Details" : "Show Details";
             FitRunCard();
-            // As in the mockup: the build's own lists fold away while the output is open.
-            TglSteps.IsChecked = TglThisBuild.IsChecked = !open;
         }
 
-        private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => Open(_logFile ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"));
+        private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => ShowLogs(_logFile);
+
+        /// <summary>
+        /// This device's logs in the log reader: the last run's, the tool's, Setup's and SetupDiag's, with <paramref name="select"/>
+        /// shown first.
+        /// </summary>
+        private void ShowLogs(string select)
+        {
+            var logs = new List<KeyValuePair<string, string>>();
+            // A build's or ISO update's log sits beside its ISO, not in the work folder.
+            if (!string.IsNullOrEmpty(_logFile) && File.Exists(_logFile)) logs.Add(new KeyValuePair<string, string>("Last run: " + Path.GetFileName(_logFile), _logFile));
+            var tempDrive = WinSetup.RecordedTempDrive();
+            foreach (var log in LogBundle.Viewable(new[] { Paths.Logs }.Concat(WinSetup.SetupFolders(tempDrive).Select(f => Path.Combine(f, @"Sources\Panther")))))
+                if (!logs.Any(l => string.Equals(l.Value, log.Value, StringComparison.OrdinalIgnoreCase))) logs.Add(log);
+            LogWindow.Open(this, "Logs · " + Environment.MachineName, logs, select ?? _logFile);
+        }
 
         private void BeginStep(string name, int parts)
         {
@@ -770,10 +848,12 @@ namespace WindowsUpgradeTool.Gui
                 bool current = _busy && name == _stepName;
                 bool stopped = !_busy && name == _stoppedStep;
                 bool done = _stepTook.ContainsKey(name) && !current;
+                var glyph = current ? "GlyphRunning" : stopped ? StoppedGlyph() : done ? "GlyphPassed" : "GlyphWaiting";
                 _steps.Add(new StepRow
                 {
                     Name = name,
-                    Glyph = Glyph(current ? "GlyphRunning" : stopped ? StoppedGlyph() : done ? "GlyphPassed" : "GlyphWaiting"),
+                    Glyph = Glyph(glyph),
+                    Status = GlyphWord(glyph),
                     // A step the plan arrived after ran unseen: no time.
                     Took = done ? (_stepTook[name] > TimeSpan.Zero ? Clock(_stepTook[name]) : "") : current ? Clock(DateTime.Now - _stepStarted) : "",
                     Weight = current || stopped ? FontWeights.SemiBold : FontWeights.Normal,
@@ -796,6 +876,29 @@ namespace WindowsUpgradeTool.Gui
         #region Shared helpers
 
         public static ImageSource Glyph(string key) => (ImageSource)Application.Current.FindResource(key);
+
+        /// <summary>A status glyph, with the word a screen reader says for it.</summary>
+        private static void SetGlyph(System.Windows.Controls.Image image, string key)
+        {
+            image.Source = Glyph(key);
+            System.Windows.Automation.AutomationProperties.SetName(image, GlyphWord(key));
+        }
+
+        private static string GlyphWord(string key)
+        {
+            switch (key)
+            {
+                case "GlyphPassed": return "Passed";
+                case "GlyphProblem": return "Problem";
+                case "GlyphWarning": return "Warning";
+                case "GlyphAction": return "Needs action";
+                case "GlyphRunning": return "In progress";
+                case "GlyphWaiting": return "Not started";
+                case "GlyphLock": return "Locked";
+                case "GlyphRolledBack": return "Went back";
+                default: return "Information";
+            }
+        }
 
         private static string Clock(TimeSpan t) =>
             t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";

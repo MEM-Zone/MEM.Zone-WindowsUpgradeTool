@@ -24,6 +24,8 @@ namespace WindowsUpgradeTool.Gui
         public string Method => Status.Method;
         public string Updated { get; set; }
         public string Summary => string.Join(" · ", new[] { Label, Build }.Where(p => !string.IsNullOrEmpty(p)));
+        /// <summary>What a screen reader says for a row it hasn't drawn yet, instead of the type's name.</summary>
+        public override string ToString() => Computer;
     }
 
     /// <summary>
@@ -38,9 +40,40 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Set while the share sheet's command runs: the location to use when it succeeds.</summary>
         private string _pendingShare;
 
-        private bool ResultsConfigured => !string.IsNullOrEmpty(_settings.ResultsFolder);
+        private bool ResultsConfigured => !string.IsNullOrEmpty(_settings.ResultsFolder) || KitResultShare.Length > 0;
 
-        private string ResultsRoot => _settings.ResultsFolder;
+        /// <summary>The location chosen here, else the one the build beside the tool sends its devices' results to.</summary>
+        private string ResultsRoot => !string.IsNullOrEmpty(_settings.ResultsFolder) ? _settings.ResultsFolder : KitResultShare;
+
+        /// <summary>Nothing was chosen here: All Devices reads where the build beside the tool sends results, without remembering it.</summary>
+        private bool ResultsFromKit => string.IsNullOrEmpty(_settings.ResultsFolder) && KitResultShare.Length > 0;
+
+        private List<MediaManifest> _kitBuilds;
+
+        /// <summary>
+        /// The builds beside the tool (ISOs with their manifest), newest first: the kit it was started from. Read once, as
+        /// the tool may run from a slow share.
+        /// </summary>
+        private List<MediaManifest> KitBuilds => _kitBuilds ?? (_kitBuilds = ReadKitBuilds());
+
+        private static List<MediaManifest> ReadKitBuilds()
+        {
+            try
+            {
+                return Directory.GetFiles(ExeDir, "*.iso").Where(iso => File.Exists(iso + PackageIndex.ManifestSuffix))
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .Select(iso => ReadShared<MediaManifest>(iso + PackageIndex.ManifestSuffix)).Where(m => m != null).ToList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return new List<MediaManifest>();
+            }
+        }
+
+        private string KitResultShare => KitBuilds.Select(m => m.ResultShare).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "";
+
+        /// <summary>"Win10" or "Win11" when exactly one build sits beside the tool: the device is most likely meant for it.</summary>
+        private string KitTarget => KitBuilds.Count == 1 ? Targets.FromStored(KitBuilds[0].Target).ToString() : null;
 
         private void InitResults()
         {
@@ -56,9 +89,9 @@ namespace WindowsUpgradeTool.Gui
             CmbResultsUsb.ItemsSource = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady)
                 .Select(d => new ComboBoxItem { Content = $"{d.Name.TrimEnd('\\')} {d.VolumeLabel} · {Text.Gb(d.AvailableFreeSpace)} free", Tag = d.Name }).ToList();
             CmbResultsUsb.SelectedIndex = CmbResultsUsb.Items.Count > 0 ? 0 : -1;
-            switch (_settings.ResultsKind)
+            switch (ResultsFromKit ? KindShare : _settings.ResultsKind)
             {
-                case KindShare: RbResultsShare.IsChecked = true; TxtSharePath.Text = _settings.ResultsFolder ?? ""; break;
+                case KindShare: RbResultsShare.IsChecked = true; TxtSharePath.Text = ResultsRoot ?? ""; break;
                 case KindUsb: RbResultsUsb.IsChecked = true; break;
                 default: RbResultsTool.IsChecked = true; break;
             }
@@ -106,7 +139,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 if (!(CmbResultsUsb.SelectedItem is ComboBoxItem usb))
                 {
-                    Problem("Plug in the USB drive", "No USB drive is ready. Plug it in, then choose it here.");
+                    Problem("Plug in the USB stick", "No USB stick is ready. Plug it in, then choose it here.");
                     return;
                 }
                 folder = Path.Combine((string)usb.Tag, "Results");
@@ -199,7 +232,8 @@ namespace WindowsUpgradeTool.Gui
         {
             if (!ResultsConfigured) return;
             var root = ResultsRoot;
-            TxtLocKind.Text = "Results location · " + (_settings.ResultsKind == KindShare ? "network share" : _settings.ResultsKind == KindUsb ? "USB drive" : "next to the tool");
+            TxtLocKind.Text = "Results location · " + (ResultsFromKit ? "named by the build beside the tool"
+                : _settings.ResultsKind == KindShare ? "network share" : _settings.ResultsKind == KindUsb ? "USB stick" : "next to the tool");
             TxtLocPath.Text = root;
             TxtLocAccess.Text = "Reading…";
             try
@@ -234,17 +268,21 @@ namespace WindowsUpgradeTool.Gui
             SegAll.Content = $"All {_devices.Count}";
             SegAttention.Content = $"Needs Attention {_devices.Count(d => d.Group == StatusGroup.Attention)}";
             SegReady.Content = $"Ready {_devices.Count(d => d.Group == StatusGroup.Ready)}";
+            SegUpgrading.Content = $"Upgrading {_devices.Count(d => d.Status == "InProgress")}";
             SegUpgraded.Content = $"Upgraded {_devices.Count(d => d.Group == StatusGroup.Upgraded)}";
             var search = TxtSearch.Text.Trim();
             var shown = _devices
                 .Where(d => SegAll.IsChecked == true || (SegAttention.IsChecked == true && d.Group == StatusGroup.Attention)
-                            || (SegReady.IsChecked == true && d.Group == StatusGroup.Ready) || (SegUpgraded.IsChecked == true && d.Group == StatusGroup.Upgraded))
+                            || (SegReady.IsChecked == true && d.Group == StatusGroup.Ready) || (SegUpgrading.IsChecked == true && d.Status == "InProgress")
+                            || (SegUpgraded.IsChecked == true && d.Group == StatusGroup.Upgraded))
                 .Where(d => search.Length == 0 || d.Computer.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)
                 .OrderBy(d => d.Group).ThenBy(d => d.Computer, StringComparer.OrdinalIgnoreCase)
                 .Select(d => new DeviceRow { Status = d, Glyph = Glyph(StatusGlyph(d.Status)), Updated = Ago(d.UpdatedUtc) })
                 .ToList();
             LstDevices.ItemsSource = shown;
-            TxtNoDevices.Text = _devices.Count == 0 ? "No device has reported yet." : shown.Count == 0 ? "No device matches." : "";
+            TxtNoDevices.Text = _devices.Count == 0
+                ? "No device has reported yet. Devices report here when the tool runs from a build that names this location (Build ISO › On Each Device)."
+                : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
             TxtResultsHint.Text = shown.Count > 0 ? "Select a device to see what happened" : "";
             // Selecting opens the device; nothing selected clears the pane.
@@ -347,12 +385,17 @@ namespace WindowsUpgradeTool.Gui
             }
             Add("Status", status.Label);
             Add(failed ? "Error" : "Setup result", result?.SetupExitCode);
-            Add(failed ? "What happened" : "Detail", status.Detail);
+            // A blocked device's detail is its stops' titles, written for the command line; the window says them in its own words.
+            var stops = readiness != null && status.Status == "Blocked"
+                ? (readiness.Checks ?? new List<ReadinessCheck>()).Where(c => c?.Severity == nameof(Severity.Stop)).Select(c => CheckWords.For(c)).ToList()
+                : new List<CheckResult>();
+            Add(failed ? "What happened" : "Detail", stops.Count > 0 ? string.Join("; ", stops.Select(c => c.Title)) : status.Detail);
             Add("Method", status.Method);
             if (failed) Add("Next step", $"Fix the cause on {computer} (the SetupDiag summary in the logs names it), then remove the lock there and try again.");
-            if (readiness != null && status.Status == "Blocked")
-                foreach (var stop in (readiness.Checks ?? new List<ReadinessCheck>()).Where(c => c?.Severity == nameof(Severity.Stop)))
-                    Add("Problem", $"{stop.Title}. {stop.Detail}");
+            foreach (var stop in stops)
+                Add("Problem", stop.Detail.Length > 0 ? $"{stop.Title}. {stop.Detail}" : stop.Title);
+            // The fixes the problems name are buttons in the tool on that device, not here.
+            if (stops.Count > 0) Add("Next step", $"Open Windows Upgrade Tool on {computer}: its This Device page offers each fix.");
             LstDetailFacts.ItemsSource = facts;
 
             SecDetailLock.Visibility = Show(UpgradeLock.Locks(result?.Outcome) && status.Status != "Ready" && status.Status != "Blocked");
@@ -364,7 +407,9 @@ namespace WindowsUpgradeTool.Gui
             var logs = await Task.Run(() => LogBundle.Viewable(new[] { folder }));
             if (_detailComputer != computer) return;
             CmbDetailLogs.ItemsSource = logs;
-            CmbDetailLogs.SelectedIndex = CmbDetailLogs.Items.Count > 0 ? 0 : -1;
+            // SetupDiag's summary names why an upgrade failed: it's the log to read first.
+            int summary = logs.FindIndex(l => string.Equals(Path.GetFileName(l.Value), "SetupDiagResults.xml", StringComparison.OrdinalIgnoreCase));
+            CmbDetailLogs.SelectedIndex = summary >= 0 ? summary : CmbDetailLogs.Items.Count > 0 ? 0 : -1;
             if (CmbDetailLogs.Items.Count == 0) TxtDetailLog.Text = "This device hasn't copied any logs here.";
             PnlDeviceDetail.Visibility = Visibility.Visible;
             PnlDeviceDetail.ScrollToTop();
@@ -408,7 +453,8 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnOpenDetailLog_Click(object sender, RoutedEventArgs e)
         {
-            if (CmbDetailLogs.SelectedItem is KeyValuePair<string, string> log) Open(log.Value);
+            if (CmbDetailLogs.SelectedItem is KeyValuePair<string, string> log)
+                LogWindow.Open(this, "Logs · " + _detailComputer, (List<KeyValuePair<string, string>>)CmbDetailLogs.ItemsSource, log.Value);
         }
 
         private void BtnDeviceExport_Click(object sender, RoutedEventArgs e) => ExportDevice(_detailComputer);

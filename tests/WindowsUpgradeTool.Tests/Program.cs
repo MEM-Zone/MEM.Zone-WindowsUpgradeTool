@@ -224,6 +224,21 @@ namespace WindowsUpgradeTool.Tests
                 "facts that couldn't be read add no checks");
         }
 
+        public static void TempDriveChosenWhenShort()
+        {
+            var gb = Thresholds.GiB;
+            var drives = new[]
+            {
+                new DriveSpace { Letter = "D:\\", FreeBytes = 60 * gb, Fixed = true },
+                new DriveSpace { Letter = "E", FreeBytes = 200 * gb, Fixed = true, External = true },
+                new DriveSpace { Letter = "F", FreeBytes = 90 * gb, Fixed = true },
+                new DriveSpace { Letter = "G", FreeBytes = 500 * gb, Fixed = false },
+            };
+            Assert.True(Health.ChooseTempDrive(Thresholds.IsoLaneFreeBytes, drives) == null, "C: has enough: none");
+            Assert.Equal("F", Health.ChooseTempDrive(5 * gb, drives), "internal fixed drive with the most room; USB and removable left out");
+            Assert.True(Health.ChooseTempDrive(5 * gb, new[] { new DriveSpace { Letter = "D", FreeBytes = 10 * gb, Fixed = true } }) == null, "too little anywhere: none");
+        }
+
         public static void HealthRules()
         {
             var csv = "\"SeShutdownPrivilege\",\"Herunterfahren des Systems\",\"Deaktiviert\"\r\n\"SeBackupPrivilege\",\"x\",\"y\"\r\n";
@@ -921,6 +936,47 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(problem.Contains("cumulative"), "no Year 1 at all");
         }
 
+        public static void LogLinesReadBothFormats()
+        {
+            var entries = LogLines.Parse(new[]
+            {
+                "2026-11-24 16:27:15 [STEP] Run Setup",
+                "2026-11-24 17:53:43 [ERROR] Setup failed (0x80070522) — A required privilege isn't held",
+                "System.IO.IOException: boom",
+                "   at X.Y()",
+                "",
+                "2026-11-24 17:52:53, Error                 SP     CMountWIM::DoExecute: Failed to mount WIM file C:\\$WINDOWS.~BT\\Sources\\SafeOS\\winre.wim. Error 0x80070522[gle=0x00000522]",
+                "2019-05-29 07:53:19, Error      [0x0808fe] MIG    Plugin {0b23}: TableTextServiceMig!ApplySuccess() remove HKLM Registries error",
+                "[1492] ImageUnmarshallHandle: Reconstituting wim at C:\\x.wim.",
+                "2019-05-28 17:44:03, Info                  SP     Committing WIM changes",
+                "2026-11-24 16:27:15 [DEBUG] > setup.exe /Auto Upgrade",
+            });
+            Assert.Equal(7, entries.Count, "a stack continues the tool's line; Setup's untimed line is its own");
+            Assert.Equal(LogLevel.Step, entries[0].Level, "step");
+            Assert.True(entries[1].Level == LogLevel.Error && entries[1].Message.Contains("at X.Y()"), "stack joined to the error");
+            Assert.True(entries[2].Source == "SP" && entries[2].Message.StartsWith("CMountWIM::DoExecute"), "Setup's component and message");
+            Assert.True(entries[3].Source == "MIG" && entries[3].Level == LogLevel.Error, "component after a hex tag");
+            Assert.True(entries[4].Level == LogLevel.Detail && entries[4].Time == entries[3].Time, "untimed Setup line takes the time before it");
+            Assert.Equal(LogLevel.Detail, entries[6].Level, "debug is detail");
+            Assert.Equal(6, entries[2].Line, "line numbers count blank lines");
+            Assert.Equal("80070522,00000522", string.Join(",", LogLines.Codes(entries[2].Message).Select(c => c.ToString("X8"))), "codes in a line, once each");
+        }
+
+        public static void EsuRefreshSaysWhatTheIsoCarries()
+        {
+            var carried = new List<PackageEntry>
+            {
+                new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5068781", Ubr = 6575 },
+                new PackageEntry { Role = PackageRoles.LatestDotNet, Kb = "5066129" },
+            };
+            Assert.Equal("KB5068781 (19045.6575) and .NET KB5066129", EsuRefresh.Describe(carried), "both, with the level");
+            Assert.Equal("None on the ISO", EsuRefresh.Describe(new List<PackageEntry>()), "none");
+            Assert.Equal("Up to date", EsuRefresh.Status(carried, "5068781", "5066129"), "same KBs");
+            Assert.Equal("Up to date", EsuRefresh.Status(carried, null, null), "nothing in the Catalog is nothing newer");
+            Assert.Equal("Newer from Microsoft: KB5072653", EsuRefresh.Status(carried, "5072653", "5066129"), "newer cumulative");
+            Assert.Equal("Newer from Microsoft: KB5072653 and .NET KB5070000", EsuRefresh.Status(new List<PackageEntry>(), "5072653", "5070000"), "an ISO without them");
+        }
+
         public static void EsuRefreshSwapsNewerUpdates()
         {
             var onMedia = new PackageIndex
@@ -995,6 +1051,9 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(repair.Error == null && repair.Command == Command.Repair && repair.TempDrive == "D", "repair on its own");
             Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/SkipRepair" }).SkipRepair, "upgrade without the repair");
             Assert.True(CommandLine.Parse(new[] { "check", "/ISO", "a.iso", "/SkipRepair" }).Error.Contains("upgrade"), "/SkipRepair is upgrade's");
+            var esu = CommandLine.Parse(new[] { "esu", "/EsuYear", "2", "/NoDotNet", "/Yes" });
+            Assert.True(esu.Error == null && esu.Command == Command.Esu && esu.EsuYear == 2 && esu.NoDotNet, "esu needs no ISO and takes /EsuYear");
+            Assert.True(CommandLine.Parse(new[] { "esu", "/ISO", "kit.iso" }).Error == null, "esu from a build");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/NoCatalog" }).Error.Contains("/MsuFolder"), "offline needs folder");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/EsuYear", "2" }).Error.Contains("/Esu"), "year needs /Esu");
             var patch = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a", "/Out", "o", "/Esu", "/EsuYear", "3", "/ResultShare", @"\\srv\results" });
@@ -2013,6 +2072,234 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(cmd.Contains(">\"C:\\t\\exitcode.txt\" echo %errorlevel%"), "exit code written, redirect first");
             Assert.True(cmd.Contains("if not exist \"E:\\setup.exe\"") && cmd.Contains("echo missing"), "SYSTEM without the media says so");
             Assert.True(cmd.IndexOf("cd /d \"E:\\\"", System.StringComparison.Ordinal) > 0, "runs from the media");
+        }
+
+        // ---- Window wording for checks ----
+
+        private static readonly string[] CheckWordsBanned =
+            { "WindowsUpgradeTool ", "prepare-win11", "patch-iso", "cleanup'", "MBR2GPT", "GVLK", "LCU", "SafeOS", "DISM", "KMS", "GiB", "SYSTEM", " lane" };
+
+        /// <summary>Every variant of every check Preflight and Win11Rules emit.</summary>
+        private static List<CheckResult> CheckWordsSamples()
+        {
+            var all = new List<CheckResult>();
+            var today = new DateTime(2026, 11, 18);
+            void Add(DeviceFacts d, MediaFacts m, PreflightOptions o = null)
+            {
+                o = o ?? new PreflightOptions();
+                o.Today = today;
+                all.AddRange(Preflight.Evaluate(d, m, o).Checks);
+            }
+            DeviceFacts Tweaked(Action<DeviceFacts> change, string edition = "Professional", int build = 19044, int ubr = 2006)
+            {
+                var d = Device(edition, build, ubr);
+                change(d);
+                return d;
+            }
+            MediaFacts TweakedMedia(Action<MediaFacts> change)
+            {
+                var m = Media();
+                change(m);
+                return m;
+            }
+            PreflightOptions Win11(string key = null) => new PreflightOptions { Target = Target.Win11, HomeProKey = key };
+
+            Add(Device(), Media());
+            Add(Tweaked(d => d.IsAdmin = false), Media());
+            Add(Device(), Media(), new PreflightOptions { InProgress = "Started 2026-11-18T10:00:00Z (Iso lane)." });
+            Add(Device(), Media(), new PreflightOptions { Lock = new UpgradeLock { LockedUtc = "2026-11-16T11:46:05Z", Outcome = "RolledBack", Detail = "Setup rolled back." } });
+            Add(Tweaked(d => d.InstallationType = "Server"), Media());
+            Add(Device(build: 22631), Media());
+            Add(Win11Device(build: 22631), Win11Media(), Win11());
+            Add(Device(build: 9600), Media());
+            Add(Device(build: 19046), Media());
+            Add(Win11Device(build: 18363), Win11Media(), Win11());
+            Add(Win11Device(build: 19044, ubr: 1000), Win11Media(), Win11());
+
+            // Editions and lanes, both targets.
+            Add(Device("Education"), Media());
+            Add(Device("Core"), Media(), new PreflightOptions { HomeProKey = HomeKey });
+            Add(Device("Enterprise", 18363), Media());
+            Add(Device("EnterpriseS", 19044, 5000), Media());
+            Add(Device("Professional", 19044, 2006), Media(enablement: true));
+            Add(Tweaked(d => d.PendingFileRename = true, build: 19045, ubr: 6575), TweakedMedia(m => m.EsuKeyOnMedia = false));
+            Add(Win11Device("Core"), Win11Media(), Win11(HomeKey));
+            Add(Win11Device("Professional"), Win11Media(), Win11());
+            Add(Win11Device("Enterprise"), Win11Media(), Win11());
+            Add(Win11Device("EnterpriseS", 19044, 6456), Win11Media(), Win11());
+
+            // Media.
+            Add(Device(), null);
+            Add(Device(), new MediaFacts { LoadError = "The file isn't an ISO." });
+            Add(Device(), TweakedMedia(m => m.ManifestSummary = "19045.6575, built 2026-11-18T10:00:00Z, 3 updates"));
+            Add(Device(), TweakedMedia(m => m.HashMatches = false));
+            Add(Device(), TweakedMedia(m => { m.HashMatches = null; m.IsFolder = true; }));
+            Add(Device(), TweakedMedia(m => { m.HashMatches = null; m.ManifestSummary = null; }));
+            Add(Device(), Win11Media());
+            Add(Tweaked(d => d.Architecture = "x86", build: 19045, ubr: 6456), Media());
+            Add(Device(), TweakedMedia(m => m.HasSetupExe = false));
+            Add(Device(), TweakedMedia(m => m.Images.RemoveAll(i => i.EditionId == "Professional")));
+            Add(Tweaked(d => d.Architecture = "x86"), Media());
+            Add(Device(), TweakedMedia(m => m.Images.ForEach(i => i.Build = 19044)));
+            Add(Tweaked(d => d.UiLanguage = "de-DE"), Media());
+            Add(Device(), TweakedMedia(m => m.Images.ForEach(i => i.DefaultLanguage = null)));
+            var older = Win11Media();
+            older.Images.ForEach(i => i.Build = 26100);
+            Add(Win11Device(), older, Win11());
+
+            // ESU.
+            Add(Device(), TweakedMedia(m => m.EsuKeyOnMedia = false));
+            Add(Device(), TweakedMedia(m => { m.HasBaseLcuPackage = false; m.Images.ForEach(i => i.SpBuild = 5000); }));
+            Add(Tweaked(d => d.EsuEndpointReachable = false), Media());
+            Add(Device(), TweakedMedia(m => m.EsuYears = 1));
+
+            // Keys and activation.
+            Add(Device("Core"), Media(), new PreflightOptions { CheckOnly = true });
+            Add(Device("Core"), Media());
+            Add(Device("Core"), Media(), new PreflightOptions { HomeProKey = "ABC" });
+            Add(Tweaked(d => { d.LicenseChannel = "Retail"; d.KmsReachable = false; }), Media());
+
+            // Space, temporary files, restarts, power, security products.
+            Add(Tweaked(d => d.SystemFreeBytes = Thresholds.GiB), Media());
+            Add(Device(), Media(), new PreflightOptions { TempDrive = "E", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveType = DriveType.Removable });
+            Add(Device(), Media(), new PreflightOptions { TempDrive = "Z", TempDriveFreeBytes = 100L * Thresholds.GiB, TempDriveType = DriveType.Network });
+            Add(Device(), Media(), new PreflightOptions { TempDrive = "D", TempDriveFreeBytes = Thresholds.GiB, TempDriveType = DriveType.Fixed });
+            Add(Tweaked(d => d.RebootPendingCbs = true), Media());
+            Add(Tweaked(d => { d.PendingFileRename = true; d.Uptime = TimeSpan.FromHours(2); }), Media());
+            Add(Tweaked(d => { d.VolumeDirty = true; d.Uptime = TimeSpan.FromDays(40); }), Media());
+            Add(Tweaked(d => d.PendingFileRename = true), Media());
+            Add(Tweaked(d => { d.SetupRunning = true; d.HasBattery = true; d.OnAc = false; d.BitLockerOn = true; }), Media());
+            Add(Tweaked(d => { d.ThirdPartyAntivirus = new List<string> { "Contoso AV" }; d.ThirdPartyEncryption = "Sophos SafeGuard"; }), Media());
+            Add(Tweaked(d => d.ThirdPartyEncryption = "Sophos SafeGuard"), Media(), new PreflightOptions { ReflectDrivers = @"D:\Drivers" });
+
+            // What can make Setup fail.
+            Add(Tweaked(d =>
+            {
+                d.MissingPrivileges = new List<string> { "SeBackupPrivilege" };
+                d.DisabledServices = new List<string> { "WIMMount" };
+                d.UpgradeLeftovers = new List<string> { @"C:\$WINDOWS.~BT" };
+                d.SystemPartitionFreeBytes = 5L * 1024 * 1024;
+                d.SystemPartitionEfi = true;
+                d.ExternalDrives = new List<string> { "F:" };
+                d.DriverProblems = Enumerable.Range(1, 7).Select(i => "Device " + i).ToList();
+                d.ProfileProblems = new List<string> { "S-1-5-21-1 has no profile folder" };
+                d.DiskFailurePredicted = true;
+            }), Media());
+            Add(Tweaked(d => { d.SystemPartitionFreeBytes = 5L * 1024 * 1024; d.SystemPartitionEfi = false; }), Media());
+
+            // Windows 11 hardware.
+            Add(Tweaked(d => d.Win11 = null, build: 19045, ubr: 6456), Win11Media(), Win11());
+            Add(Tweaked(d => d.Win11 = CapableHardware()), Media());
+            foreach (var change in new Action<Win11Facts>[]
+            {
+                f => { },
+                f => f.TpmFound = null,
+                f => f.TpmFound = false,
+                f => f.TpmMajorVersion = 0,
+                f => f.TpmMajorVersion = 1,
+                f => f.TpmEnabled = false,
+                f => f.TpmReady = false,
+                f => { f.Uefi = false; f.SystemDiskGpt = false; },
+                f => f.SecureBootCapable = false,
+                f => f.SecureBootOn = false,
+                f => { f.SecureBootOn = null; f.SystemDiskGpt = null; f.Sse42 = null; },
+                f => { f.Is64Bit = false; f.LogicalProcessors = 1; f.CpuModel = 60; f.Sse42 = false; },
+                f => { f.InstalledRamBytes = 2 * Thresholds.GiB; f.SystemDriveBytes = 50 * Thresholds.GiB; },
+                f => f.SystemDriveBytes = 64 * Thresholds.GiB - 1,
+            })
+                all.AddRange(Win11Rules.Checks(Tweak(change)));
+            return all;
+        }
+
+        public static void CheckWordsCoverEveryIdInTheSource()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "src", "WindowsUpgradeTool", "Core", "Preflight.cs"))) dir = dir.Parent;
+            Assert.True(dir != null, "the sources are found above " + AppContext.BaseDirectory);
+            var core = Path.Combine(dir.FullName, "src", "WindowsUpgradeTool", "Core");
+            var ids = new[] { "Preflight.cs", "Win11Rules.cs" }
+                .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(core, f)), "(?<![.\\w])[Aa]dd\\(\"([a-z0-9-]+)\",")
+                    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value))
+                .Distinct().OrderBy(i => i, StringComparer.Ordinal).ToList();
+            Assert.Equal(string.Join(",", CheckWords.Ids.OrderBy(i => i, StringComparer.Ordinal)), string.Join(",", ids), "ids with window wording");
+        }
+
+        public static void CheckWordsSamplesReachEveryId()
+        {
+            var seen = CheckWordsSamples().Select(c => c.Id).Distinct().ToList();
+            var missing = CheckWords.Ids.Except(seen).ToList();
+            Assert.True(missing.Count == 0, "ids without a sample: " + string.Join(", ", missing));
+            var unknown = seen.Except(CheckWords.Ids).ToList();
+            Assert.True(unknown.Count == 0, "ids CheckWords doesn't list: " + string.Join(", ", unknown));
+        }
+
+        public static void CheckWordsAreFreeOfCommandsAndJargon()
+        {
+            foreach (var check in CheckWordsSamples())
+            {
+                var words = CheckWords.For(check);
+                var text = words.Title + "\n" + words.Detail;
+                var at = $"{check.Id} '{check.Title}' -> '{words.Title}' / '{words.Detail}'";
+                Assert.True(words.Id == check.Id && words.Severity == check.Severity, "id and severity kept, so the fix stays: " + at);
+                Assert.True(!string.IsNullOrWhiteSpace(words.Title), "a title: " + at);
+                Assert.True(!words.Title.EndsWith(".", StringComparison.Ordinal), "the title is a heading (the main card adds the full stop): " + at);
+                Assert.True(!System.Text.RegularExpressions.Regex.IsMatch(text, @"(^|\s|\()/[A-Za-z]"), "no command-line switch: " + at);
+                Assert.True(!System.Text.RegularExpressions.Regex.IsMatch(text, @"KB\d"), "no KB numbers: " + at);
+                foreach (var banned in CheckWordsBanned)
+                    Assert.True(text.IndexOf(banned, StringComparison.Ordinal) < 0, $"no '{banned.Trim()}': " + at);
+                Assert.True(text.IndexOf("ESU", StringComparison.Ordinal) < 0 || text.IndexOf("Extended Security Updates", StringComparison.Ordinal) >= 0,
+                    "ESU is spelled out: " + at);
+            }
+        }
+
+        public static void CheckWordsPinTheExamples()
+        {
+            CheckResult Words(string id, DeviceFacts d, MediaFacts m, PreflightOptions o = null) => CheckWords.For(Evaluate(d, m, o).Checks.Single(c => c.Id == id));
+            var low = Device();
+            low.SystemFreeBytes = Thresholds.GiB;
+            var disk = Words("disk", low, Media());
+            Assert.Equal($"Use {CheckFixes.Label(CheckFix.FreeUpSpace)} to make room on C:. Setup's temporary files go on another drive inside this device by themselves once one has 20 GB free.", disk.Detail, "disk");
+            Assert.True(disk.Title.StartsWith("Not enough free space on C: (1.0 GB free", StringComparison.Ordinal), "sizes kept: " + disk.Title);
+            Assert.Equal(CheckFix.FreeUpSpace, CheckFixes.For(disk), "the fix stays");
+
+            var off = CheckWords.For(Win11Rules.Checks(Tweak(f => f.TpmEnabled = false)).Single(c => c.Id == "tpm"));
+            Assert.Equal($"{CheckFixes.Label(CheckFix.EnableTpm)} switches it on; someone may need to confirm at the next start.", off.Detail, "TPM off");
+
+            var encrypted = Device();
+            encrypted.ThirdPartyEncryption = "Sophos SafeGuard";
+            var encryption = Words("encryption", encrypted, Media());
+            Assert.True(encryption.Detail.EndsWith($"{CheckFixes.Label(CheckFix.ChooseDrivers)} with the vendor's driver folder, or decrypt the disk first.", StringComparison.Ordinal),
+                "encryption: " + encryption.Detail);
+            Assert.Equal("Disk encrypted by Sophos SafeGuard", encryption.Title, "names kept");
+
+            Assert.Equal("Home becomes Pro 22H2", Words("edition", Device("Core"), Media(), new PreflightOptions { HomeProKey = HomeKey }).Title, "Home");
+            Assert.Equal("Pro stays Pro, moves to 22H2", Words("edition", Device(), Media()).Title, "Pro");
+            Assert.Equal("Quick upgrade, one restart", Words("lane", Device("Professional", 19044, 2006), Media(enablement: true)).Title, "fast lane");
+
+            var offline = Device();
+            offline.KmsReachable = false;
+            var kms = Words("kms", offline, Media());
+            Assert.Equal("Can't reach the activation server", kms.Title, "activation server");
+            Assert.Equal("Windows activates once on the company network or VPN.", kms.Detail, "activation server detail");
+
+            var running = Words("inprogress", Device(), Media(), new PreflightOptions { InProgress = "Started 2026-11-18T10:00:00Z (Iso lane): Setup failed." });
+            Assert.True(running.Detail.StartsWith("Started 2026-11-18T10:00:00Z: Setup failed. Let it finish", StringComparison.Ordinal), "when it started is kept: " + running.Detail);
+        }
+
+        public static void CheckWordsKeepTextTheyDontKnow()
+        {
+            var future = new CheckResult("future", Severity.Warn, "Something new", "Run /Fix later.");
+            Assert.True(ReferenceEquals(future, CheckWords.For(future)), "an unknown id keeps its words");
+            var older = new CheckResult("disk", Severity.Stop, "Low disk", "Older wording.");
+            Assert.Equal("Low disk", CheckWords.For(older).Title, "older wording kept");
+            var renamed = new CheckResult("uefi", Severity.Stop, "Boot mode is legacy", "Older wording.");
+            Assert.True(ReferenceEquals(renamed, CheckWords.For(renamed)), "a known id with another title keeps its words");
+            Assert.Equal(null, CheckWords.For(new CheckResult("os", Severity.Stop, null, null)).Title, "no title, no crash");
+            Assert.Equal("Not running as administrator", CheckWords.For(new CheckResult("admin", Severity.Stop, "Not elevated", "")).Title, "admin");
+
+            var stored = CheckWords.For(new ReadinessCheck { Id = "kms", Severity = "Warn", Title = "No KMS host reachable", Detail = "No answer." });
+            Assert.True(stored.Severity == Severity.Warn && stored.Title == "Can't reach the activation server", "from readiness.json: " + stored.Title);
+            Assert.Equal("", CheckWords.For(new ReadinessCheck()).Detail, "an empty record");
         }
     }
 }

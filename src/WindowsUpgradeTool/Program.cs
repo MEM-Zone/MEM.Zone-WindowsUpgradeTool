@@ -123,6 +123,8 @@ namespace WindowsUpgradeTool
                         return CleanupFlow.Run(log);
                     case Command.Repair:
                         return RepairFlow.Run(o, log);
+                    case Command.Esu:
+                        return EsuFlow.Run(o, log);
                     case Command.PatchIso:
                         return PatchIsoFlow.Run(o, log);
                     case Command.UpdateBoot:

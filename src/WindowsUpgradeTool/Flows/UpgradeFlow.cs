@@ -17,9 +17,15 @@ namespace WindowsUpgradeTool.Flows
             // Setup runs with the media as its working folder: a relative driver path must be made absolute here.
             var reflect = o.ReflectDrivers == null ? null : Path.GetFullPath(o.ReflectDrivers);
             if (reflect != null && !Directory.Exists(reflect)) throw new ToolException("Encryption driver folder not found: " + reflect);
+            // Nobody has to pick a drive: when C: is short, Setup's temporary files go on the internal drive with the most room.
+            if (o.TempDrive == null && HealthProbe.AutoTempDrive(log) is string auto)
+            {
+                o.TempDrive = auto;
+                log.Info($"C: is short of space: Setup's temporary files go on {auto}:.");
+            }
             var preflightOptions = new PreflightOptions
             {
-                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = LockFile.Read(), ReflectDrivers = reflect,
+                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = o.PassLock ? null : LockFile.Read(), ReflectDrivers = reflect,
                 InProgress = UnfinishedUpgrade(),
                 Target = target,
             };
@@ -48,7 +54,7 @@ namespace WindowsUpgradeTool.Flows
         /// The run lock, or null when another check, scan or upgrade holds it. One that a SYSTEM run (a deployment) created
         /// denies an administrator access, and it only exists while that run does: held too.
         /// </summary>
-        private static System.Threading.Mutex TakeLock()
+        internal static System.Threading.Mutex TakeLock()
         {
             System.Threading.Mutex mutex;
             try
@@ -144,6 +150,7 @@ namespace WindowsUpgradeTool.Flows
                 var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),
                     kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), target);
                 if (!Confirm(o, device, media, report, preflightOptions, plan, log)) return ExitCode.Cancelled;
+                if (o.PassLock && LockFile.Read() != null) LockFile.Remove(log);
 
                 switch (report.Route.Lane)
                 {
@@ -325,7 +332,7 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        private static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
+        internal static int FinishOnly(Options o, DeviceFacts d, MediaSession media, PreflightReport report, List<PackageEntry> plan, Logger log)
         {
             bool handedOff = false;
             try

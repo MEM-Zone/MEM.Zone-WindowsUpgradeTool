@@ -124,6 +124,34 @@ namespace WindowsUpgradeTool.Platform
                     MbOk | MbIconInformation | MbSetForeground, 0, out _, false);
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FlashWindowInfo
+        {
+            public uint Size;
+            public IntPtr Window;
+            public uint Flags;
+            public uint Count;
+            public uint Timeout;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool FlashWindowEx(ref FlashWindowInfo info);
+
+        /// <summary>
+        /// Flashes the window's taskbar button until it comes to the front: Windows may refuse to bring it forward while
+        /// someone works in another app.
+        /// </summary>
+        public static void FlashUntilFront(IntPtr window)
+        {
+            const uint FlashAll = 3, FlashUntilForeground = 12;
+            var info = new FlashWindowInfo
+            {
+                Size = (uint)Marshal.SizeOf(typeof(FlashWindowInfo)), Window = window, Flags = FlashAll | FlashUntilForeground,
+            };
+            FlashWindowEx(ref info);
+        }
+
         [DllImport("dnsapi.dll", EntryPoint = "DnsQuery_W", CharSet = CharSet.Unicode, ExactSpelling = true)]
         private static extern int DnsQuery(string name, ushort type, uint options, IntPtr extra, out IntPtr results, IntPtr reserved);
 
