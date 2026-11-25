@@ -22,11 +22,13 @@ namespace WindowsUpgradeTool.Platform
             {
                 if (!file.EndsWith(".msu", System.StringComparison.OrdinalIgnoreCase) || SystemProbe.CurrentBuild(out _) >= 22000)
                     return Map(Proc.Dism($"/Online /Add-Package /PackagePath:\"{file}\" /Quiet /NoRestart", log, label), file, allowNotApplicable);
-                // wusa reports no progress: the window names the update while its circle turns.
-                if (label != null) Ui.Part(label);
+                // wusa says nothing while it works: the window names the update and follows the servicing log for its progress.
+                label = label ?? "Installing " + Path.GetFileName(file);
+                Ui.Part(label);
                 // Servicing the running Windows isn't stopped halfway: a cancel waits for it.
                 ProcResult r;
                 using (Cancellation.Defer("the update being installed on this Windows"))
+                using (ServicingProgress.Follow(label, log))
                     r = Proc.Run(Path.Combine(Paths.System32, "wusa.exe"), $"\"{file}\" /quiet /norestart", log, killable: false);
                 switch (r.Code)
                 {

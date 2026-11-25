@@ -38,6 +38,13 @@ namespace WindowsUpgradeTool.Flows
                 if (r.ExitCode != 0) log.Warn($"DISM couldn't remove the uninstall option ({r.Hex}); Disk Cleanup removes the files.");
                 var result = CleanupFlow.VolumeCache(CleanupRules.RollbackHandlers, log);
                 log.Detail($"Disk Cleanup: {result.Status}, {result.Detail}");
+                // The cleaners run in the tool may lack something Disk Cleanup has: it gets its own go, with its own window.
+                if (RollbackPresent)
+                {
+                    log.Warn(@"C:\Windows.old is still there after the tool's cleaning; Disk Cleanup itself tries now (its window shows).");
+                    var fallback = CleanupFlow.DiskCleanupProgram(CleanupRules.RollbackHandlers, log);
+                    log.Detail($"Disk Cleanup (cleanmgr): {fallback.Status}, {fallback.Detail}");
+                }
             }
             if (RollbackPresent)
             {

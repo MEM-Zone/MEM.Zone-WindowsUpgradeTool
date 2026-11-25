@@ -271,6 +271,78 @@ namespace WindowsUpgradeTool.Flows
             };
         }
 
+        /// <summary>
+        /// Disk Cleanup itself (cleanmgr /sagerun, its own window), for when the tool's own run of its cleaners left
+        /// something behind: deleting the previous Windows mustn't hinge on them alone. Enables only the given handlers for
+        /// one sageset profile, cleared from every handler before and after, so a leftover flag can't re-enable Recycle Bin.
+        /// </summary>
+        internal static StepResult DiskCleanupProgram(string[] handlers, Logger log)
+        {
+            var cleanmgr = Path.Combine(Paths.System32, "cleanmgr.exe");
+            if (!File.Exists(cleanmgr)) return new StepResult { Status = Failed, Detail = "cleanmgr.exe not found" };
+            var flag = CleanupRules.StateFlagsName(CleanupRules.SageSet);
+
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var caches = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches", writable: true))
+            {
+                if (caches == null) return new StepResult { Status = Failed, Detail = "No Disk Cleanup handlers registered" };
+                var present = caches.GetSubKeyNames();
+                ClearProfile(caches, present, flag);
+                try
+                {
+                    var enabled = new List<string>();
+                    var missing = new List<string>();
+                    foreach (var handler in handlers)
+                    {
+                        var name = present.FirstOrDefault(p => string.Equals(p, handler, StringComparison.OrdinalIgnoreCase));
+                        if (name == null) { missing.Add(handler); continue; }
+                        using (var key = caches.OpenSubKey(name, writable: true)) key.SetValue(flag, 2, RegistryValueKind.DWord);
+                        enabled.Add(handler);
+                    }
+                    if (missing.Count > 0) log.Detail("Disk Cleanup handlers not on this build, skipped: " + string.Join(", ", missing));
+                    if (enabled.Count == 0) return new StepResult { Status = Failed, Detail = "None of the Disk Cleanup handlers exist on this system" };
+                    log.Detail("Disk Cleanup handlers: " + string.Join(", ", enabled));
+
+                    // Disk Cleanup shows its own progress window, as Start-WindowsCleanup's does: it needs no input.
+                    int exitCode;
+                    using (var p = Process.Start(new ProcessStartInfo(cleanmgr, "/sagerun:" + CleanupRules.SageSet) { UseShellExecute = false }))
+                    {
+                        WaitOrCancel(p);
+                        exitCode = p.ExitCode;
+                    }
+                    // cleanmgr can hand off to a second instance and return early.
+                    foreach (var other in Process.GetProcessesByName("cleanmgr"))
+                        using (other) WaitOrCancel(other);
+                    if (exitCode != 0) log.Warn($"cleanmgr.exe exited with {exitCode}.");
+                    return new StepResult { Status = Completed, Detail = $"{enabled.Count} handler(s) run" };
+                }
+                finally
+                {
+                    // Never leave the profile behind for a later manual /sagerun.
+                    ClearProfile(caches, present, flag);
+                }
+            }
+        }
+
+        /// <summary>Disk Cleanup only deletes cache files, so stopping it is safe; the finally block clears its profile.</summary>
+        private static void WaitOrCancel(Process p)
+        {
+            while (!p.WaitForExit(500))
+            {
+                if (!Cancellation.Requested) continue;
+                Proc.KillTree(p.Id);
+                p.WaitForExit();
+                throw new OperationCanceledException("Cancelled.");
+            }
+        }
+
+        private static void ClearProfile(RegistryKey caches, IEnumerable<string> handlers, string flag)
+        {
+            foreach (var name in handlers)
+                using (var key = caches.OpenSubKey(name, writable: true))
+                    key?.DeleteValue(flag, throwOnMissingValue: false);
+        }
+
         #endregion
 
         #region Windows Update download cache

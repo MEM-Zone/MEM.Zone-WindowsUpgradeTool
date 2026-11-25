@@ -12,6 +12,18 @@ namespace WindowsUpgradeTool.Tests
     // Parsers
     public static partial class Tests
     {
+        public static void ServicingLogShowsTheInstallsProgress()
+        {
+            const string at = "2026-11-26 10:02:33, Info                  CBS    ";
+            Assert.Equal(54, ServicingLog.Percent(at + "Progress: UI message updated. Operation type: Update. Stage: 1 out of 1. Percent progress: 54.").Value, "one stage");
+            Assert.Equal(75, ServicingLog.Percent(at + "Progress: UI message updated. Operation type: Update. Stage: 2 out of 2. Percent progress: 50.").Value, "second of two stages");
+            Assert.Equal(20, ServicingLog.Percent(at + "Percent progress: 20.").Value, "no stage");
+            Assert.True(ServicingLog.Percent(at + "Exec: Processing started.  Client: WusaSession") == null, "other lines");
+            Assert.True(DismActivity.Describe(TimeSpan.FromSeconds(12), image: false) == "Windows is working · last activity 12 s ago", "this Windows");
+            Assert.True(DismActivity.Describe(TimeSpan.FromMinutes(20), image: false).EndsWith("so let it finish"), "this Windows can't be stopped");
+            Assert.True(DismActivity.Describe(TimeSpan.FromMinutes(20)).EndsWith("discards the mounted image"), "an image can be");
+        }
+
         public static void ParseImageLines()
         {
             var images = Parsers.ParseImageLines(

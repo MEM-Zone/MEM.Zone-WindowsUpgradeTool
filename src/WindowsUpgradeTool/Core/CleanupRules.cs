@@ -52,6 +52,12 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Orphaned ConfigMgr cache folders newer than this may be downloads in progress.</summary>
         public const int CcmOrphanMinAgeHours = 24;
 
+        /// <summary>Disk Cleanup profile for StateFlags&lt;nnnn&gt; and cleanmgr /sagerun (the fallback for the previous Windows).</summary>
+        public const int SageSet = 5432;
+
+        /// <summary>cleanmgr pads the profile to four digits: /sageset:1 writes StateFlags0001.</summary>
+        public static string StateFlagsName(int sageSet) => "StateFlags" + sageSet.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
+
         /// <summary>
         /// The ConfigMgr client's own rule for letting a cache item go: unreferenced once unused for its TombStoneDuration,
         /// referenced once unused for its MaxCacheDuration. The client reports the last use without saying whether it's local

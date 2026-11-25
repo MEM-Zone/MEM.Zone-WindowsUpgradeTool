@@ -32,12 +32,17 @@ namespace WindowsUpgradeTool.Core
             _logBytes = logBytes;
         }
 
-        public static string Describe(TimeSpan quiet)
+        /// <param name="image">An image a build services (it can be cancelled), rather than this Windows (it can't be stopped halfway).</param>
+        public static string Describe(TimeSpan quiet, bool image = true)
         {
-            if (quiet < TimeSpan.FromMinutes(1)) return $"DISM is working · last activity {Math.Max(0, (int)quiet.TotalSeconds)} s ago";
+            if (quiet < TimeSpan.FromMinutes(1))
+                return $"{(image ? "DISM" : "Windows")} is working · last activity {Math.Max(0, (int)quiet.TotalSeconds)} s ago";
             int minutes = (int)quiet.TotalMinutes;
-            var text = $"No DISM activity for {minutes} minute{(minutes == 1 ? "" : "s")}";
-            return quiet >= StuckAfter ? text + ": it may be stuck; Cancel stops it and discards the mounted image" : text;
+            var text = $"No {(image ? "DISM" : "servicing")} activity for {minutes} minute{(minutes == 1 ? "" : "s")}";
+            if (quiet < StuckAfter) return text;
+            return text + (image
+                ? ": it may be stuck; Cancel stops it and discards the mounted image"
+                : ": large updates can pause this long. Windows can't be stopped halfway, so let it finish");
         }
     }
 }

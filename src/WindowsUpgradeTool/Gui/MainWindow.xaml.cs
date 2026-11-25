@@ -169,7 +169,9 @@ namespace WindowsUpgradeTool.Gui
             _clock.Tick += (s, e) =>
             {
                 TxtElapsed.Text = Words(DateTime.Now - _runStarted) + " so far"
-                                  + (_dismActive is DateTime active ? " · " + DismActivity.Describe(DateTime.UtcNow - active) : "");
+                                  + (_dismActive is DateTime active
+                                      ? " · " + DismActivity.Describe(DateTime.UtcNow - active, image: _runCommand == Command.PatchIso || _runCommand == Command.UpdateBoot)
+                                      : "");
                 var running = _busy ? _steps.FirstOrDefault(r => r.Name == _stepName) : null;
                 if (running != null) running.Took = Clock(DateTime.Now - _stepStarted);
             };

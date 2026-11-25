@@ -399,6 +399,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CleanupRules.HandlersFor(false).Contains("Temporary Setup Files"), "no rollback: reference profile");
             Assert.True(CleanupRules.RollbackHandlers.Contains("Previous Installations"), "confirming removes Windows.old");
             Assert.True(CleanupRules.HandlersFor(true).Length + 3 == CleanupRules.VolumeCacheHandlers.Length, "only the rollback handlers drop");
+            Assert.Equal("StateFlags5432", CleanupRules.StateFlagsName(CleanupRules.SageSet), "fallback profile value");
+            Assert.Equal("StateFlags0001", CleanupRules.StateFlagsName(1), "padded");
             foreach (var unsafeHandler in new[] { "Recycle Bin", "Windows ESD installation files", "DownloadsFolder", "User file versions", "Previous Installations" })
                 Assert.True(!CleanupRules.VolumeCacheHandlers.Contains(unsafeHandler), unsafeHandler + " must not run");
         }
