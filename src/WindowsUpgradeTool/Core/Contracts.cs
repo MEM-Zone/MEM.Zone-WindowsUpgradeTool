@@ -57,7 +57,7 @@ namespace WindowsUpgradeTool.Core
         /// <summary>boot.wim got the cumulative update, in the build or by update-boot: its "WinPE:KB…" entry.</summary>
         public bool BootImageUpdated() => UpdatesApplied?.Any(u => u.StartsWith("WinPE:", StringComparison.Ordinal)) == true;
 
-        public string Summary() => $"{Targets.Build(Targets.FromStored(Target))}.{ImageUbr}, built {CreatedUtc}, {UpdatesApplied.Count} updates";
+        public string Summary() => $"{Targets.Build(Targets.FromStored(Target))}.{ImageUbr}, built {CreatedUtc}, {UpdatesApplied?.Count ?? 0} updates";
     }
 
     /// <summary>When the post-upgrade task may restart a device by itself to continue installing updates.</summary>
@@ -135,9 +135,9 @@ namespace WindowsUpgradeTool.Core
     {
         [DataMember(Order = 1)] public List<PackageEntry> Packages { get; set; } = new List<PackageEntry>();
 
-        public PackageEntry Find(string role) => Packages.FirstOrDefault(p => p.Role == role);
+        public PackageEntry Find(string role) => (Packages ?? new List<PackageEntry>()).FirstOrDefault(p => p.Role == role);
 
-        public List<PackageEntry> FindAll(string role) => Packages.Where(p => p.Role == role).ToList();
+        public List<PackageEntry> FindAll(string role) => (Packages ?? new List<PackageEntry>()).Where(p => p.Role == role).ToList();
 
         /// <summary>
         /// The cumulative update the boot image gets: the one the Windows images got, Windows 10's KB5066791 (not the ESU
@@ -178,7 +178,7 @@ namespace WindowsUpgradeTool.Core
                 if (target == Target.Win10 && role != PackageRoles.BaseLcu && !esuRequested) continue;
                 foreach (var entry in media.FindAll(role))
                 {
-                    if (iso && manifest != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
+                    if (iso && manifest?.UpdatesApplied != null && manifest.UpdatesApplied.Contains($"{image.EditionId}:KB{entry.Kb}")) continue;
                     if (role == PackageRoles.BaseLcu && !PatchNeeds.BaseLcu(ubr)) continue;
                     if (role == PackageRoles.LatestLcu && !PatchNeeds.Lcu(entry, ubr)) continue;
                     if (!iso && role != PackageRoles.BaseLcu && kbInstalled(entry.Kb)) continue;
@@ -225,10 +225,11 @@ namespace WindowsUpgradeTool.Core
 
         public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 
-        public bool IsDone(string step) => Done.Contains(step);
+        public bool IsDone(string step) => Done != null && Done.Contains(step);
 
         public void MarkDone(string step)
         {
+            if (Done == null) Done = new List<string>();
             if (!Done.Contains(step)) Done.Add(step);
         }
     }

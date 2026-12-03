@@ -26,9 +26,17 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("esu needs an elevated prompt.");
                 return ExitCode.Blocked;
             }
-            if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+            try
             {
-                log.Error("An upgrade or ESU run started by this tool isn't finished. It continues by itself at startup and every hour; 'finish' runs it now.");
+                if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+                {
+                    log.Error("An upgrade or ESU run started by this tool isn't finished. It continues by itself at startup and every hour; 'finish' runs it now.");
+                    return ExitCode.Blocked;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Error("An upgrade or ESU run started by this tool has an unreadable state.json. Run 'WindowsUpgradeTool unlock' if nothing is running.");
                 return ExitCode.Blocked;
             }
             var mutex = UpgradeFlow.TakeLock();
@@ -82,8 +90,6 @@ namespace WindowsUpgradeTool.Flows
             Fs.EnsureSecureDir(Paths.WorkDir);
             var iso = !string.IsNullOrWhiteSpace(o.Iso) ? Path.GetFullPath(o.Iso) : KitIso();
             MediaSession media = null;
-            // FinishOnly disposes the media once it has staged from it; until it's handed over, every way out dismounts it here.
-            bool handedOver = false;
             try
             {
                 if (iso != null)
@@ -94,6 +100,8 @@ namespace WindowsUpgradeTool.Flows
                     if (media.Facts.HashMatches == false)
                         throw new ToolException($"{Path.GetFileName(iso)} doesn't match its fingerprint: it was changed or copied incompletely. Copy it again.");
                     if (media.Facts.Target != Target.Win10) throw new ToolException($"{Path.GetFileName(iso)} is Windows 11 media: ESU is for Windows 10.");
+                    if (media.Facts.Images.Count > 0 && !media.Facts.Images.Any(i => string.Equals(i.Architecture, d.Architecture, StringComparison.OrdinalIgnoreCase)))
+                        throw new ToolException($"{Path.GetFileName(iso)} is {media.Facts.Images[0].Architecture}; this device is {d.Architecture}.");
                     if (!media.Facts.EsuKeyOnMedia) UseTypedKeys(media, o);
                 }
                 else
@@ -107,12 +115,11 @@ namespace WindowsUpgradeTool.Flows
                     kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), Target.Win10);
                 log.Plan(FinishSteps.Plan(new[] { "Check the device", "Get the keys and updates" }, plan.Count, esu: true));
                 if (!Confirm(o, d, media, plan, log)) return ExitCode.Cancelled;
-                handedOver = true;
                 return UpgradeFlow.FinishOnly(o, d, media, new PreflightReport { Route = route }, plan, log);
             }
             finally
             {
-                if (!handedOver) media?.Dispose();
+                media?.Dispose();
                 // The stage has its own copies under the work folder by now; the typed keys and the downloads go.
                 Fs.DeleteFileIfExists(TypedKeys);
                 Fs.DeleteDirectoryIfExists(DownloadRoot);

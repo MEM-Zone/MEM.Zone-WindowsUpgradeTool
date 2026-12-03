@@ -147,8 +147,13 @@ namespace WindowsUpgradeTool.Platform
             try
             {
                 using (var searcher = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name = 'cmd.exe'"))
-                    return searcher.Get().Cast<System.Management.ManagementObject>()
-                        .Any(p => (p["CommandLine"] as string)?.IndexOf(wrapper, StringComparison.OrdinalIgnoreCase) >= 0);
+                using (var results = searcher.Get())
+                {
+                    foreach (System.Management.ManagementObject p in results)
+                        using (p)
+                            if ((p["CommandLine"] as string)?.IndexOf(wrapper, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                    return false;
+                }
             }
             catch (Exception ex) when (ex is System.Management.ManagementException || ex is System.Runtime.InteropServices.COMException)
             {
@@ -203,16 +208,22 @@ namespace WindowsUpgradeTool.Platform
         {
             try
             {
-                using (var searcher = new System.Management.ManagementObjectSearcher("SELECT ProcessId FROM Win32_Process WHERE Name = 'SetupHost.exe'"))
+                // Every property, so the instance carries the path GetOwner is invoked on.
+                using (var searcher = new System.Management.ManagementObjectSearcher("SELECT * FROM Win32_Process WHERE Name = 'SetupHost.exe'"))
+                using (var results = searcher.Get())
                 {
-                    foreach (System.Management.ManagementObject process in searcher.Get())
+                    foreach (System.Management.ManagementObject process in results)
                     {
-                        var owner = process.InvokeMethod("GetOwner", null, null);
-                        if (owner?["User"] is string user) return (owner["Domain"] is string domain && domain.Length > 0 ? domain + "\\" : "") + user;
+                        using (process)
+                        using (var owner = process.InvokeMethod("GetOwner", null, null))
+                        {
+                            if (owner != null && Convert.ToUInt32(owner["ReturnValue"] ?? 1u) == 0 && owner["User"] is string user && user.Length > 0)
+                                return (owner["Domain"] is string domain && domain.Length > 0 ? domain + "\\" : "") + user;
+                        }
                     }
                 }
             }
-            catch (Exception ex) when (ex is System.Management.ManagementException || ex is System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (ex is System.Management.ManagementException || ex is System.Runtime.InteropServices.COMException || ex is InvalidOperationException || ex is UnauthorizedAccessException)
             {
             }
             return null;
@@ -221,9 +232,16 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>Unverified: Setup's own progress value (0–100) under MoSetup\Volatile.</summary>
         private static int? ReadProgress()
         {
-            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var key = hklm.OpenSubKey(@"SYSTEM\Setup\MoSetup\Volatile"))
-                return key?.GetValue("SetupProgress") is int value ? value : (int?)null;
+            try
+            {
+                using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var key = hklm.OpenSubKey(@"SYSTEM\Setup\MoSetup\Volatile"))
+                    return key?.GetValue("SetupProgress") is int value ? value : (int?)null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                return null;
+            }
         }
 
         /// <summary>Hard blocks from the newest CompatData_*.xml, read from the $WINDOWS.~BT Setup used (the /TempDrive drive's, or C:'s).</summary>
@@ -235,9 +253,9 @@ namespace WindowsUpgradeTool.Platform
             if (latest == null) return new List<CompatBlock>();
             try
             {
-                return Parsers.ParseCompatData(File.ReadAllText(latest.FullName));
+                return Parsers.ParseCompatData(string.Join("\n", ReadShared(latest.FullName)));
             }
-            catch (XmlException ex)
+            catch (Exception ex) when (ex is XmlException || ex is IOException || ex is UnauthorizedAccessException)
             {
                 log.Warn($"Couldn't read {latest.Name}: {ex.Message}");
                 return new List<CompatBlock>();

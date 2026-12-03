@@ -105,16 +105,40 @@ namespace WindowsUpgradeTool.Flows
             using (var media = MediaAccess.Open(o.Iso, log))
             {
                 log.Step("Check the device");
-                var device = SystemProbe.Collect(log);
-                if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
-                    log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
-                var report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+                var fingerprint = MediaAccess.Fingerprint(o.Iso, media);
+                var existingCache = ReadPreflightCache();
+                var nowUtc = DateTime.UtcNow;
+                var lastBootUtc = Native.LastBootUtc();
+                string cachedScanResult = null;
 
-                bool keyMissing = report.Route.NeedsTypedKey && report.Route.Lane == Lane.Iso && string.IsNullOrWhiteSpace(o.ProKey);
-                if (keyMissing && o.Command != Command.Check && Ui.Interactive)
+                DeviceFacts device;
+                PreflightReport report;
+                if (!o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
+                        out var cachedDevice, out var cachedReport))
                 {
-                    preflightOptions.HomeProKey = Ui.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
+                    device = cachedDevice;
+                    report = cachedReport;
+                    cachedScanResult = existingCache.ScanPassed ? existingCache.ScanResult : null;
+                    log.Info("Prerequisite check already passed since the last restart; skipping.");
+                }
+                else
+                {
+                    device = SystemProbe.Collect(log);
+                    if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
+                        log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
                     report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+
+                    bool keyMissing = report.Route.NeedsTypedKey && report.Route.Lane == Lane.Iso && string.IsNullOrWhiteSpace(o.ProKey);
+                    if (keyMissing && o.Command != Command.Check && Ui.Interactive)
+                    {
+                        preflightOptions.HomeProKey = Ui.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
+                        report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+                    }
+
+                    if (report.HasStops) ClearPreflightCache();
+                    else if (report.CanProceed)
+                        SavePreflightCache(BuildPreflightCache(device, report, target, fingerprint, o.TempDrive, preflightOptions.ReflectDrivers,
+                            existingCache, nowUtc, lastBootUtc));
                 }
 
                 Ui.PrintChecks(report.Checks);
@@ -140,7 +164,15 @@ namespace WindowsUpgradeTool.Flows
                         log.Error($"The compatibility scan only applies to the ISO lane; this device takes the {report.Route.Lane} lane.");
                         return ExitCode.Blocked;
                     }
-                    return Scan(o, media, device, report, preflightOptions, log);
+                    if (!o.ForceCheck && cachedScanResult != null && PreflightCache.ScanHolds(existingCache, Program.Version,
+                            $"{device.Build}.{device.Ubr}", target, fingerprint, o.TempDrive, preflightOptions.ReflectDrivers, o.IgnoreWarnings, nowUtc, lastBootUtc))
+                    {
+                        log.Step("Compatibility scan");
+                        log.Info("Compatibility scan already passed since the last restart; skipping.");
+                        media.KeepCopy = true;
+                        return ExitCode.Ok;
+                    }
+                    return Scan(o, media, device, report, preflightOptions, fingerprint, log);
                 }
 
                 if (report.Route.Lane == Lane.Fast) log.Plan(new[] { "Open the media", "Check the device", "Prepare the device", "Install the 22H2 enablement package" });
@@ -161,7 +193,7 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        private static int Scan(Options o, MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, Logger log)
+        private static int Scan(Options o, MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, string fingerprint, Logger log)
         {
             Directory.CreateDirectory(Path.Combine(Paths.Logs, "Setup"));
             var key = report.SetupKey(pfo);
@@ -177,9 +209,166 @@ namespace WindowsUpgradeTool.Flows
             WinSetup.Report(outcome, o.TempDrive, startedUtc, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
             media.KeepCopy = outcome.CompatPassed;
+            UpdateScanCache(device, report, pfo, fingerprint, o.IgnoreWarnings, outcome.CompatPassed, scan);
             Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
             if (!outcome.CompatPassed) Results.PublishLogs(Results.Root(media.Manifest), device.ComputerName, log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
+        }
+
+        internal static PreflightCache ReadPreflightCache()
+        {
+            try
+            {
+                return File.Exists(Paths.PreflightCache) ? Json.ReadFile<PreflightCache>(Paths.PreflightCache) : null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                return null;
+            }
+        }
+
+        internal static void ClearPreflightCache()
+        {
+            try
+            {
+                Fs.DeleteFileIfExists(Paths.PreflightCache);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private static void SavePreflightCache(PreflightCache cache)
+        {
+            try
+            {
+                Fs.EnsureSecureDir(Paths.WorkDir);
+                Json.WriteFileAtomic(Paths.PreflightCache, cache);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+            }
+        }
+
+        private static PreflightCache BuildPreflightCache(DeviceFacts device, PreflightReport report, Target target, string fingerprint,
+            string tempDrive, string reflectDrivers, PreflightCache previous, DateTime nowUtc, DateTime lastBootUtc)
+        {
+            var windows = $"{device.Build}.{device.Ubr}";
+            bool keepScan = PreflightCache.ScanHolds(previous, Program.Version, windows, target, fingerprint, tempDrive, reflectDrivers,
+                previous?.IgnoreWarnings == true, nowUtc, lastBootUtc);
+            return new PreflightCache
+            {
+                CheckedUtc = FinishPlanner.FormatUtc(nowUtc),
+                ToolVersion = Program.Version,
+                Target = target.ToString(),
+                Windows = windows,
+                MediaFingerprint = fingerprint,
+                TempDrive = tempDrive,
+                ReflectDrivers = reflectDrivers,
+                IgnoreWarnings = keepScan && previous.IgnoreWarnings,
+                Ready = true,
+                ScanPassed = keepScan && previous.ScanPassed,
+                ScanUtc = keepScan ? previous.ScanUtc : null,
+                ScanResult = keepScan ? previous.ScanResult : null,
+                Checks = report.Checks.Select(c => new ReadinessCheck
+                {
+                    Id = c.Id,
+                    Severity = c.Severity.ToString(),
+                    Title = c.Title,
+                    Detail = c.Detail,
+                }).ToList(),
+                Device = CachedDeviceSnapshot.From(device),
+            };
+        }
+
+        private static void UpdateScanCache(DeviceFacts device, PreflightReport report, PreflightOptions pfo, string fingerprint,
+            bool ignoreWarnings, bool passed, string scan)
+        {
+            var cache = ReadPreflightCache() ?? BuildPreflightCache(device, report, pfo.Target, fingerprint, pfo.TempDrive, pfo.ReflectDrivers,
+                null, DateTime.UtcNow, Native.LastBootUtc());
+            cache.IgnoreWarnings = passed && ignoreWarnings;
+            cache.ScanPassed = passed;
+            cache.ScanUtc = passed ? Json.UtcNow() : null;
+            cache.ScanResult = passed ? scan : null;
+            SavePreflightCache(cache);
+        }
+
+        private static bool TryCachedPreflight(Options o, PreflightOptions pfo, MediaSession media, PreflightCache cache, string fingerprint,
+            DateTime nowUtc, DateTime lastBootUtc, out DeviceFacts device, out PreflightReport report)
+        {
+            device = null;
+            report = null;
+            if (media.Facts.LoadError != null || media.Facts.HashMatches == false) return false;
+            SystemProbe.ReadVersion(out var edition, out var installType, out var build, out var ubr);
+            var windows = $"{build}.{ubr}";
+            if (!PreflightCache.Holds(cache, Program.Version, windows, pfo.Target, fingerprint, o.TempDrive, pfo.ReflectDrivers, nowUtc, lastBootUtc))
+                return false;
+
+            var candidate = cache.Device.ToDeviceFacts();
+            if (!string.Equals(edition, candidate.EditionId, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(installType, candidate.InstallationType, StringComparison.OrdinalIgnoreCase)
+                || build != candidate.Build || ubr != candidate.Ubr)
+                return false;
+
+            var route = Routing.Route(candidate, media.Facts, pfo.Target);
+            if (route.Lane == Lane.None) return false;
+            ImageInfo image = null;
+            if (route.Lane == Lane.Iso)
+            {
+                var selection = Routing.SelectImage(media.Facts.Images, route.TargetEdition, candidate.Architecture, candidate.UiLanguage, pfo.Target);
+                if (!selection.Ok) return false;
+                image = selection.Image;
+            }
+
+            if (route.NeedsTypedKey && route.Lane == Lane.Iso)
+            {
+                if (o.Command != Command.Check)
+                {
+                    if (string.IsNullOrWhiteSpace(pfo.HomeProKey) && Ui.Interactive)
+                        pfo.HomeProKey = Ui.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
+                    if (!Keys.IsWellFormed(Keys.Normalize(pfo.HomeProKey))) return false;
+                }
+                else if (!string.IsNullOrWhiteSpace(pfo.HomeProKey) && !Keys.IsWellFormed(Keys.Normalize(pfo.HomeProKey)))
+                {
+                    return false;
+                }
+            }
+
+            if (!LiveGuardsPass(pfo, route, candidate)) return false;
+
+            var checks = PreflightCache.ToCheckResults(cache);
+            if (checks.Count == 0) return false;
+            if (route.NeedsTypedKey && route.Lane == Lane.Iso && Keys.IsWellFormed(Keys.Normalize(pfo.HomeProKey)))
+            {
+                var key = Keys.Normalize(pfo.HomeProKey);
+                checks.RemoveAll(c => c.Id == "prokey");
+                checks.Add(new CheckResult("prokey", Severity.Pass, $"Pro key {Keys.Mask(key)}", "Setup validates it during the upgrade."));
+            }
+
+            device = candidate;
+            report = new PreflightReport { Route = route, Image = image, Checks = checks };
+            return !report.HasStops;
+        }
+
+        private static bool LiveGuardsPass(PreflightOptions pfo, RouteDecision route, DeviceFacts cached)
+        {
+            if (!SystemProbe.IsAdmin()) return false;
+            if (pfo.InProgress != null || pfo.Lock != null) return false;
+            if (System.Diagnostics.Process.GetProcessesByName("SetupHost").Length > 0) return false;
+            if (Native.GetSystemPowerStatus(out var power) && power.BatteryFlag != 255 && (power.BatteryFlag & 128) == 0 && power.ACLineStatus != 1)
+                return false;
+            if (SystemProbe.PendingReboot()) return false;
+
+            long systemFree = new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace;
+            long need = route.Lane == Lane.Iso
+                ? (pfo.TempDriveSelected ? Thresholds.IsoLaneFreeBytesWithTempDrive : Thresholds.IsoLaneFreeBytes)
+                : Thresholds.ServicingFreeBytes;
+            if (systemFree < need) return false;
+            if (pfo.TempDriveSelected && (pfo.TempDriveType != DriveType.Fixed || pfo.TempDriveFreeBytes < Thresholds.TempDriveMinFreeBytes))
+                return false;
+
+            cached.PendingFileRename = SystemProbe.PendingFileRenameOps();
+            return true;
         }
 
         internal const string BackupReminder =
@@ -349,8 +538,8 @@ namespace WindowsUpgradeTool.Flows
             finally
             {
                 if (!handedOff) ClearStagedWork(log);
+                media?.Dispose();
             }
-            media.Dispose();
             return FinishFlow.Run(log, interactive: !o.Yes && Ui.Interactive, noRestart: o.NoRestart);
         }
 
@@ -419,6 +608,7 @@ namespace WindowsUpgradeTool.Flows
             state.Note(TimelineEntry.Done, "Readiness checks passed");
             Json.WriteFileAtomic(Paths.State, state);
             Results.MarkInProgress(lane.ToString(), target, log);
+            ClearPreflightCache();
             log.Detail("Prepared " + Paths.WorkDir);
         }
 

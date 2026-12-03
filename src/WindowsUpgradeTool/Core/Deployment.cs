@@ -30,10 +30,11 @@ namespace WindowsUpgradeTool.Core
         {
             // Plain text rules (no Path calls), so they hold the same wherever they're tested.
             var full = (path ?? "").Trim().TrimEnd('\\');
-            if (!System.Text.RegularExpressions.Regex.IsMatch(full, @"^[A-Za-z]:(\\|$)") || full.Contains("\\..") || full.Contains("/"))
+            if (!System.Text.RegularExpressions.Regex.IsMatch(full, @"^[A-Za-z]:(?:\\[^<>:""/|?*\x00-\x1F]+)*$")
+                || full.Contains("\\\\") || full.Contains("\\..") || full.Contains("/"))
                 return "Enter a full folder path on this computer, such as C:\\WindowsUpgradeTool.";
             if (full.Length <= 2) return "A drive's root can't be the shared folder: its permissions would change for the whole drive.";
-            var top = full.Substring(3).Split('\\')[0];
+            var top = full.Substring(3).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
             if (new[] { "Windows", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Documents and Settings", "Recovery", "System Volume Information" }
                     .Any(p => string.Equals(p, top, StringComparison.OrdinalIgnoreCase)))
                 return $"{full} is inside {top}: its permissions mustn't change. Choose a folder of its own, such as C:\\WindowsUpgradeTool.";

@@ -47,6 +47,8 @@ namespace WindowsUpgradeTool.Core
         public int EsuYear { get; set; }
         /// <summary>upgrade: Setup starts without the repair before it.</summary>
         public bool SkipRepair { get; set; }
+        /// <summary>check / scan / prepare-win11: run the checks even when a passing result is cached from this session.</summary>
+        public bool ForceCheck { get; set; }
         /// <summary>
         /// upgrade from the window's Upgrade Anyway: an earlier run's lock doesn't stop the checks, and it's removed only once
         /// the upgrade is confirmed, so cancelling leaves it in place. No command-line switch.

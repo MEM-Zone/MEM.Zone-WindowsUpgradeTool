@@ -69,10 +69,18 @@ namespace WindowsUpgradeTool.Gui
 
         private void PrefillDevice(Options o)
         {
-            if (o.Target != null) (o.Target == Target.Win11 ? SegWin11 : SegWin10).IsChecked = true;
+            if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade)
+            {
+                (o.Target == Target.Win11 ? SegWin11 : SegWin10).IsChecked = true;
+                SetDrivers(o.ReflectDrivers);
+            }
+            else
+            {
+                if (o.Target != null) (o.Target == Target.Win11 ? SegWin11 : SegWin10).IsChecked = true;
+                if (o.ReflectDrivers != null) SetDrivers(o.ReflectDrivers);
+            }
             if (o.Iso != null) SetMedia(o.Iso);
             if (_needsProKey && o.ProKey != null) PwdProKey.Password = o.ProKey;
-            if (o.ReflectDrivers != null) SetDrivers(o.ReflectDrivers);
             _tempDrive = o.TempDrive;
         }
 
@@ -142,9 +150,7 @@ namespace WindowsUpgradeTool.Gui
         {
             _win11 = SegWin11.IsChecked == true;
             SetMedia(_win11 ? _mediaWin11 : _mediaWin10);
-            // The last check was for the other target.
-            MarkChecksStale();
-            ShowScan(_readiness);
+            LoadLastReadiness();
         }
 
         private void SetMedia(string path)
@@ -163,10 +169,12 @@ namespace WindowsUpgradeTool.Gui
             else
             {
                 var trimmed = _media.TrimEnd('\\');
-                bool built = File.Exists(trimmed + PackageIndex.ManifestSuffix);
-                bool keys = File.Exists(trimmed + PackageIndex.EsuSuffix);
-                TxtMediaName.Text = Path.GetFileName(trimmed);
-                TxtHeroMediaFolder.Text = "In " + Path.GetDirectoryName(trimmed);
+                bool built = File.Exists(MediaAccess.Beside(_media, PackageIndex.ManifestSuffix));
+                bool keys = File.Exists(MediaAccess.Beside(_media, PackageIndex.EsuSuffix));
+                var name = Path.GetFileName(trimmed);
+                var dir = Path.GetDirectoryName(trimmed);
+                TxtMediaName.Text = string.IsNullOrEmpty(name) ? trimmed : name;
+                TxtHeroMediaFolder.Text = string.IsNullOrEmpty(dir) ? "" : "In " + dir;
                 TxtMediaSub.Text = string.Join(" · ", new[]
                 {
                     built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : _win11 ? "stock media: no updates" : "stock media: no updates or ESU keys",
@@ -191,7 +199,7 @@ namespace WindowsUpgradeTool.Gui
         {
             _checksStale = _checks != null;
             _checkPassed = false;
-            UpdateGate();
+            RenderSummary();
         }
 
         private void UpdateGate() => RenderHero();
@@ -219,7 +227,7 @@ namespace WindowsUpgradeTool.Gui
             var firmware = _win11 ? Win11Fixes(stops) : PrereqFix.None;
             var other = stops.Where(c => !IsFirmwareFix(CheckFixes.For(c))).ToList();
             bool restart = _restartReason != null;
-            bool esu = !_win11 && _media != null && File.Exists(_media.TrimEnd('\\') + PackageIndex.EsuSuffix);
+            bool esu = !_win11 && _media != null && File.Exists(MediaAccess.Beside(_media, PackageIndex.EsuSuffix));
             Brush tile = (Brush)FindResource("Accent");
             string title, text;
             if (_restarting)
@@ -429,10 +437,12 @@ namespace WindowsUpgradeTool.Gui
         private void LoadLastReadiness()
         {
             var readiness = ReadReadiness();
-            if (readiness == null)
+            var target = _win11 ? Target.Win11 : Target.Win10;
+            if (readiness == null || Targets.FromStored(readiness.Target) != target)
             {
                 ShowChecks(null);
-                ShowScan(null);
+                ShowScan(readiness);
+                _checkPassed = false;
                 return;
             }
             var checks = (readiness.Checks ?? new List<ReadinessCheck>())
@@ -440,9 +450,28 @@ namespace WindowsUpgradeTool.Gui
                 .ToList();
             ShowChecks(checks);
             _checkedUtc = Utc(readiness.CheckedUtc);
-            _checksStale = true;
+            var cache = Flows.UpgradeFlow.ReadPreflightCache();
+            bool holds = cache != null && _media != null && PreflightCacheHoldsForUi(cache, target, _media, _tempDrive, _reflectDrivers);
+            _checksStale = !holds;
+            _checkPassed = holds;
             RenderSummary();
             ShowScan(readiness);
+        }
+
+        private static bool PreflightCacheHoldsForUi(PreflightCache cache, Target target, string mediaPath, string tempDrive, string reflectDrivers)
+        {
+            try
+            {
+                SystemProbe.ReadVersion(out _, out _, out var build, out var ubr);
+                if (!PreflightCache.Holds(cache, Program.Version, $"{build}.{ubr}", target, cache.MediaFingerprint, tempDrive, reflectDrivers, DateTime.UtcNow, Native.LastBootUtc()))
+                    return false;
+                var full = Path.GetFullPath(mediaPath).TrimEnd('\\');
+                return cache.MediaFingerprint != null && cache.MediaFingerprint.StartsWith(full + "|", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         private static ReadinessResult ReadReadiness()
@@ -537,7 +566,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void RefreshReadiness(Command command, int exitCode)
         {
-            if (command == Command.Check) _checkPassed = exitCode == Core.ExitCode.Ok;
+            if (command == Command.Check || command == Command.Scan) _checkPassed = exitCode == Core.ExitCode.Ok;
             // An upgrade ran: the device isn't what was checked any more.
             if (command == Command.Upgrade) _checkPassed = false;
             // A stopped or blocked upgrade changed nothing: its check still describes the device. Checks from an earlier run do not.
@@ -554,7 +583,7 @@ namespace WindowsUpgradeTool.Gui
             TglPassed.Content = open ? "Hide" : "Show";
         }
 
-        private void BtnCheck_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Check, null);
+        private void BtnCheck_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Check, null, forceCheck: _checks != null);
 
         private void BtnScan_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Scan, null);
 
@@ -610,7 +639,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 case CheckFix.FreeUpSpace: FreeUpSpace(); break;
                 case CheckFix.Restart: RestartNow(); break;
-                case CheckFix.CheckAgain: RunDevice(Command.Check, null); break;
+                case CheckFix.CheckAgain: RunDevice(Command.Check, null, forceCheck: true); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;
                 case CheckFix.EnterKey: PwdProKey.Focus(); break;
                 // The drive came from the command line and won't do: the upgrade picks one itself.
@@ -640,7 +669,7 @@ namespace WindowsUpgradeTool.Gui
 
         /// <param name="launch">The command-line options when the window was started with this command; their /Yes, /NoRestart and /IgnoreWarnings apply.</param>
         /// <param name="ignoreWarnings">Upgrade Anyway: Setup continues past the compatibility warnings it can dismiss.</param>
-        private void RunDevice(Command command, Options launch, bool ignoreWarnings = false, bool passLock = false)
+        private void RunDevice(Command command, Options launch, bool ignoreWarnings = false, bool passLock = false, bool forceCheck = false)
         {
             // Choosing the media is the next step, not an error: the run goes on with what was chosen.
             if (_media == null && !ChooseMedia()) return;
@@ -663,7 +692,9 @@ namespace WindowsUpgradeTool.Gui
                 ProKey = _needsProKey ? PwdProKey.Password : null,
                 TempDrive = _tempDrive,
                 IgnoreWarnings = ignoreWarnings || launch?.IgnoreWarnings == true,
+                SkipRepair = launch?.SkipRepair == true,
                 PassLock = passLock,
+                ForceCheck = forceCheck,
                 ReflectDrivers = _reflectDrivers,
                 Target = _win11 ? Target.Win11 : Target.Win10,
                 Yes = launch?.Yes == true,

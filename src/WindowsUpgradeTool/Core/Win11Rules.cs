@@ -34,6 +34,7 @@ namespace WindowsUpgradeTool.Core
             if (f.InstalledRamBytes < MinRamBytes) v.Missing.Add($"4 GB RAM (has {Text.Gb(f.InstalledRamBytes)})");
             if (f.SystemDriveBytes < MinSystemDriveBytes) v.Missing.Add($"64 GB disk (C: is {Text.Gb(f.SystemDriveBytes)})");
             if (f.LogicalProcessors < 2 || f.ClockMhz < 1000) v.Missing.Add("2 cores at 1 GHz");
+            if (f.Sse42 == false) v.Missing.Add("SSE4.2 and POPCNT instructions");
             if (!CpuSupported(f.CpuVendor, f.CpuFamily, f.CpuModel, f.CpuStepping)) v.Missing.Add("supported CPU generation");
             return v;
         }

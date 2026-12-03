@@ -51,10 +51,11 @@ namespace WindowsUpgradeTool.Core
 
         public static string Upgrade(SetupParameters p)
         {
+            var key = Keys.Normalize(p.ProductKey);
             var sb = new StringBuilder("/Auto Upgrade /Quiet /NoReboot /DynamicUpdate Disable");
             if (p.AcceptEula) sb.Append(" /EULA accept");
             sb.Append(" /ImageIndex ").Append(p.ImageIndex);
-            sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
+            if (key.Length > 0) sb.Append(" /PKey ").Append(key);
             if (p.IgnoreWarnings) sb.Append(" /Compat IgnoreWarning");
             sb.Append(" /BitLocker AlwaysSuspend /ShowOOBE None /Telemetry Disable");
             sb.Append(" /PostOOBE ").Append(Quote(Join(p.WorkDir, "PostOOBE")));
@@ -68,10 +69,11 @@ namespace WindowsUpgradeTool.Core
 
         public static string ScanOnly(SetupParameters p)
         {
+            var key = Keys.Normalize(p.ProductKey);
             var sb = new StringBuilder("/Auto Upgrade /Quiet /Compat ScanOnly /NoReboot /DynamicUpdate Disable");
             if (p.AcceptEula) sb.Append(" /EULA accept");
             sb.Append(" /ImageIndex ").Append(p.ImageIndex);
-            sb.Append(" /PKey ").Append(Keys.Normalize(p.ProductKey));
+            if (key.Length > 0) sb.Append(" /PKey ").Append(key);
             // The scan asks what the upgrade would hit, so it runs with the upgrade's own options (Microsoft pairs ScanOnly
             // with IgnoreWarning in its examples).
             if (p.IgnoreWarnings) sb.Append(" /Compat IgnoreWarning");
@@ -88,13 +90,15 @@ namespace WindowsUpgradeTool.Core
             return key.Length == 0 ? arguments : arguments.Replace(key, Keys.Mask(key));
         }
 
-        private static string Join(string dir, string child) => dir.TrimEnd('\\') + "\\" + child;
+        private static string Join(string dir, string child) => (dir ?? "").TrimEnd('\\') + "\\" + child;
+
+        private static readonly char[] CmdMetaChars = " \t&|^()<>;,=!\"".ToCharArray();
 
         /// <summary>A trailing backslash before the closing quote would escape it (CommandLineToArgvW), so folders lose it.</summary>
         private static string Quote(string path)
         {
-            path = path.Length > 3 ? path.TrimEnd('\\') : path;
-            return path.IndexOf(' ') >= 0 ? "\"" + path + "\"" : path;
+            path = (path ?? "").Length > 3 ? path.TrimEnd('\\') : (path ?? "");
+            return path.IndexOfAny(CmdMetaChars) >= 0 || path.IndexOf('%') >= 0 ? "\"" + path.Replace("\"", "\\\"") + "\"" : path;
         }
     }
 }

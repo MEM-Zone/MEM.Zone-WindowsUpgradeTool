@@ -30,6 +30,8 @@ namespace WindowsUpgradeTool.Gui
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
             {
                 ShowStatusHero("GlyphWarning", "Status can't be read", ex.Message);
+                foreach (var element in new UIElement[] { BtnFinish, RowWarningsStatus, PnlStatusLogs, SecLock, SecRollback, SecTimeline, SecDetails, SecLogs })
+                    element.Visibility = Visibility.Collapsed;
                 PnlStatus.Visibility = Visibility.Visible;
                 PnlUpgrade.Visibility = Visibility.Visible;
                 return;

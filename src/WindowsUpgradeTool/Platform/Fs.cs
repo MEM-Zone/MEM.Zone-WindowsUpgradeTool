@@ -46,20 +46,31 @@ namespace WindowsUpgradeTool.Platform
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             var partial = destination + ".partial";
+            bool moved = false;
             try
             {
                 using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
                 using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
                     Pump(input, output, input.Length, progress);
+                if (File.Exists(destination))
+                {
+                    ClearReadOnly(destination);
+                    File.Delete(destination);
+                }
+                File.Move(partial, destination);
+                moved = true;
+                File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
             }
-            catch (OperationCanceledException)
+            finally
             {
-                DeleteFileIfExists(partial);
-                throw;
+                if (!moved) DeleteFileIfExists(partial);
             }
-            if (File.Exists(destination)) File.Delete(destination);
-            File.Move(partial, destination);
-            File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
+        }
+
+        private static void ClearReadOnly(string path)
+        {
+            var attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
         }
 
         /// <param name="cancellable">
@@ -76,7 +87,11 @@ namespace WindowsUpgradeTool.Platform
                 var target = destination + file.Substring(source.TrimEnd('\\').Length);
                 // A cancelled copy's .partial is deleted.
                 if (cancellable) CopyFile(file, target, null);
-                else File.Copy(file, target, true);
+                else
+                {
+                    if (File.Exists(target)) ClearReadOnly(target);
+                    File.Copy(file, target, true);
+                }
                 // The source's attributes, as File.Copy keeps them, but writable: the build services and replaces these files.
                 File.SetAttributes(target, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
             }
@@ -101,7 +116,7 @@ namespace WindowsUpgradeTool.Platform
 
         public static string Sha256(string path, Action<int> progress)
         {
-            using (var sha = SHA256.Create())
+            using (var sha = new SHA256CryptoServiceProvider())
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
             {
                 var buffer = new byte[1 << 20];

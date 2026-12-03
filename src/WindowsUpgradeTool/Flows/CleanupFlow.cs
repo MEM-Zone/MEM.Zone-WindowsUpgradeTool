@@ -50,13 +50,29 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Blocked;
             }
             // Disk Cleanup's setup handlers delete $WINDOWS.~BT: a staged upgrade or its post-upgrade stage would break.
-            if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+            try
             {
-                log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish, then clean up.");
+                if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+                {
+                    log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish, then clean up.");
+                    return ExitCode.Blocked;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Error("An upgrade started by this tool has an unreadable state.json. Run 'WindowsUpgradeTool unlock' if nothing is running.");
                 return ExitCode.Blocked;
             }
+            UpgradeFlow.ClearPreflightCache();
             // A local copy of a share ISO from an earlier check (5+ GB); the next run copies it again when needed.
-            Fs.DeleteDirectoryIfExists(Paths.MediaCache);
+            try
+            {
+                Fs.DeleteDirectoryIfExists(Paths.MediaCache);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn("Couldn't clear cached media: " + ex.Message);
+            }
 
             var before = FixedVolumes();
             bool rebootRequired = RunSteps(log, repairStore: true, asSteps: true);

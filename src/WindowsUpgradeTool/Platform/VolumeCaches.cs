@@ -68,8 +68,24 @@ namespace WindowsUpgradeTool.Platform
                 {
                     if (Cancellation.Requested) throw new OperationCanceledException("Cancelled.");
                     // Some cleaners read their settings from, and note what they did in, their own key.
-                    using (var key = caches.OpenSubKey(names[i], writable: true))
-                        CleanOne(key, names[i], volume, new Share(i, names.Count), outcome, log);
+                    try
+                    {
+                        RegistryKey key = null;
+                        try
+                        {
+                            key = caches.OpenSubKey(names[i], writable: true);
+                        }
+                        catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException)
+                        {
+                            key = caches.OpenSubKey(names[i], writable: false);
+                        }
+                        using (key)
+                            CleanOne(key, names[i], volume, new Share(i, names.Count), outcome, log);
+                    }
+                    catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException)
+                    {
+                        outcome.Failed.Add($"{names[i]} ({ex.Message})");
+                    }
                 }
             }
             return outcome;
@@ -133,7 +149,7 @@ namespace WindowsUpgradeTool.Platform
                     log.Detail($"  {label}: {Text.Gb((long)Math.Min(used, long.MaxValue))} cleaned");
                 }
             }
-            catch (Exception ex) when (ex is COMException || ex is InvalidCastException || ex is TypeLoadException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is COMException || ex is InvalidCastException || ex is TypeLoadException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {
                 outcome.Failed.Add($"{name} ({ex.Message})");
             }

@@ -46,8 +46,9 @@ namespace WindowsUpgradeTool.Core
                 {
                     UpdateId = id,
                     Title = title,
-                    LastUpdated = dateMatch.Success
-                        ? DateTime.ParseExact(dateMatch.Groups["d"].Value, "M/d/yyyy", CultureInfo.InvariantCulture)
+                    LastUpdated = dateMatch.Success && DateTime.TryParseExact(dateMatch.Groups["d"].Value, "M/d/yyyy",
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var updated)
+                        ? updated
                         : DateTime.MinValue,
                     Kb = kb.Success ? kb.Groups["kb"].Value : null,
                     Products = products.Success ? WebUtility.HtmlDecode(products.Groups["p"].Value) : "",
@@ -180,7 +181,8 @@ namespace WindowsUpgradeTool.Core
         /// </summary>
         public static bool FitsTarget(PackageEntry entry, Target target)
         {
-            var name = System.IO.Path.GetFileName(entry.File ?? "");
+            var file = entry.File ?? "";
+            var name = file.Substring(file.LastIndexOfAny(new[] { '\\', '/' }) + 1);
             if (target == Target.Win11)
                 return entry.Role != PackageRoles.BaseLcu && entry.Role != PackageRoles.EsuPrep && entry.Role != PackageRoles.Enablement
                        && !name.StartsWith("windows10.0-", StringComparison.OrdinalIgnoreCase);

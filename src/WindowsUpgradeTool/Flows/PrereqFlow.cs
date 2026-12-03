@@ -21,6 +21,15 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("prepare-win11 needs an elevated prompt.");
                 return ExitCode.Blocked;
             }
+            if (!o.ForceCheck && !File.Exists(Paths.Mbr2GptMarker))
+            {
+                SystemProbe.ReadVersion(out _, out _, out var build, out var ubr);
+                if (PreflightCache.Win11PrereqHolds(UpgradeFlow.ReadPreflightCache(), Program.Version, $"{build}.{ubr}", DateTime.UtcNow, Native.LastBootUtc()))
+                {
+                    log.Info("Windows 11 prerequisites already checked and passed since the last restart; skipping.");
+                    return ExitCode.Ok;
+                }
+            }
 
             log.Step("Check the device");
             var hardware = SystemProbe.Hardware(log);
@@ -41,7 +50,7 @@ namespace WindowsUpgradeTool.Flows
                     DellTools.Install(firmware, log);
                     FirmwareAccess.ReadCctk(firmware, log);
                 }
-                catch (ToolException ex)
+                catch (Exception ex) when (ex is ToolException || ex is System.Net.WebException || ex is IOException)
                 {
                     log.Warn("Dell Command | Configure isn't available: " + ex.Message);
                 }
@@ -77,6 +86,7 @@ namespace WindowsUpgradeTool.Flows
             log.Plan(plan.Steps.Select(s => s.Text).ToList());
             if (!Confirm(o, plan, log)) return ExitCode.Cancelled;
             int code = Execute(o, plan, firmware, bitLocker, log);
+            UpgradeFlow.ClearPreflightCache();
             if (code == ExitCode.Ok || code == ExitCode.RestartRequired)
                 foreach (var refusal in plan.Refusals) log.Warn("Not done: " + refusal);
             // A change was made: its restart matters more than what was refused.
@@ -402,8 +412,22 @@ namespace WindowsUpgradeTool.Flows
                 log.Info("Restart the device to " + reason + ".");
                 return ExitCode.RestartRequired;
             }
-            if (o.Yes || Ui.Confirm("Restart now to " + reason + "?")) Tasks.Restart(log, 15, reason);
-            else log.Info("Restart the device to " + reason + ".");
+            try
+            {
+                if (!o.Yes)
+                {
+                    if (Ui.Confirm("Restart now to " + reason + "?")) Tasks.Restart(log, 15, reason);
+                    else log.Info("Restart the device to " + reason + ".");
+                }
+                else if (RestartPolicy.OperatorRun(System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive))
+                    Tasks.Restart(log, 15, reason);
+                else
+                    log.Info("Restart the device to " + reason + ".");
+            }
+            catch (ToolException ex)
+            {
+                log.Warn(ex.Message + " Restart the device to " + reason + ".");
+            }
             return ExitCode.RestartRequired;
         }
     }

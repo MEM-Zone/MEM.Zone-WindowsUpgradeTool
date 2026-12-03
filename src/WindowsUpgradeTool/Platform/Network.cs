@@ -46,18 +46,40 @@ namespace WindowsUpgradeTool.Platform
             return new Endpoint { Host = target.Host, Port = target.Port };
         }
 
+        internal static TcpClient CreateTcpClient()
+        {
+            try
+            {
+                var client = new TcpClient(AddressFamily.InterNetworkV6);
+                client.Client.DualMode = true;
+                return client;
+            }
+            catch (SocketException)
+            {
+                return new TcpClient(AddressFamily.InterNetwork);
+            }
+        }
+
         public static bool TcpReachable(Endpoint endpoint, Logger log, int timeoutMs = 3000)
         {
-            using (var client = new TcpClient())
+            if (endpoint == null || string.IsNullOrWhiteSpace(endpoint.Host) || endpoint.Port <= 0 || endpoint.Port > 65535)
+                return false;
+            using (var client = CreateTcpClient())
             {
                 try
                 {
-                    var connect = client.ConnectAsync(endpoint.Host, endpoint.Port);
-                    return connect.Wait(timeoutMs) && client.Connected;
+                    var connect = client.BeginConnect(endpoint.Host, endpoint.Port, null, null);
+                    if (!connect.AsyncWaitHandle.WaitOne(timeoutMs))
+                    {
+                        log.Detail($"{endpoint} unreachable: timed out after {timeoutMs} ms");
+                        return false;
+                    }
+                    client.EndConnect(connect);
+                    return client.Connected;
                 }
-                catch (AggregateException ex) when (ex.InnerException is SocketException)
+                catch (Exception ex) when (ex is SocketException || ex is ArgumentException || ex is ObjectDisposedException)
                 {
-                    log.Detail($"{endpoint} unreachable: {ex.InnerException.Message}");
+                    log.Detail($"{endpoint} unreachable: {ex.Message}");
                     return false;
                 }
             }

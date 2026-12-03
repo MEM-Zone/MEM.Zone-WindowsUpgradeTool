@@ -43,7 +43,7 @@ namespace WindowsUpgradeTool
             {
                 log = new Logger(LogFile(o));
             }
-            catch (ToolException ex)
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
                 Console.Error.WriteLine(ex.Message);
                 return ExitCode.Error;
@@ -176,13 +176,15 @@ namespace WindowsUpgradeTool
         public static string LogFile(Options o)
         {
             if (o.Command == Command.PatchIso) return Path.Combine(Path.GetFullPath(o.Out), "patch-iso.log");
-            if (o.Command == Command.UpdateBoot) return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Iso)), "update-boot.log");
-            if (o.Command == Command.UpdateIso) return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Iso)), "update-iso.log");
-            if (o.Command == Command.WriteIso) return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Iso).TrimEnd('\\')), "write-iso.log");
+            if (o.Command == Command.UpdateBoot) return Path.Combine(DirOrRoot(Path.GetFullPath(o.Iso)), "update-boot.log");
+            if (o.Command == Command.UpdateIso) return Path.Combine(DirOrRoot(Path.GetFullPath(o.Iso)), "update-iso.log");
+            if (o.Command == Command.WriteIso) return Path.Combine(DirOrRoot(Path.GetFullPath(o.Iso).TrimEnd('\\')), "write-iso.log");
             if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool.log");
             Fs.EnsureSecureDir(Paths.WorkDir);
             return Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
         }
+
+        private static string DirOrRoot(string path) => Path.GetDirectoryName(path) ?? Path.GetPathRoot(path);
 
         private static string[] MaskedArgs(string[] args) => Secrets.MaskArgs(args);
     }

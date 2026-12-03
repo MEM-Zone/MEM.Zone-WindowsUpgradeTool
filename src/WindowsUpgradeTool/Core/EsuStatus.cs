@@ -24,8 +24,20 @@ namespace WindowsUpgradeTool.Core
         public static readonly System.TimeSpan MaxAge = System.TimeSpan.FromDays(1);
 
         public static bool Holds(System.DateTime checkedUtc, string checkedVersion, string checkedWindows,
+            System.DateTime nowUtc, System.DateTime lastBootUtc, string version, string windows)
+        {
+            var checkedU = checkedUtc.Kind == System.DateTimeKind.Unspecified
+                ? System.DateTime.SpecifyKind(checkedUtc, System.DateTimeKind.Utc)
+                : checkedUtc.ToUniversalTime();
+            var nowU = nowUtc.ToUniversalTime();
+            var bootU = lastBootUtc.ToUniversalTime();
+            return checkedVersion == version && checkedWindows == windows && checkedU > bootU && checkedU <= nowU && nowU - checkedU < MaxAge;
+        }
+
+        public static bool EsuHolds(System.DateTime checkedUtc, string checkedVersion, string checkedWindows,
             System.DateTime nowUtc, System.DateTime lastBootUtc, string version, string windows) =>
-            checkedVersion == version && checkedWindows == windows && checkedUtc > lastBootUtc && checkedUtc <= nowUtc && nowUtc - checkedUtc < MaxAge;
+            Holds(checkedUtc, checkedVersion, checkedWindows, nowUtc, lastBootUtc, version, windows)
+            && Keys.EsuYearFor(checkedUtc.ToLocalTime().Date) == Keys.EsuYearFor(nowUtc.ToLocalTime().Date);
     }
 
     /// <summary>

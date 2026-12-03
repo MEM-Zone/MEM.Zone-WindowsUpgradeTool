@@ -46,7 +46,16 @@ namespace WindowsUpgradeTool.Flows
             }
 
             // The previous Windows returns with its own records, so the copy in the results folder is the one that lasts.
-            var state = File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State) : null;
+            UpgradeFlow.ClearPreflightCache();
+            FinishState state = null;
+            try
+            {
+                if (File.Exists(Paths.State)) state = Json.ReadFile<FinishState>(Paths.State);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Warn($"state.json unreadable during go-back ({ex.Message}).");
+            }
             state?.Note(TimelineEntry.RolledBack, "An operator went back to the previous Windows");
             var build = SystemProbe.CurrentBuild(out var ubr);
             Results.Publish(new UpgradeResult
@@ -66,7 +75,14 @@ namespace WindowsUpgradeTool.Flows
             }, state?.ResultShare ?? Results.StartFolder(), log);
             Tasks.UnregisterFinish(log);
             Tasks.Unregister(Paths.ConfirmTaskName, log);
-            Tasks.Restart(log, 15, "go back to the previous Windows");
+            try
+            {
+                Tasks.Restart(log, 15, "go back to the previous Windows");
+            }
+            catch (ToolException ex)
+            {
+                log.Warn(ex.Message);
+            }
             log.Success("Going back to the previous Windows; the device restarts.");
             return ExitCode.RestartRequired;
         }

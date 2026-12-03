@@ -43,9 +43,11 @@ namespace WindowsUpgradeTool.Gui
             [DataMember(Order = 5)] public string ToolVersion { get; set; }
             /// <summary>"19045.7807": a different build or update level means the check no longer holds.</summary>
             [DataMember(Order = 6)] public string Windows { get; set; }
+            [IgnoreDataMember] public bool Incomplete { get; set; }
         }
 
         private EsuPageFacts _esuFacts;
+        private int _esuGen;
 
         private static string EsuCheckFile => Path.Combine(Paths.WorkDir, "esu-check.json");
 
@@ -64,6 +66,7 @@ namespace WindowsUpgradeTool.Gui
                 ShowEsuResult(kept);
                 return;
             }
+            int gen = ++_esuGen;
             SetGlyph(ImgEsuSummary, "GlyphRunning");
             TxtEsuSummary.Text = "Checking this device…";
             TxtEsuSummarySub.Text = "ESU's licences and Microsoft's newest updates take a few seconds to read.";
@@ -76,6 +79,7 @@ namespace WindowsUpgradeTool.Gui
             BtnEsuInstall.IsEnabled = false;
             Task.Run(() => ReadEsuFacts()).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
             {
+                if (gen != _esuGen) return;
                 var result = t.IsFaulted
                     ? new EsuPageFacts
                     {
@@ -83,7 +87,7 @@ namespace WindowsUpgradeTool.Gui
                         Checks = { new EsuFinding { Severity = Severity.Warn, Title = "Couldn't read ESU", Detail = t.Exception?.GetBaseException().Message } },
                     }
                     : t.Result;
-                if (!t.IsFaulted) KeepEsuCheck(result);
+                if (!t.IsFaulted && !result.Incomplete) KeepEsuCheck(result);
                 ShowEsuResult(result);
             })));
         }
@@ -95,13 +99,13 @@ namespace WindowsUpgradeTool.Gui
             _esuEligible = result.Eligible;
             BtnEsuInstall.Content = result.Eligible ? "Install ESU and Updates…" : "Go to This Device";
             BtnEsuInstall.IsEnabled = !_busy;
-            BtnEsuCheck.IsEnabled = true;
+            BtnEsuCheck.IsEnabled = !_busy;
         }
 
         private static bool EsuCheckHolds(EsuPageFacts kept)
         {
             int build = SystemProbe.CurrentBuild(out var ubr);
-            return CheckCache.Holds(kept.CheckedUtc, kept.ToolVersion, kept.Windows, DateTime.UtcNow, Native.LastBootUtc(), Program.Version, $"{build}.{ubr}");
+            return CheckCache.EsuHolds(kept.CheckedUtc, kept.ToolVersion, kept.Windows, DateTime.UtcNow, Native.LastBootUtc(), Program.Version, $"{build}.{ubr}");
         }
 
         private static EsuPageFacts ReadEsuCheck()
@@ -132,6 +136,7 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>After an action that changes ESU or the updates: the next visit checks again.</summary>
         private void ForgetEsuCheck()
         {
+            _esuGen++;
             _esuFacts = null;
             Fs.DeleteFileIfExists(EsuCheckFile);
         }
@@ -235,6 +240,7 @@ namespace WindowsUpgradeTool.Gui
             }
             catch (WebException ex)
             {
+                page.Incomplete = true;
                 Add(Severity.Info, "Couldn't check for newer updates with Microsoft", ex.Message);
             }
 

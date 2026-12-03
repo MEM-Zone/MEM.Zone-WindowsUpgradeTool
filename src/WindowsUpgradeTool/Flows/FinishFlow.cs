@@ -39,9 +39,24 @@ namespace WindowsUpgradeTool.Flows
             if (!File.Exists(Paths.State)) return ExitCode.Ok;
             // The boot task may be running: wait for it rather than write the state under it.
             var mutex = TakeLock(TimeSpan.FromMinutes(2));
+            if (mutex == null)
+            {
+                log.Warn("Another finish run holds the lock; leaving state.json untouched and registering the tasks.");
+                Tasks.RegisterFinish(log);
+                return ExitCode.Ok;
+            }
             try
             {
-                var state = Json.ReadFile<FinishState>(Paths.State);
+                FinishState state;
+                try
+                {
+                    state = Json.ReadFile<FinishState>(Paths.State);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+                {
+                    log.Warn($"state.json unreadable during register-finish ({ex.Message}).");
+                    return ExitCode.Ok;
+                }
                 if (state.Terminal) return ExitCode.Ok;
                 state.SetupCompleted = true;
                 state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target))} is running");
@@ -54,11 +69,8 @@ namespace WindowsUpgradeTool.Flows
             }
             finally
             {
-                if (mutex != null)
-                {
-                    mutex.ReleaseMutex();
-                    mutex.Dispose();
-                }
+                mutex.ReleaseMutex();
+                mutex.Dispose();
             }
         }
 
@@ -211,7 +223,7 @@ namespace WindowsUpgradeTool.Flows
             }
             int updates = packages.Packages.Count;
             // This run's failures: the planner moves past them now, and the next hourly run tries them again.
-            bool baseFailed = false, prepFailed = false, latestFailed = false, dotNetFailed = false;
+            bool baseFailed = false, prepFailed = false, latestFailed = false, latestLcuAttempted = false, dotNetFailed = false;
 
             for (int round = 0; round < 12; round++)
             {
@@ -238,6 +250,7 @@ namespace WindowsUpgradeTool.Flows
                     LatestLcuDone = state.IsDone(Step.LatestLcu),
                     LatestLcuFailed = latestFailed,
                     LatestLcuRetried = state.IsDone(Step.LatestLcuRetried),
+                    LatestLcuAttempted = latestLcuAttempted,
                     HasLatestLcuPackage = latest.Count > 0,
                     LatestLcuUbr = latest.Select(e => e.Ubr).DefaultIfEmpty(0).Max(),
                     HasLatestDotNetPackage = latestDotNet.Count > 0,
@@ -262,13 +275,20 @@ namespace WindowsUpgradeTool.Flows
                 {
                     case FinishAction.WaitForRestart:
                         log.Info(decision.Reason);
-                        if (!interactive)
+                        try
                         {
-                            // The hourly task restarts as soon as the policy allows, e.g. once the user has signed out.
-                            if (!noRestart) Restarts.Unattended(state, lane == Lane.Iso && !state.SetupCompleted ? "finish upgrading Windows" : "finish installing updates", log);
-                            return ExitCode.Ok;
+                            if (!interactive)
+                            {
+                                // The hourly task restarts as soon as the policy allows, e.g. once the user has signed out.
+                                if (!noRestart) Restarts.Unattended(state, lane == Lane.Iso && !state.SetupCompleted ? "finish upgrading Windows" : "finish installing updates", log);
+                                return ExitCode.Ok;
+                            }
+                            if (!noRestart && Ui.Confirm("Restart now?")) Tasks.Restart(log, 15, "continue the post-upgrade steps");
                         }
-                        if (!noRestart && Ui.Confirm("Restart now?")) Tasks.Restart(log, 15, "continue the post-upgrade steps");
+                        catch (ToolException ex)
+                        {
+                            log.Warn(ex.Message);
+                        }
                         return ExitCode.RestartRequired;
 
                     case FinishAction.WaitForSetup:
@@ -296,12 +316,14 @@ namespace WindowsUpgradeTool.Flows
 
                     case FinishAction.InstallLatestLcu:
                         Show(FinishSteps.Install, updates);
-                        if (state.IsDone(Step.LatestLcu)) state.MarkDone(Step.LatestLcuRetried);
+                        bool isRetry = state.IsDone(Step.LatestLcu);
+                        latestLcuAttempted = true;
                         bool restart = false;
                         try
                         {
                             int latestUbr = latest.Select(e => e.Ubr).DefaultIfEmpty(0).Max();
                             foreach (var entry in latest) restart |= NeedsRestart(Install(state, null, entry, log), ubr, latestUbr);
+                            if (isRetry) state.MarkDone(Step.LatestLcuRetried);
                             state.MarkDone(Step.LatestLcu);
                         }
                         catch (ToolException ex)
@@ -420,10 +442,17 @@ namespace WindowsUpgradeTool.Flows
         {
             state.RestartRequestedUtc = Json.UtcNow();
             Save(state);
-            if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
-            else if (!interactive) Restarts.Unattended(state, "finish installing updates", log);
-            else if (Ui.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
-            else log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
+            try
+            {
+                if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
+                else if (!interactive) Restarts.Unattended(state, "finish installing updates", log);
+                else if (Ui.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
+                else log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
+            }
+            catch (ToolException ex)
+            {
+                log.Warn(ex.Message + " Restart when convenient; the task continues afterwards.");
+            }
             return ExitCode.RestartRequired;
         }
 
@@ -535,9 +564,17 @@ namespace WindowsUpgradeTool.Flows
 
         private static int Terminal(FinishState state, string outcome, string detail, Logger log, bool windowsActivated = false, bool esuActivated = false)
         {
-            DeleteEsuCopies();
-            Fs.DeleteDirectoryIfExists(Paths.Packages);
-            Fs.DeleteDirectoryIfExists(Paths.MediaCache);
+            try
+            {
+                DeleteEsuCopies();
+                Fs.DeleteDirectoryIfExists(Paths.Packages);
+                Fs.DeleteDirectoryIfExists(Paths.MediaCache);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn("Couldn't remove staged files: " + ex.Message);
+            }
+            UpgradeFlow.ClearPreflightCache();
             Tasks.UnregisterFinish(log);
             var build = SystemProbe.CurrentBuild(out var ubr);
             state.Terminal = true;

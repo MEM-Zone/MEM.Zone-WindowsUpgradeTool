@@ -130,8 +130,8 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
         /// </summary>
         public static string SetupCmd(string setupPath, string arguments, string mediaRoot, string exitFile)
         {
-            string Keep(string s) => s.Replace("%", "%%");
-            return "@echo off\r\nchcp 65001 >nul\r\n" +
+            string Keep(string s) => (s ?? "").Replace("%", "%%");
+            return "@echo off\r\nchcp 65001 >nul\r\nsetlocal DisableDelayedExpansion\r\n" +
                    $"if not exist \"{Keep(setupPath)}\" (\r\n  >\"{Keep(exitFile)}\" echo missing\r\n  exit /b 2\r\n)\r\n" +
                    $"cd /d \"{Keep(mediaRoot)}\"\r\n" +
                    $"\"{Keep(setupPath)}\" {Keep(arguments)}\r\n" +
@@ -139,9 +139,9 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
         }
 
         public static string SetupCompleteCmd(string exePath) =>
-            "@echo off\r\n\"" + exePath + "\" register-finish\r\nexit /b 0\r\n";
+            "@echo off\r\nchcp 65001 >nul\r\nsetlocal DisableDelayedExpansion\r\n\"" + (exePath ?? "").Replace("%", "%%") + "\" register-finish\r\nexit /b 0\r\n";
 
         public static string SetupRollbackCmd(string exePath) =>
-            "@echo off\r\n\"" + exePath + "\" rollback\r\nexit /b 0\r\n";
+            "@echo off\r\nchcp 65001 >nul\r\nsetlocal DisableDelayedExpansion\r\n\"" + (exePath ?? "").Replace("%", "%%") + "\" rollback\r\nexit /b 0\r\n";
     }
 }

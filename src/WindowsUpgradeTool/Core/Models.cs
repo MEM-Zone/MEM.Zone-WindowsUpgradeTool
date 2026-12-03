@@ -167,9 +167,9 @@ namespace WindowsUpgradeTool.Core
         /// <summary>What the media is, from its image builds.</summary>
         public Target Target => Targets.OfImages(Images);
 
-        /// <summary>Whether the media has an update a 22H2 device at <paramref name="ubr"/> still lacks (KB5072653 only matters with ESU).</summary>
+        /// <summary>Whether the media has an update a 22H2 device at <paramref name="ubr"/> still lacks (newest LCU and KB5072653 only matter with ESU).</summary>
         public bool HasUpdatesFor(int ubr) =>
-            (HasLatestLcuPackage && (LatestLcuUbr == 0 || ubr < LatestLcuUbr)) || (HasBaseLcuPackage && ubr < Thresholds.EsuReadyUbr);
+            (EsuKeyOnMedia && HasLatestLcuPackage && (LatestLcuUbr == 0 || ubr < LatestLcuUbr)) || (HasBaseLcuPackage && ubr < Thresholds.EsuReadyUbr);
     }
 
     public sealed class RouteDecision

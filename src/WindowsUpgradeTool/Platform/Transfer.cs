@@ -219,47 +219,61 @@ namespace WindowsUpgradeTool.Platform
                 DateTime? pausedSince = null;
                 var lastResume = DateTime.MinValue;
                 Exception resumeFailure = null;
-                Poll(() => (long)status.BytesTransferred, () =>
+                void TryAbort()
                 {
-                    download.GetStatus(out status);
-                    if (status.Error != 0 || status.State == Aborted)
+                    try { download.Abort(); }
+                    catch (COMException) { }
+                }
+                bool finished = false;
+                try
+                {
+                    Poll(() => (long)status.BytesTransferred, () =>
                     {
-                        download.Abort();
-                        throw new TransferException($"error 0x{status.Error:X8} (extended 0x{status.ExtendedError:X8})");
-                    }
-                    if (status.State == Paused)
-                    {
-                        var now = DateTime.UtcNow;
-                        pausedSince ??= now;
-                        if (now - pausedSince.Value > PauseLimit)
+                        download.GetStatus(out status);
+                        if (status.Error != 0 || status.State == Aborted)
                         {
-                            // Aborted first, so DO stops writing the file the next way writes.
-                            download.Abort();
-                            throw new PausedException($"paused for over {PauseLimit.TotalMinutes:0} minutes (extended 0x{status.ExtendedError:X8})" +
-                                                      (resumeFailure != null ? $"; resuming failed: {resumeFailure.Message}" : ""));
+                            TryAbort();
+                            throw new TransferException($"error 0x{status.Error:X8} (extended 0x{status.ExtendedError:X8})");
                         }
-                        // A pause with an extended error is a transient error, which Microsoft's own DO SDK waits out without
-                        // resuming. A pause without one is resumed, every 15 seconds rather than every poll.
-                        if (status.ExtendedError == 0 && now - lastResume >= ResumeEvery)
+                        if (status.State == Paused)
                         {
-                            lastResume = now;
-                            try
+                            var now = DateTime.UtcNow;
+                            pausedSince ??= now;
+                            if (now - pausedSince.Value > PauseLimit)
                             {
-                                download.Start(IntPtr.Zero);
+                                // Aborted first, so DO stops writing the file the next way writes.
+                                TryAbort();
+                                throw new PausedException($"paused for over {PauseLimit.TotalMinutes:0} minutes (extended 0x{status.ExtendedError:X8})" +
+                                                          (resumeFailure != null ? $"; resuming failed: {resumeFailure.Message}" : ""));
                             }
-                            // Any COM failure: a refused resume is tried again until the limit, and the limit's message names it.
-                            catch (Exception ex) when (!(ex is OperationCanceledException))
+                            // A pause with an extended error is a transient error, which Microsoft's own DO SDK waits out without
+                            // resuming. A pause without one is resumed, every 15 seconds rather than every poll.
+                            if (status.ExtendedError == 0 && now - lastResume >= ResumeEvery)
                             {
-                                resumeFailure = ex;
+                                lastResume = now;
+                                try
+                                {
+                                    download.Start(IntPtr.Zero);
+                                }
+                                // Any COM failure: a refused resume is tried again until the limit, and the limit's message names it.
+                                catch (Exception ex) when (!(ex is OperationCanceledException))
+                                {
+                                    resumeFailure = ex;
+                                }
                             }
                         }
-                    }
-                    else pausedSince = null;
-                    Ui.Progress(label, Percent(status.BytesTransferred, status.BytesTotal));
-                    return status.State == Transferred;
-                }, download.Abort);
-                download.Complete();
-                Ui.EndProgress();
+                        else pausedSince = null;
+                        Ui.Progress(label, Percent(status.BytesTransferred, status.BytesTotal));
+                        return status.State == Transferred;
+                    }, TryAbort);
+                    download.Complete();
+                    finished = true;
+                    Ui.EndProgress();
+                }
+                finally
+                {
+                    if (!finished) TryAbort();
+                }
             }
 
             private static void Set(IDODownload download, int property, object value) => download.SetProperty(property, ref value);
@@ -322,7 +336,11 @@ namespace WindowsUpgradeTool.Platform
                         if (state == StateError) throw new TransferException(ErrorOf(job));
                         Ui.Progress(label, Percent(progress.BytesTransferred, progress.BytesTotal));
                         return state == StateTransferred;
-                    }, () => job.Cancel());
+                    }, () =>
+                    {
+                        try { job.Cancel(); }
+                        catch (COMException) { }
+                    });
                     job.Complete();
                     finished = true;
                     Ui.EndProgress();

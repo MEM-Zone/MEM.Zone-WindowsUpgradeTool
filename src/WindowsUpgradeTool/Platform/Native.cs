@@ -162,6 +162,18 @@ namespace WindowsUpgradeTool.Platform
         private const int DnsFreeRecordList = 1;
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct DnsRecordHeader
+        {
+            public IntPtr Next;
+            public IntPtr Name;
+            public ushort Type;
+            public ushort DataLength;
+            public uint Flags;
+            public uint Ttl;
+            public uint Reserved;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct DnsSrvRecord
         {
             public IntPtr Next;
@@ -194,10 +206,13 @@ namespace WindowsUpgradeTool.Platform
             {
                 for (var ptr = results; ptr != IntPtr.Zero;)
                 {
-                    var record = Marshal.PtrToStructure<DnsSrvRecord>(ptr);
-                    if (record.Type == DnsTypeSrv)
+                    var header = Marshal.PtrToStructure<DnsRecordHeader>(ptr);
+                    if (header.Type == DnsTypeSrv)
+                    {
+                        var record = Marshal.PtrToStructure<DnsSrvRecord>(ptr);
                         targets.Add(new SrvTarget { Host = Marshal.PtrToStringUni(record.NameTarget), Port = record.Port, Priority = record.Priority });
-                    ptr = record.Next;
+                    }
+                    ptr = header.Next;
                 }
             }
             finally

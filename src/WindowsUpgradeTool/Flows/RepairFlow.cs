@@ -45,9 +45,17 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Blocked;
             }
             // It removes $WINDOWS.~BT, which an upgrade waiting for its restart still needs.
-            if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+            try
             {
-                log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish first.");
+                if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
+                {
+                    log.Error("An upgrade started by this tool isn't finished. Restart the device or let the post-upgrade stage finish first.");
+                    return ExitCode.Blocked;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+            {
+                log.Error("An upgrade started by this tool has an unreadable state.json. Run 'WindowsUpgradeTool unlock' if nothing is running.");
                 return ExitCode.Blocked;
             }
             if (System.Diagnostics.Process.GetProcessesByName("SetupHost").Length > 0)
@@ -70,6 +78,7 @@ namespace WindowsUpgradeTool.Flows
         public static string Repair(Options o, DeviceFacts d, bool setupAsSystem, Logger log)
         {
             log.Step(Fixes);
+            UpgradeFlow.ClearPreflightCache();
             Fs.EnsureSecureDir(Paths.WorkDir);
             var marker = ReadMarker(log);
             var now = DateTime.UtcNow;
@@ -135,11 +144,18 @@ namespace WindowsUpgradeTool.Flows
         {
             log.Warn($"Restart before the upgrade: {reason}. Then run the upgrade again.");
             if (o.NoRestart) return ExitCode.RestartRequired;
-            if (o.Yes)
+            try
             {
-                if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, RestartReason);
+                if (o.Yes)
+                {
+                    if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, RestartReason);
+                }
+                else if (Ui.Confirm($"Restart now to {RestartReason}?")) Tasks.Restart(log, 15, RestartReason);
             }
-            else if (Ui.Confirm($"Restart now to {RestartReason}?")) Tasks.Restart(log, 15, RestartReason);
+            catch (ToolException ex)
+            {
+                log.Warn(ex.Message);
+            }
             return ExitCode.RestartRequired;
         }
 

@@ -253,7 +253,7 @@ namespace WindowsUpgradeTool.Platform
                 var input = instance.GetMethodParameters("SetBIOSSetting");
                 input["Name"] = name;
                 input["Value"] = value;
-                input["Password"] = string.IsNullOrEmpty(password) ? "" : "<utf-16/>" + password;
+                input["Password"] = "<utf-16/>" + (password ?? "");
                 using (var output = instance.InvokeMethod("SetBIOSSetting", input, null))
                     return FirmwareRules.HpStatus(Convert.ToUInt32(output?["Return"] ?? 4u));
             }
@@ -281,11 +281,11 @@ namespace WindowsUpgradeTool.Platform
             try
             {
                 WriteResult result;
-                if (string.IsNullOrEmpty(password)) result = LenovoCall("Lenovo_SaveBiosSettings", "SaveBiosSettings", null);
+                if (string.IsNullOrEmpty(password)) result = LenovoCall("Lenovo_SaveBiosSettings", "SaveBiosSettings", "");
                 else if (HasOpcodeInterface())
                 {
                     result = LenovoOpcodePassword(password);
-                    if (result == WriteResult.Ok) result = LenovoCall("Lenovo_SaveBiosSettings", "SaveBiosSettings", null);
+                    if (result == WriteResult.Ok) result = LenovoCall("Lenovo_SaveBiosSettings", "SaveBiosSettings", "");
                 }
                 else result = LenovoCall("Lenovo_SaveBiosSettings", "SaveBiosSettings", $"{password},ascii,us;");
                 log.Info($"  Lenovo settings saved: {result}");

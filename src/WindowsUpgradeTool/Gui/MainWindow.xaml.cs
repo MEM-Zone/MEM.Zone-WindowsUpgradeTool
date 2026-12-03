@@ -457,7 +457,7 @@ namespace WindowsUpgradeTool.Gui
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
                          BtnCheckOnly, LstIssues, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
-                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall,
+                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource,
                      })
                 element.IsEnabled = !busy;
             // The other pages' own content, inside their scroll viewers.
@@ -627,10 +627,10 @@ namespace WindowsUpgradeTool.Gui
             LoadDevice();
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
-            if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock) MarkChecksStale();
+            if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock || command == Command.PrepareWin11) MarkChecksStale();
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
-            // update-iso changed the ISO's ESU updates: they're checked again.
-            if (command == Command.UpdateIso) _esuCheckFor = null;
+            // update-iso, patch-iso, or write-iso changed or replaced the built ISO: ESU updates check runs again.
+            if (command == Command.UpdateIso || command == Command.PatchIso || command == Command.WriteIso) _esuCheckFor = null;
             // What changes ESU or the updates: the ESU page checks again, now if it's open, else when it next opens.
             if (command == Command.Esu || command == Command.Upgrade || command == Command.Finish || command == Command.GoBack)
             {
@@ -1061,6 +1061,7 @@ namespace WindowsUpgradeTool.Gui
 
         void IUiSink.Checks(IList<CheckResult> checks) => Dispatcher.BeginInvoke((Action)(() =>
         {
+            if (_runCommand == Command.PrepareWin11) return;
             _checksArrived = true;
             ShowChecks(checks);
         }));

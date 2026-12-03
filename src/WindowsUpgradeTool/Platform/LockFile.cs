@@ -37,6 +37,7 @@ namespace WindowsUpgradeTool.Platform
                 return false;
             }
             File.Delete(Paths.Lock);
+            Flows.UpgradeFlow.ClearPreflightCache();
             log.Success("Lock removed: the upgrade can run again.");
             return true;
         }

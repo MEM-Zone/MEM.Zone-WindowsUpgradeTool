@@ -68,7 +68,9 @@ namespace WindowsUpgradeTool.Core
             (csv ?? "").Replace("\r", "").Split('\n')
                 .Select(l => l.Trim())
                 .Where(l => l.StartsWith("\"Se", StringComparison.Ordinal))
-                .Select(l => l.Substring(1, l.IndexOf('"', 1) - 1))
+                .Select(l => new { Line = l, End = l.IndexOf('"', 1) })
+                .Where(x => x.End > 1)
+                .Select(x => x.Line.Substring(1, x.End - 1))
                 .ToList();
 
         public static List<string> MissingPrivileges(IEnumerable<string> held) =>
@@ -151,7 +153,7 @@ namespace WindowsUpgradeTool.Core
             return Parse(marker.RestartAskedBootUtc) is DateTime asked && Math.Abs((asked - bootUtc).TotalMinutes) < 2;
         }
 
-        private static bool Recent(string utc, DateTime nowUtc) => Parse(utc) is DateTime t && nowUtc - t < TimeSpan.FromDays(1);
+        private static bool Recent(string utc, DateTime nowUtc) => Parse(utc) is DateTime t && t <= nowUtc && nowUtc - t < TimeSpan.FromDays(1);
 
         private static DateTime? Parse(string utc) =>
             DateTime.TryParse(utc, System.Globalization.CultureInfo.InvariantCulture,

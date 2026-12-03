@@ -70,6 +70,7 @@ namespace WindowsUpgradeTool.Platform
 
         private static string Get(string url)
         {
+            Cancellation.ThrowIfRequested();
             using (var response = Create(url).GetResponse())
             using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
                 return reader.ReadToEnd();
@@ -77,6 +78,7 @@ namespace WindowsUpgradeTool.Platform
 
         private static string Post(string url, string body)
         {
+            Cancellation.ThrowIfRequested();
             var request = Create(url);
             request.Method = "POST";
             request.ContentType = "application/x-www-form-urlencoded";
@@ -92,6 +94,7 @@ namespace WindowsUpgradeTool.Platform
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
             request.Timeout = 30000;
+            request.ReadWriteTimeout = 30000;
             return request;
         }
     }

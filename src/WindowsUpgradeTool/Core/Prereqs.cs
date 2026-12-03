@@ -132,7 +132,7 @@ namespace WindowsUpgradeTool.Core
             {
                 // Nothing at all is changed: the run with the password starts from the same state.
                 plan.PasswordNeeded = true;
-                plan.Steps.Clear();
+                plan.Steps.RemoveAll(s => s.Kind != StepKind.ResumeBitLocker);
                 return plan;
             }
 
@@ -156,6 +156,11 @@ namespace WindowsUpgradeTool.Core
                 return false;
             }
             bool on = hw.TpmFound == true && hw.TpmEnabled != false && hw.TpmActivated != false;
+            if (on && hw.TpmMajorVersion == 0)
+            {
+                plan.Refusals.Add("TPM: Windows found a TPM but couldn't read its version. Verify TPM 2.0 in tpm.msc or firmware settings.");
+                return false;
+            }
             if (on && hw.TpmReady != false)
             {
                 plan.Notes.Add("TPM 2.0 is on and ready.");

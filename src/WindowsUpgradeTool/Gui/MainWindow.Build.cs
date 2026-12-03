@@ -85,6 +85,7 @@ namespace WindowsUpgradeTool.Gui
         private void PrefillBuild(Options o)
         {
             if (o.Target != null) (o.Target == Target.Win11 ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
+            else if (o.FromMicrosoft) SegBuildWin10.IsChecked = true;
             if (o.Iso != null) SetSourceIso(o.Iso);
             _out = o.Out ?? _out;
             if (o.Editions != null)
@@ -92,11 +93,13 @@ namespace WindowsUpgradeTool.Gui
                 ChkKeepPro.IsChecked = o.Editions.Contains("Professional");
                 ChkKeepEnterprise.IsChecked = o.Editions.Contains("Enterprise");
             }
-            if (o.MsuFolder != null)
+            else
             {
-                ChkMsuFolder.IsChecked = true;
-                _msuFolder = o.MsuFolder;
+                ChkKeepPro.IsChecked = true;
+                ChkKeepEnterprise.IsChecked = true;
             }
+            ChkMsuFolder.IsChecked = o.MsuFolder != null;
+            if (o.MsuFolder != null) _msuFolder = o.MsuFolder;
             ChkMsuOnly.IsChecked = o.NoCatalog;
             ChkDotNet.IsChecked = !o.NoDotNet;
             ChkBootImage.IsChecked = o.BootImage;
@@ -386,7 +389,7 @@ namespace WindowsUpgradeTool.Gui
         private void RunBuild(bool fromMicrosoft = false, Options cli = null)
         {
             // Windows 11 has no ESU: the switch is hidden, and its keys are never written beside a Windows 11 ISO.
-            bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
+            bool esu = (cli != null ? cli.Target != Target.Win11 : !_buildWin11) && ChkEsu.IsChecked == true;
             bool folder = ChkMsuFolder.IsChecked == true;
             var o = new Options
             {
@@ -401,9 +404,10 @@ namespace WindowsUpgradeTool.Gui
                 NoDotNet = ChkDotNet.IsChecked != true,
                 BootImage = ChkBootImage.IsChecked == true,
                 Esu = esu,
+                EsuYear = cli?.EsuYear ?? 0,
                 ResultShare = cli?.ResultShare ?? (_settings.ResultsKind == KindShare ? ResultsRoot : null),
                 Restarts = SelectedRestarts(),
-                Target = _buildWin11 ? Target.Win11 : Target.Win10,
+                Target = cli != null ? cli.Target : (_buildWin11 ? Target.Win11 : Target.Win10),
                 Language = fromMicrosoft ? cli?.Language : null,
                 Arch = fromMicrosoft ? cli?.Arch : null,
             };
@@ -618,10 +622,24 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnCreateStick_Click(object sender, RoutedEventArgs e)
         {
-            if (_readyIso == null) return;
-            long total = new[] { Paths.RunningExe, _readyIso, _readyIso + PackageIndex.ManifestSuffix, _readyIso + PackageIndex.EsuSuffix }
-                .Where(File.Exists).Sum(f => new FileInfo(f).Length);
-            long iso = new FileInfo(_readyIso).Length;
+            if (_readyIso == null || !File.Exists(_readyIso))
+            {
+                if (_readyIso != null) RefreshBuildReady();
+                Problem("The ISO isn't there", _readyIso ?? "Build an ISO first.");
+                return;
+            }
+            long total, iso;
+            try
+            {
+                total = new[] { Paths.RunningExe, _readyIso, _readyIso + PackageIndex.ManifestSuffix, _readyIso + PackageIndex.EsuSuffix }
+                    .Where(File.Exists).Sum(f => new FileInfo(f).Length);
+                iso = new FileInfo(_readyIso).Length;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Problem("The ISO can't be read", ex.Message);
+                return;
+            }
             var drives = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).ToList();
             if (drives.Count == 0)
             {
@@ -740,7 +758,7 @@ namespace WindowsUpgradeTool.Gui
             Start(new Options { Command = Command.BootStick, Iso = _readyIso, Drive = letter, Yes = true, BootEx = bootEx.IsChecked == true });
         }
 
-        private void BtnUpdateBoot_Click(object sender, RoutedEventArgs e)
+        private async void BtnUpdateBoot_Click(object sender, RoutedEventArgs e)
         {
             if (_readyIso == null) return;
             if (!SheetWindow.Ask(this, "Update the ISO's boot image?",
@@ -750,7 +768,9 @@ namespace WindowsUpgradeTool.Gui
                     "The ISO is written again: update shares and sticks made from it afterwards.",
                     "Update", glyph: Glyph("GlyphInfo")))
                 return;
-            Start(new Options { Command = Command.UpdateBoot, Iso = _readyIso });
+            var iso = _readyIso;
+            if (_esuMountTask != null) await _esuMountTask;
+            Start(new Options { Command = Command.UpdateBoot, Iso = iso });
         }
 
         private sealed class EsuCheck
@@ -763,6 +783,7 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The ISO the ESU check is for, and its result once done (null while it runs).</summary>
         private string _esuCheckFor;
         private EsuCheck _esuCheck;
+        private Task _esuMountTask;
         /// <summary>The open Update ESU sheet's parts that follow the check: its updates line, the switch and the switch's line.</summary>
         private TextBlock _esuSheetStatus;
         private TextBlock _esuSheetActionSub;
@@ -779,7 +800,9 @@ namespace WindowsUpgradeTool.Gui
             {
                 _esuCheckFor = iso;
                 _esuCheck = null;
-                Task.Run(() => CheckEsuUpdates(iso)).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+                var mountDone = new TaskCompletionSource<bool>();
+                _esuMountTask = mountDone.Task;
+                Task.Run(() => CheckEsuUpdates(iso, () => mountDone.TrySetResult(true))).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
                 {
                     if (!string.Equals(_esuCheckFor, iso, StringComparison.OrdinalIgnoreCase)) return;
                     _esuCheck = t.IsFaulted ? new EsuCheck { Text = "couldn't be checked: " + t.Exception?.GetBaseException().Message } : t.Result;
@@ -806,7 +829,7 @@ namespace WindowsUpgradeTool.Gui
         /// What the ISO carries for devices to install after ESU activation, and whether Microsoft has newer. An older build's
         /// manifest doesn't say: the ISO is opened once and its manifest records them.
         /// </summary>
-        private static EsuCheck CheckEsuUpdates(string iso)
+        private static EsuCheck CheckEsuUpdates(string iso, Action onMountDone)
         {
             var log = new Logger(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"));
             var manifestPath = iso + PackageIndex.ManifestSuffix;
@@ -814,25 +837,32 @@ namespace WindowsUpgradeTool.Gui
             string arch;
             try
             {
-                var manifest = Json.ReadFile<MediaManifest>(manifestPath);
-                arch = manifest.Architecture;
-                carried = manifest.EsuUpdates;
-                if (carried == null)
+                try
                 {
-                    using (var mounted = MediaAccess.Mount(iso, log))
+                    var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+                    arch = manifest.Architecture;
+                    carried = manifest.EsuUpdates;
+                    if (carried == null)
                     {
-                        var json = Path.Combine(mounted.Root, Paths.MediaToolFolder, "packages.json");
-                        carried = (File.Exists(json) ? Json.ReadFile<PackageIndex>(json) : new PackageIndex()).Packages.Where(EsuRefresh.IsEsuUpdate).ToList();
+                        using (var mounted = MediaAccess.Mount(iso, log))
+                        {
+                            var json = Path.Combine(mounted.Root, Paths.MediaToolFolder, "packages.json");
+                            carried = (File.Exists(json) ? Json.ReadFile<PackageIndex>(json) : new PackageIndex()).Packages.Where(EsuRefresh.IsEsuUpdate).ToList();
+                        }
+                        manifest.EsuUpdates = carried;
+                        try
+                        {
+                            Json.WriteFile(manifestPath, manifest);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            log.Detail($"{manifestPath} not updated with the ISO's ESU updates: {ex.Message}");
+                        }
                     }
-                    manifest.EsuUpdates = carried;
-                    try
-                    {
-                        Json.WriteFile(manifestPath, manifest);
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                    {
-                        log.Detail($"{manifestPath} not updated with the ISO's ESU updates: {ex.Message}");
-                    }
+                }
+                finally
+                {
+                    onMountDone?.Invoke();
                 }
             }
             catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
@@ -876,10 +906,11 @@ namespace WindowsUpgradeTool.Gui
         }
 
         /// <summary>update-iso from the window: the years after the stored keys, and the newest ESU updates into the ISO.</summary>
-        private void BtnUpdateEsu_Click(object sender, RoutedEventArgs e)
+        private async void BtnUpdateEsu_Click(object sender, RoutedEventArgs e)
         {
             if (_readyIso == null) return;
-            var keysPath = _readyIso + PackageIndex.EsuSuffix;
+            var readyIso = _readyIso;
+            var keysPath = readyIso + PackageIndex.EsuSuffix;
             List<string> stored;
             try
             {
@@ -991,10 +1022,11 @@ namespace WindowsUpgradeTool.Gui
             }
             bool getUpdates = _esuSheetSwitch.IsChecked == true;
             if (!go) return;
+            if (_esuMountTask != null) await _esuMountTask;
             Start(new Options
             {
                 Command = Command.UpdateIso,
-                Iso = _readyIso,
+                Iso = readyIso,
                 Esu = added.Count > 0,
                 EsuMaks = added.Count > 0 ? added : null,
                 ReplaceKeys = replace.IsChecked == true && added.Count > 0,

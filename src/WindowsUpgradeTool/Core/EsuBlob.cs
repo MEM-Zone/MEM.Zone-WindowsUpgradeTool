@@ -82,6 +82,8 @@ namespace WindowsUpgradeTool.Core
         public static List<EsuKey> Unprotect(string json)
         {
             var file = Read(json);
+            if (string.IsNullOrEmpty(file.Iv) || string.IsNullOrEmpty(file.Data) || string.IsNullOrEmpty(file.Mac))
+                throw new FormatException("esu.dat is incomplete.");
             var iv = Convert.FromBase64String(file.Iv);
             var cipher = Convert.FromBase64String(file.Data);
             if (!FixedTimeEquals(ComputeMac(file.Years, iv, cipher), Convert.FromBase64String(file.Mac)))
@@ -101,13 +103,19 @@ namespace WindowsUpgradeTool.Core
         private static EsuBlobFile Read(string json)
         {
             var file = Json.Deserialize<EsuBlobFile>(json);
+            if (file == null) throw new FormatException("esu.dat is empty.");
             if (file.Version != 2) throw new FormatException($"Unsupported esu.dat version {file.Version}; build the ISO again.");
+            if (file.Years == null) throw new FormatException("esu.dat has no years.");
             return file;
         }
 
         private static Aes Cipher(byte[] iv)
         {
+#if NETFRAMEWORK
+            var aes = new AesCryptoServiceProvider();
+#else
             var aes = Aes.Create();
+#endif
             aes.Key = EncKey;
             aes.IV = iv;
             aes.Mode = CipherMode.CBC;
@@ -130,7 +138,11 @@ namespace WindowsUpgradeTool.Core
 
         private static byte[] Derive(string label)
         {
+#if NETFRAMEWORK
+            using (var sha = new SHA256CryptoServiceProvider()) return sha.ComputeHash(Encoding.UTF8.GetBytes("MEM.Zone-Windows-10-22H2-Upgrade:" + label));
+#else
             using (var sha = SHA256.Create()) return sha.ComputeHash(Encoding.UTF8.GetBytes("MEM.Zone-Windows-10-22H2-Upgrade:" + label));
+#endif
         }
 
         private static bool FixedTimeEquals(byte[] a, byte[] b)

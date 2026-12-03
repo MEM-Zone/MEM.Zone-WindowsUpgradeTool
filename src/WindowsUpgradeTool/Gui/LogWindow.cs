@@ -60,6 +60,7 @@ namespace WindowsUpgradeTool.Gui
         private long _length = -1;
         private DateTime _written;
         private bool _loading;
+        private int _loadVersion;
 
         public static void Open(Window owner, string title, IList<KeyValuePair<string, string>> logs, string select)
         {
@@ -173,14 +174,15 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Reads the chosen log (its end when it's big) off the window's thread, then shows it.</summary>
         private async void Load(bool scrollToEnd)
         {
-            if (!(_pick.SelectedItem is KeyValuePair<string, string> log) || _loading) return;
+            if (!(_pick.SelectedItem is KeyValuePair<string, string> log)) return;
+            int version = ++_loadVersion;
             _loading = true;
             var path = log.Value;
             _summary.Text = "Reading…";
             try
             {
                 var read = await Task.Run(() => Read(path));
-                if (!(_pick.SelectedItem is KeyValuePair<string, string> still) || still.Value != path) return;
+                if (version != _loadVersion || !(_pick.SelectedItem is KeyValuePair<string, string> still) || still.Value != path) return;
                 _path = path;
                 _entries = read.Entries;
                 _length = read.Length;
@@ -192,7 +194,7 @@ namespace WindowsUpgradeTool.Gui
             }
             finally
             {
-                _loading = false;
+                if (version == _loadVersion) _loading = false;
             }
         }
 

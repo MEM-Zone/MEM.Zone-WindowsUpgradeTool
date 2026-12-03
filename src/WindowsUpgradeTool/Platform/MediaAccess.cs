@@ -10,6 +10,7 @@ namespace WindowsUpgradeTool.Platform
     internal sealed class MountedIso : IDisposable
     {
         private readonly Logger _log;
+        private bool _disposed;
 
         public MountedIso(string isoPath, string root, bool mountedHere, Logger log)
         {
@@ -25,10 +26,18 @@ namespace WindowsUpgradeTool.Platform
 
         public void Dispose()
         {
-            if (!MountedHere) return;
-            using (Cancellation.Recovering())
-                Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(IsoPath)} | Out-Null", _log);
-            _log.Detail("Dismounted " + IsoPath);
+            if (_disposed || !MountedHere) return;
+            _disposed = true;
+            try
+            {
+                using (Cancellation.Recovering())
+                    Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(IsoPath)} | Out-Null", _log);
+                _log.Detail("Dismounted " + IsoPath);
+            }
+            catch (Exception ex) when (ex is ToolException || ex is OperationCanceledException)
+            {
+                _log?.Warn($"Couldn't dismount {IsoPath}: {ex.Message}");
+            }
         }
     }
 
@@ -83,6 +92,38 @@ namespace WindowsUpgradeTool.Platform
             return string.Equals(full.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
                 ? Path.Combine(root, "media" + suffix)
                 : full.TrimEnd('\\') + suffix;
+        }
+
+        /// <summary>Stable key for the media source and its built manifest/updates/ESU state so cached checks invalidate if it changes.</summary>
+        public static string Fingerprint(string mediaPath, MediaSession media)
+        {
+            if (string.IsNullOrWhiteSpace(mediaPath) || media == null) return "";
+            string Stamp(string file)
+            {
+                if (string.IsNullOrEmpty(file) || !File.Exists(file)) return "none";
+                var info = new FileInfo(file);
+                return $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+            }
+            var full = Path.GetFullPath(mediaPath).TrimEnd('\\');
+            var mediaStamp = media.Facts.IsFolder
+                ? Stamp(Path.Combine(full, "setup.exe")) + "+" + Stamp(Directory.Exists(Path.Combine(full, "sources")) && File.Exists(Path.Combine(full, "sources", "install.wim"))
+                    ? Path.Combine(full, "sources", "install.wim")
+                    : Path.Combine(full, "sources", "install.esd"))
+                : Stamp(full);
+            var f = media.Facts;
+            return string.Join("|", new[]
+            {
+                full,
+                mediaStamp,
+                media.Manifest?.Sha256 ?? "",
+                media.Manifest?.CreatedUtc ?? "",
+                f.EsuKeyOnMedia ? "1" : "0",
+                f.EsuYears.ToString(),
+                f.HasEnablementPackage ? "1" : "0",
+                f.HasBaseLcuPackage ? "1" : "0",
+                f.HasLatestLcuPackage ? "1" : "0",
+                f.LatestLcuUbr.ToString(),
+            });
         }
 
         /// <summary>A damaged manifest or package list makes the media unusable, said so, not an unexpected error.</summary>

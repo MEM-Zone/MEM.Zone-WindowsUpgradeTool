@@ -33,6 +33,8 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Installed, or failed to install: either way it has had its turn.</summary>
         public bool LatestLcuDone { get; set; }
         public bool LatestLcuRetried { get; set; }
+        /// <summary>This run only: prevents retrying a NotApplicable LCU back-to-back in the same run without a restart.</summary>
+        public bool LatestLcuAttempted { get; set; }
         /// <summary>This run only, like <see cref="BaseLcuFailed"/>.</summary>
         public bool LatestLcuFailed { get; set; }
         public bool HasLatestLcuPackage { get; set; }
@@ -137,9 +139,10 @@ namespace WindowsUpgradeTool.Core
                     : $"waiting for KB{Thresholds.BaseLcuKb} or later from WSUS or Windows Update";
             }
 
-            if (esu && esuBlocked == null && !i.EsuPrepInstalled && !i.EsuPrepDone)
+            if (esu && esuBlocked == null && !i.EsuPrepInstalled)
             {
                 if (i.EsuPrepFailed) esuBlocked = $"KB{Thresholds.EsuPrepKb} didn't install; install it via WSUS or Windows Update";
+                else if (i.EsuPrepDone) esuBlocked = $"KB{Thresholds.EsuPrepKb} was installed or skipped, but Windows still doesn't report it; install it via WSUS or Windows Update";
                 else if (i.HasEsuPrepPackage) return new FinishDecision { Action = FinishAction.InstallEsuPrep, Reason = $"KB{Thresholds.EsuPrepKb} missing." };
                 else esuBlocked = $"waiting for KB{Thresholds.EsuPrepKb} from WSUS or Windows Update";
             }
@@ -154,7 +157,7 @@ namespace WindowsUpgradeTool.Core
             if (newestAllowed && i.HasLatestLcuPackage && !i.LatestLcuDone && !i.LatestLcuFailed)
                 return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = "Newest cumulative update." };
             // DISM can accept it and the restart still roll it back: the build is what shows it took. One more try.
-            if (newestAllowed && lcuShort && !i.LatestLcuRetried && !i.LatestLcuFailed)
+            if (newestAllowed && lcuShort && !i.LatestLcuRetried && !i.LatestLcuFailed && !i.LatestLcuAttempted)
                 return new FinishDecision { Action = FinishAction.InstallLatestLcu, Reason = $"The newest cumulative update didn't take ({i.Build}.{i.Ubr}, expected {i.LatestLcuUbr}); trying once more." };
             if (newestAllowed && i.HasLatestDotNetPackage && !i.LatestDotNetDone && !i.LatestDotNetFailed)
                 return new FinishDecision { Action = FinishAction.InstallLatestDotNet, Reason = "Newest .NET Framework update." };

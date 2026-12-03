@@ -35,7 +35,7 @@ namespace WindowsUpgradeTool.Platform
         private static EndpointResult TestOne(string host, int port, bool https)
         {
             var result = new EndpointResult { Host = host, Port = port };
-            using (var tcp = new TcpClient())
+            using (var tcp = Network.CreateTcpClient())
             {
                 try
                 {

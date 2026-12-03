@@ -14,8 +14,18 @@ namespace WindowsUpgradeTool.Flows
             // The keys and the task go first: nothing below may leave them behind.
             Fs.DeleteFileIfExists(Paths.Esu);
             Fs.DeleteDirectoryIfExists(Paths.Packages);
+            UpgradeFlow.ClearPreflightCache();
             Tasks.UnregisterFinish(log);
-            var state = File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State) : new FinishState { ComputerName = Environment.MachineName };
+            FinishState state;
+            try
+            {
+                state = File.Exists(Paths.State) ? Json.ReadFile<FinishState>(Paths.State) : new FinishState { ComputerName = Environment.MachineName };
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Warn($"state.json unreadable during rollback ({ex.Message}); recording rollback without it.");
+                state = new FinishState { ComputerName = Environment.MachineName };
+            }
             var detail = "Setup rolled back.";
             if (File.Exists(Paths.SetupDiagResults))
             {
@@ -24,7 +34,7 @@ namespace WindowsUpgradeTool.Flows
                     var summary = Parsers.ParseSetupDiag(File.ReadAllText(Paths.SetupDiagResults));
                     if (summary != null) detail = "Setup rolled back: " + summary;
                 }
-                catch (XmlException ex)
+                catch (Exception ex) when (ex is XmlException || ex is IOException || ex is UnauthorizedAccessException)
                 {
                     log.Warn("SetupDiag results unreadable: " + ex.Message);
                 }
@@ -35,12 +45,19 @@ namespace WindowsUpgradeTool.Flows
             {
                 var panther = Path.Combine(setup, @"Sources\Panther");
                 var name = WinSetup.SetupFolderName(setup) == "Setup" ? "Panther" : "Panther on " + setup.Substring(0, 1);
-                if (Directory.Exists(panther)) Fs.CopyDirectory(panther, Path.Combine(target, name));
+                if (Directory.Exists(panther)) CopyPantherBestEffort(panther, Path.Combine(target, name), log);
             }
             if (File.Exists(Paths.SetupDiagResults))
             {
-                Directory.CreateDirectory(target);
-                File.Copy(Paths.SetupDiagResults, Path.Combine(target, "SetupDiagResults.xml"), true);
+                try
+                {
+                    Directory.CreateDirectory(target);
+                    File.Copy(Paths.SetupDiagResults, Path.Combine(target, "SetupDiagResults.xml"), true);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn("Couldn't copy SetupDiagResults.xml: " + ex.Message);
+                }
             }
 
             var build = SystemProbe.CurrentBuild(out var ubr);
@@ -71,6 +88,26 @@ namespace WindowsUpgradeTool.Flows
                 Target = Targets.FromStored(state.Target).ToString(),
             }, state.ResultShare, log);
             return ExitCode.Failed;
+        }
+
+        private static void CopyPantherBestEffort(string source, string destination, Logger log)
+        {
+            var trimmed = source.TrimEnd('\\');
+            foreach (var file in LogBundle.FilesUnder(source, null))
+            {
+                try
+                {
+                    var dest = Path.Combine(destination, file.Substring(trimmed.Length + 1));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                    using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var output = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+                        input.CopyTo(output);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Detail($"Not kept: {file} ({ex.Message})");
+                }
+            }
         }
     }
 }

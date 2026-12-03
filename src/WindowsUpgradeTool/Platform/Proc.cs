@@ -79,7 +79,9 @@ namespace WindowsUpgradeTool.Platform
                         if (!killable || !Cancellation.Requested) continue;
                         log.Detail($"Cancelled: stopping {Path.GetFileName(file)}");
                         KillTree(p.Id);
-                        p.WaitForExit();
+                        p.CancelOutputRead();
+                        p.CancelErrorRead();
+                        p.WaitForExit(5000);
                         throw new OperationCanceledException("Cancelled.");
                     }
                 }
@@ -159,11 +161,18 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>Kills a process and everything it started (DISM runs its work in DismHost.exe).</summary>
         public static void KillTree(int pid)
         {
-            using (var searcher = new ManagementObjectSearcher($"SELECT ProcessId FROM Win32_Process WHERE ParentProcessId = {pid}"))
-            using (var children = searcher.Get())
+            try
             {
-                foreach (ManagementObject child in children)
-                    using (child) KillTree(Convert.ToInt32(child["ProcessId"]));
+                using (var searcher = new ManagementObjectSearcher($"SELECT ProcessId FROM Win32_Process WHERE ParentProcessId = {pid}"))
+                using (var children = searcher.Get())
+                {
+                    foreach (ManagementObject child in children)
+                        using (child) KillTree(Convert.ToInt32(child["ProcessId"]));
+                }
+            }
+            catch (Exception ex) when (ex is ManagementException || ex is System.Runtime.InteropServices.COMException)
+            {
+                // WMI may be stopped or broken: still kill the root process below.
             }
             try
             {

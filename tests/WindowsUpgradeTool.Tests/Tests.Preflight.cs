@@ -226,8 +226,11 @@ namespace WindowsUpgradeTool.Tests
 
             empty.HasLatestLcuPackage = true;
             empty.LatestLcuUbr = 7000;
-            Assert.True(!Has(Evaluate(Device("Professional", 19045, 6600), empty), "lane", Severity.Stop), "behind the media's LCU");
-            Assert.True(Has(Evaluate(Device("Professional", 19045, 7100), empty), "lane", Severity.Stop), "already past it");
+            Assert.True(Has(Evaluate(Device("Professional", 19045, 6600), empty), "lane", Severity.Stop), "latest LCU without ESU key stops");
+            empty.EsuKeyOnMedia = true;
+            Assert.True(empty.HasUpdatesFor(6600), "behind the media's LCU with ESU");
+            Assert.True(!empty.HasUpdatesFor(7100), "already past it");
+            Assert.True(!Has(Evaluate(Device("Professional", 19045, 6600), empty), "lane", Severity.Stop), "behind the media's LCU proceeds");
         }
 
         public static void PreflightEsuReadiness()

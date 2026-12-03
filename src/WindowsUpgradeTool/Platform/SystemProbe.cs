@@ -37,13 +37,9 @@ namespace WindowsUpgradeTool.Platform
             else d.KmsReachable = false;
             d.EsuEndpointReachable = Network.HttpReachable("https://activation-v2.sls.microsoft.com/", log);
 
-            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            {
-                d.RebootPendingCbs = KeyExists(hklm, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
-                d.RebootPendingWu = KeyExists(hklm, @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
-                using (var sm = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager"))
-                    d.PendingFileRename = sm?.GetValue("PendingFileRenameOperations") is string[] ops && ops.Length > 0;
-            }
+            d.RebootPendingCbs = PendingRebootCbs();
+            d.RebootPendingWu = PendingRebootWu();
+            d.PendingFileRename = PendingFileRenameOps();
 
             d.SetupRunning = Process.GetProcessesByName("SetupHost").Length > 0;
 
@@ -117,6 +113,27 @@ namespace WindowsUpgradeTool.Platform
             return build;
         }
 
+        public static bool PendingReboot() => PendingRebootCbs() || PendingRebootWu();
+
+        public static bool PendingFileRenameOps()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var sm = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager"))
+                return sm?.GetValue("PendingFileRenameOperations") is string[] ops && ops.Length > 0;
+        }
+
+        private static bool PendingRebootCbs()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                return KeyExists(hklm, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
+        }
+
+        private static bool PendingRebootWu()
+        {
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                return KeyExists(hklm, @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
+        }
+
         private static bool KeyExists(RegistryKey root, string path)
         {
             using (var k = root.OpenSubKey(path)) return k != null;
@@ -132,7 +149,7 @@ namespace WindowsUpgradeTool.Platform
                     foreach (ManagementObject mo in searcher.Get())
                         using (mo) names.Add(mo["displayName"] as string);
             }
-            catch (ManagementException ex)
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
             {
                 log.Detail("Security Center unavailable: " + ex.Message);
             }
@@ -151,7 +168,7 @@ namespace WindowsUpgradeTool.Platform
                         using (mo) return Convert.ToUInt32(mo["ProtectionStatus"]) == 1;
                 }
             }
-            catch (ManagementException ex)
+            catch (Exception ex) when (FirmwareAccess.IsWmiError(ex))
             {
                 log.Detail("BitLocker status unavailable: " + ex.Message);
             }

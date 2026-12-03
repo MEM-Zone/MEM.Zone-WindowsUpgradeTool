@@ -138,6 +138,18 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(HelpContent.Search("tpm").Any(t => t.Id == "windows11-prepare"), "a search finds by text");
         }
 
+        /// <summary>WMI queries whose instances invoke a method must select the full instance (key property included), and never abort Setup.</summary>
+        public static void WmiMethodQueriesCarryInstancePath()
+        {
+            var winSetup = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Platform", "WinSetup.cs"));
+            var match = Regex.Match(winSetup, @"private static string SetupHostAccount\(\)(?<body>[\s\S]*?)^\s{8}\}", RegexOptions.Multiline);
+            Assert.True(match.Success, "SetupHostAccount() found in WinSetup.cs");
+            var body = match.Groups["body"].Value;
+            Assert.True(body.Contains("SELECT * FROM Win32_Process WHERE Name = 'SetupHost.exe'"), "SetupHostAccount selects full Win32_Process instance for GetOwner");
+            Assert.True(!body.Contains("SELECT ProcessId FROM Win32_Process"), "SetupHostAccount does not project ProcessId without the WMI key");
+            Assert.True(body.Contains("InvalidOperationException"), "SetupHostAccount catches InvalidOperationException so WMI state errors never abort Setup");
+        }
+
         private static readonly HashSet<string> TextExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".cs", ".xaml", ".csproj", ".props", ".targets", ".json", ".md", ".txt", ".ps1", ".psm1", ".cmd", ".bat", ".xml", ".yml", ".yaml", ".html", ".manifest",

@@ -740,7 +740,14 @@ namespace WindowsUpgradeTool.Flows
             }
             finally
             {
-                Fs.DeleteFileIfExists(partial);
+                try
+                {
+                    Fs.DeleteFileIfExists(partial);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Detail($"Couldn't remove {partial}: {ex.Message}");
+                }
             }
         }
 

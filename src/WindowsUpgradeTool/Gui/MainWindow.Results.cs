@@ -37,6 +37,7 @@ namespace WindowsUpgradeTool.Gui
         public const string KindShare = "Share", KindUsb = "Usb", KindTool = "Tool";
         private List<DeviceStatus> _devices = new List<DeviceStatus>();
         private string _detailComputer = "";
+        private int _resultsGen, _detailGen, _shareTestGen, _locTestGen;
         /// <summary>Set while the share sheet's command runs: the location to use when it succeeds.</summary>
         private string _pendingShare;
 
@@ -116,8 +117,10 @@ namespace WindowsUpgradeTool.Gui
         {
             var path = TxtSharePath.Text.Trim();
             if (path.Length == 0) return;
+            int gen = ++_shareTestGen;
             TxtShareTest.Text = "Testing…";
             var access = await Task.Run(() => ResultsAccess.Test(path));
+            if (gen != _shareTestGen) return;
             TxtShareTest.Text = access.Summary + " · tested just now";
         }
 
@@ -167,9 +170,11 @@ namespace WindowsUpgradeTool.Gui
 
         private async void BtnTestLocation_Click(object sender, RoutedEventArgs e)
         {
+            int gen = ++_locTestGen;
             TxtLocAccess.Text = "Testing…";
             var root = ResultsRoot;
             var access = await Task.Run(() => ResultsAccess.Test(root));
+            if (gen != _locTestGen) return;
             TxtLocAccess.Text = access.Summary + " · tested just now";
         }
 
@@ -205,8 +210,15 @@ namespace WindowsUpgradeTool.Gui
                 : "All Devices reads results from the new share; builds made afterwards point devices at it."));
             if (!SheetWindow.Ask(this, $"Share {(iso != null ? "the deployment folder" : "a results folder")} from {Environment.MachineName}?",
                     "Devices reach it by its network path and write their results back to it.", "Create Share", body: body,
-                    validate: () => DeploymentRules.ShareNameProblem(name.Text.Trim())
-                                    ?? DeploymentRules.ShareFolderProblem(folder.Text.Trim(), Path.IsPathRooted(folder.Text.Trim()) && DeployFlow.EmptyOrOurs(folder.Text.Trim()))))
+                    validate: () =>
+                    {
+                        var folderPath = folder.Text.Trim();
+                        bool emptyOrOurs = folderPath.IndexOfAny(Path.GetInvalidPathChars()) < 0
+                                           && Path.IsPathRooted(folderPath)
+                                           && DeployFlow.EmptyOrOurs(folderPath);
+                        return DeploymentRules.ShareNameProblem(name.Text.Trim())
+                               ?? DeploymentRules.ShareFolderProblem(folderPath, emptyOrOurs);
+                    }))
                 return;
             _pendingShare = $@"\\{Environment.MachineName}\{name.Text.Trim()}\Results";
             if (iso != null) _pendingDeployShare = new KeyValuePair<string, string>(folder.Text.Trim(), name.Text.Trim());
@@ -232,6 +244,7 @@ namespace WindowsUpgradeTool.Gui
         private async void LoadResults()
         {
             if (!ResultsConfigured) return;
+            int gen = ++_resultsGen;
             var root = ResultsRoot;
             TxtLocKind.Text = "Results location · " + (ResultsFromKit ? "named by the build beside the tool"
                 : _settings.ResultsKind == KindShare ? "network share" : _settings.ResultsKind == KindUsb ? "USB stick" : "next to the tool");
@@ -240,10 +253,14 @@ namespace WindowsUpgradeTool.Gui
             try
             {
                 bool exists = await Task.Run(() => Directory.Exists(root));
+                if (gen != _resultsGen) return;
                 // A missing Results folder is normal before the first report; a share that can't be reached isn't.
                 var parent = Path.GetDirectoryName(root.TrimEnd('\\'));
                 bool reachable = exists || string.IsNullOrEmpty(parent) || await Task.Run(() => Directory.Exists(parent));
-                _devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
+                if (gen != _resultsGen) return;
+                var devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
+                if (gen != _resultsGen) return;
+                _devices = devices;
                 TxtLocAccess.Text = exists ? $"{_devices.Count} result(s) · read just now"
                     : reachable ? "No results yet: devices create the folder when they first report."
                     : $"Can't reach {parent}: check the network, the share's name and its permissions, then Refresh.";
@@ -251,6 +268,7 @@ namespace WindowsUpgradeTool.Gui
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
                                        || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
+                if (gen != _resultsGen) return;
                 _devices = new List<DeviceStatus>();
                 TxtLocAccess.Text = "Can't read it: " + ex.Message;
             }
@@ -358,13 +376,19 @@ namespace WindowsUpgradeTool.Gui
         private async void OpenDevice(string computer)
         {
             _detailComputer = computer;
+            int gen = ++_detailGen;
             // Off the window's thread: selection follows the arrow keys, and the share can be slow.
             var folder = await Task.Run(() => DeviceFolder(computer));
-            if (folder == null || _detailComputer != computer) return;
+            if (gen != _detailGen || _detailComputer != computer) return;
+            if (folder == null)
+            {
+                PnlDeviceDetail.Visibility = Visibility.Collapsed;
+                return;
+            }
             var result = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, "result.json")));
             var readiness = await Task.Run(() => ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json")));
             // Another device was opened meanwhile.
-            if (_detailComputer != computer) return;
+            if (gen != _detailGen || _detailComputer != computer) return;
             var status = FleetResults.Of(computer, result, readiness);
 
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
@@ -406,7 +430,7 @@ namespace WindowsUpgradeTool.Gui
             LstDetailTimeline.ItemsSource = Timeline(result?.Timeline);
             TxtDetailFrom.Text = "From " + folder;
             var logs = await Task.Run(() => LogBundle.Viewable(new[] { folder }));
-            if (_detailComputer != computer) return;
+            if (gen != _detailGen || _detailComputer != computer) return;
             CmbDetailLogs.ItemsSource = logs;
             // SetupDiag's summary names why an upgrade failed: it's the log to read first.
             int summary = logs.FindIndex(l => string.Equals(Path.GetFileName(l.Value), "SetupDiagResults.xml", StringComparison.OrdinalIgnoreCase));

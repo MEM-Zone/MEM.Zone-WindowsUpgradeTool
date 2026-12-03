@@ -145,26 +145,27 @@ namespace WindowsUpgradeTool.Core
         /// </summary>
         public static SetupLogExcerpt SetupLogExcerpt(IEnumerable<string> setuperr, IEnumerable<string> setupact, string hex, int lastErrors)
         {
-            var errors = setuperr.Where(l => !string.IsNullOrWhiteSpace(l)).Select(LogLine).ToList();
+            var rawErrors = setuperr.Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
             var code = hex != null && hex.Length == 10 && hex[2] >= '8' ? hex.Substring(2) : null;
             bool Carries(string line) => line.IndexOf(code, StringComparison.OrdinalIgnoreCase) >= 0;
             var failure = new List<string>();
             if (code != null)
             {
                 var before = new Queue<string>();
-                foreach (var line in setupact.Where(l => !string.IsNullOrWhiteSpace(l)).Select(LogLine))
+                foreach (var line in setupact.Where(l => !string.IsNullOrWhiteSpace(l)))
                 {
                     if (Carries(line))
                     {
-                        failure.AddRange(before);
-                        failure.Add(line);
+                        foreach (var b in before) failure.Add(LogLine(b));
+                        failure.Add(LogLine(line));
                         break;
                     }
                     before.Enqueue(line);
                     if (before.Count > 3) before.Dequeue();
                 }
-                if (failure.Count == 0) failure.AddRange(errors.Where(Carries).Take(1));
+                if (failure.Count == 0) failure.AddRange(rawErrors.Where(Carries).Take(1).Select(LogLine));
             }
+            var errors = rawErrors.Select(LogLine).ToList();
             var others = errors.Where(l => !failure.Contains(l)).ToList();
             return new SetupLogExcerpt { Failure = failure, Errors = others.Skip(Math.Max(0, others.Count - lastErrors)).ToList() };
         }

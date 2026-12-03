@@ -117,7 +117,7 @@ namespace WindowsUpgradeTool.Core
             if (mediaOk && osOk && route.Lane == Lane.FinishOnly && !m.EsuKeyOnMedia && !m.HasUpdatesFor(d.Ubr))
                 Add("lane", Severity.Stop, $"Already Windows 10 22H2 at 19045.{d.Ubr}", "Nothing to do: no update on the media is newer, and it has no ESU key.");
 
-            if (mediaOk && osOk && route.Lane != Lane.None && Targets.HasEsu(target))
+            if (mediaOk && mediaFits && osOk && route.Lane != Lane.None && Targets.HasEsu(target) && (route.Lane != Lane.Iso || report.Image != null))
                 AddEsuCheck(d, m, route, report.Image, o.Today, Add);
 
             if (osOk && route.Lane == Lane.Iso)

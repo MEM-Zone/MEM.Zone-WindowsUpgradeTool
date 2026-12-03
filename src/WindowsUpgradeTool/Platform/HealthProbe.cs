@@ -106,10 +106,26 @@ namespace WindowsUpgradeTool.Platform
         {
             var system = new DriveInfo(Paths.SystemDriveRoot);
             if (system.AvailableFreeSpace >= Thresholds.IsoLaneFreeBytes) return null;
-            var usb = Read("USB drives", log, UsbDriveLetters) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var candidates = DriveInfo.GetDrives()
-                .Where(v => v.IsReady && !string.Equals(v.Name, system.Name, StringComparison.OrdinalIgnoreCase))
-                .Select(v => new DriveSpace { Letter = v.Name.Substring(0, 1), FreeBytes = v.AvailableFreeSpace, Fixed = v.DriveType == DriveType.Fixed, External = usb.Contains(v.Name.TrimEnd('\\')) });
+            var usb = Read("USB drives", log, UsbDriveLetters);
+            if (usb == null) return null;
+            var candidates = new List<DriveSpace>();
+            foreach (var v in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!v.IsReady || string.Equals(v.Name, system.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                    candidates.Add(new DriveSpace
+                    {
+                        Letter = v.Name.Substring(0, 1),
+                        FreeBytes = v.AvailableFreeSpace,
+                        Fixed = v.DriveType == DriveType.Fixed,
+                        External = usb.Contains(v.Name.TrimEnd('\\')),
+                    });
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                }
+            }
             return Health.ChooseTempDrive(system.AvailableFreeSpace, candidates);
         }
 

@@ -31,6 +31,7 @@ namespace WindowsUpgradeTool.Core
             if (ScanResult != null || previous?.ScanResult == null || Targets.FromStored(previous.Target) != Targets.FromStored(Target)) return;
             ScanResult = previous.ScanResult;
             ScanUtc = previous.ScanUtc;
+            Ready = Ready && ScanResult.StartsWith("Passed", StringComparison.Ordinal);
         }
 
         public static ReadinessResult From(string computer, string command, PreflightReport report, DeviceFacts device, string scanResult) =>
