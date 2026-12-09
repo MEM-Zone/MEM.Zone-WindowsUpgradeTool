@@ -31,3 +31,18 @@ namespace WindowsUpgradeTool.Tests
         }
     }
 }
+
+namespace WindowsUpgradeTool.Tests
+{
+    public static partial class Tests
+    {
+        public static void RestartNoticesSayHowLong()
+        {
+            Assert.Equal(" " + RestartWords.UpgradeTakes, RestartWords.HowLong("continue the Windows 10 22H2 upgrade"));
+            Assert.Equal(" " + RestartWords.UpgradeTakes, RestartWords.HowLong("finish upgrading Windows"));
+            Assert.Equal(" " + RestartWords.RepairsTake, RestartWords.HowLong("finish the repairs before the upgrade"), "repairs, not the upgrade");
+            Assert.Equal("", RestartWords.HowLong("finish installing updates"), "an update restart is an ordinary one");
+            Assert.Equal(" " + RestartWords.RepairsTake, RestartWords.HowLong("finish pending changes before the upgrade"), "not the upgrade's own restart");
+        }
+    }
+}

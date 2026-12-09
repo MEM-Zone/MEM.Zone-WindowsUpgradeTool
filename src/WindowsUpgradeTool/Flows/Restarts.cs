@@ -26,7 +26,7 @@ namespace WindowsUpgradeTool.Flows
             }
             if (RestartPolicy.AllowsNow(policy, unknown || users.Count > 0))
             {
-                if (users.Count > 0) Native.Notify(users, title, $"This PC restarts in 2 minutes to {reason}. Save your work now.");
+                if (users.Count > 0) Native.Notify(users, title, $"This PC restarts in 2 minutes to {reason}. Save your work now.{RestartWords.HowLong(reason)}");
                 Tasks.Restart(log, users.Count > 0 ? 120 : 15, reason);
                 return true;
             }
@@ -38,7 +38,7 @@ namespace WindowsUpgradeTool.Flows
             if (users.Count > 0 && (last == null || DateTime.UtcNow - last.Value >= NoticeEvery))
             {
                 Native.Notify(users, title, $"Please restart this PC when you can, to {reason}." +
-                    (policy == RestartPolicy.Never ? "" : " If you sign out instead, it restarts by itself."));
+                    (policy == RestartPolicy.Never ? "" : " If you sign out instead, it restarts by itself.") + RestartWords.HowLong(reason));
                 state.LastNoticeUtc = Json.UtcNow();
                 if (File.Exists(Paths.State)) Json.WriteFileAtomic(Paths.State, state);
             }

@@ -240,15 +240,15 @@ namespace WindowsUpgradeTool.Gui
             if (_restarting)
             {
                 title = "Restarting…";
-                text = "Windows restarts in a few seconds; the upgrade finishes during the restart.";
+                text = "Windows restarts in a few seconds; the upgrade finishes during the restart. " + RestartWords.UpgradeTakes;
                 tile = HeroGreen;
             }
             else if (restart)
             {
                 title = _restartTimer.IsEnabled ? $"Restarting in 0:{_restartSecondsLeft:00}" : "Restart to finish the upgrade";
                 text = _restartTimer.IsEnabled
-                    ? "Setup is ready. Save your work: the upgrade finishes during the restart."
-                    : "Setup is ready. The upgrade finishes during the restart; until then the device keeps its current Windows.";
+                    ? "Setup is ready. Save your work: the upgrade finishes during the restart. " + RestartWords.UpgradeTakes
+                    : "Setup is ready. The upgrade finishes during the restart; until then the device keeps its current Windows. " + RestartWords.UpgradeTakes;
                 tile = HeroGreen;
             }
             else if (_media == null)

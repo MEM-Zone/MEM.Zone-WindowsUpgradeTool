@@ -589,8 +589,8 @@ namespace WindowsUpgradeTool.Flows
             try
             {
                 RemoteHost.Restart(computer, RestartWarningSeconds, repairs
-                    ? $"This PC restarts in {minutes} minutes to finish repairs before the Windows upgrade. Save your work now."
-                    : $"This PC restarts in {minutes} minutes to continue the Windows upgrade. Save your work now.");
+                    ? $"This PC restarts in {minutes} minutes to finish repairs before the Windows upgrade. Save your work now. {RestartWords.RepairsTake}"
+                    : $"This PC restarts in {minutes} minutes to continue the Windows upgrade. Save your work now. {RestartWords.UpgradeTakes}");
                 log.Success($"{computer} restarts in {minutes} minutes; whoever is signed in there was warned.");
             }
             catch (ToolException ex)
