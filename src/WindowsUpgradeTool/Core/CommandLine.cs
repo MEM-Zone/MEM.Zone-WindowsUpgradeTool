@@ -205,6 +205,7 @@ Usage:
                   never go into the image (devices install them once ESU is activated), so no image is serviced. From
                   /MsuFolder only the cumulative update is taken, unless the folder's updates.json names a LatestDotNet.
   /ResultShare    Share where each device copies result.json, readiness.json and its logs (share\COMPUTERNAME).
+                  patch-iso puts it in the ISO; check, scan and upgrade use it instead of the ISO's.
                   Default: a Results folder next to the exe the tool was started from.
   /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
                   only while nobody is signed in), AnyTime (2-minute warning) or Never.

@@ -53,8 +53,9 @@ namespace WindowsUpgradeTool.Flows
                 : new[] { "Reach the device", "Run on the device", "Collect the logs" });
 
             log.Step("Reach the device");
-            if (ResultShare(o.Iso) == null)
-                log.Warn("The ISO's manifest names no result share: what the device reports after its restarts stays on it, in ProgramData\\WindowsUpgradeTool.");
+            var reportsTo = o.ResultShare ?? ResultShare(o.Iso);
+            if (reportsTo != null) log.Info($"The device reports its results to {reportsTo}.");
+            else log.Warn("No results share set: after its restarts, the device keeps its results itself (in ProgramData\\WindowsUpgradeTool).");
             var windows = RemoteHost.WindowsFolder(computer);
             var drive = windows.Substring(0, 1);
             // ProgramData\WindowsUpgradeTool on the device, as the device and as this computer see it.

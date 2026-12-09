@@ -96,6 +96,10 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
+        /// <summary>Where this device reports: /ResultShare (a remote run passes the launcher's), else the ISO's, else beside the tool.</summary>
+        private static string ResultsRoot(Options o, MediaSession media, bool lasting = false) =>
+            !string.IsNullOrWhiteSpace(o.ResultShare) ? o.ResultShare : Results.Root(media.Manifest, lasting);
+
         /// <summary>The window runs checks in its own process: its last full check, which a check of one row builds on.</summary>
         private static LastCheck _lastCheck;
 
@@ -191,7 +195,7 @@ namespace WindowsUpgradeTool.Flows
 
                 if (o.Command == Command.Check)
                 {
-                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), Results.Root(media.Manifest), log);
+                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
                     log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
@@ -259,8 +263,8 @@ namespace WindowsUpgradeTool.Flows
             WinSetup.Report(outcome, o.TempDrive, startedUtc, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
             UpdateScanCache(device, report, pfo, fingerprint, o.IgnoreWarnings, outcome.CompatPassed, scan);
-            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
-            if (!outcome.CompatPassed) Results.PublishLogs(Results.Root(media.Manifest), device.ComputerName, log);
+            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), ResultsRoot(o, media), log);
+            if (!outcome.CompatPassed) Results.PublishLogs(ResultsRoot(o, media), device.ComputerName, log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
 
@@ -499,7 +503,7 @@ namespace WindowsUpgradeTool.Flows
                 {
                     var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex, pfo.Target);
                     failed.Timeline = Note(TimelineEntry.Failed, "Setup stopped before the restart: " + outcome.Title)?.Timeline ?? failed.Timeline;
-                    Results.Publish(failed, Results.Root(media.Manifest), log);
+                    Results.Publish(failed, ResultsRoot(o, media), log);
                     return ExitCode.Failed;
                 }
                 handedOff = true;
@@ -542,7 +546,7 @@ namespace WindowsUpgradeTool.Flows
                     // Recorded and locked like a failed Setup: a deployment mustn't repeat the same failing install.
                     var failed = Result(d, report, "Failed", "The enablement package didn't install: " + ex.Message, null, Target.Win10);
                     failed.Timeline = Note(TimelineEntry.Failed, "The enablement package didn't install")?.Timeline ?? failed.Timeline;
-                    Results.Publish(failed, Results.Root(media.Manifest), log);
+                    Results.Publish(failed, ResultsRoot(o, media), log);
                     log.Error(ex.Message);
                     return ExitCode.Failed;
                 }
@@ -657,7 +661,7 @@ namespace WindowsUpgradeTool.Flows
                 SourceEdition = d.EditionId,
                 TargetEdition = report.Route.TargetEdition,
                 EsuRequested = esu,
-                ResultShare = Results.Root(media.Manifest, lasting: true),
+                ResultShare = ResultsRoot(o, media, lasting: true),
                 UnattendedRestart = media.Manifest?.UnattendedRestart,
                 NoRestart = o.NoRestart,
                 Target = target.ToString(),

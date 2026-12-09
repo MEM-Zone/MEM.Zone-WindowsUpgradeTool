@@ -83,6 +83,7 @@ namespace WindowsUpgradeTool.Core
             if (!string.IsNullOrEmpty(o.ProKey)) args.AddRange(new[] { "/ProKey", o.ProKey });
             if (!string.IsNullOrEmpty(o.TempDrive)) args.AddRange(new[] { "/TempDrive", o.TempDrive });
             if (!string.IsNullOrEmpty(o.ReflectDrivers)) args.AddRange(new[] { "/ReflectDrivers", o.ReflectDrivers });
+            if (!string.IsNullOrEmpty(o.ResultShare)) args.AddRange(new[] { "/ResultShare", o.ResultShare });
             if (o.IgnoreWarnings) args.Add("/IgnoreWarnings");
             if (o.SkipChecks) args.Add("/SkipChecks");
             if (o.ForceCheck) args.Add("/ForceCheck");

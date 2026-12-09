@@ -32,6 +32,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!args.Contains("/Computer"), "the device runs it itself");
             Assert.Equal(@"C:\ProgramData\WindowsUpgradeTool\Media\w11.iso", RemoteRun.DeviceArgs(o, @"C:\ProgramData\WindowsUpgradeTool\Media\w11.iso")[2],
                 "a copied ISO is read where it was put");
+            o.ResultShare = @"\\ADMIN01\Upgrade\Results";
+            Assert.True(string.Join(" ", RemoteRun.DeviceArgs(o)).Contains(@"/ResultShare \\ADMIN01\Upgrade\Results"), "the device reports where the launcher reads");
             var parsed = CommandLine.Parse(args.ToArray());
             Assert.Equal(null, parsed.Error, "the device parses it");
             Assert.Equal(null, parsed.Computer, "no loop");

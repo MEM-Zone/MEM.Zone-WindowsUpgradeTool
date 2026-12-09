@@ -48,7 +48,8 @@ namespace WindowsUpgradeTool.Gui
             body.Children.Add(SheetWindow.Group(choices));
             body.Children.Add(SheetWindow.Note("The device has to be in the domain with file sharing on, and you an administrator on it. " +
                                                "Nobody is asked anything there; its logs are copied here when it's done. " +
-                                               "An ISO on this computer is copied to the device first (once); one on a share is read there."));
+                                               "An ISO on this computer is copied to the device first (once); one on a share is read there." +
+                                               (ResultsConfigured && RemoteRun.IsShare(ResultsRoot) ? $" Results go to {ResultsRoot}." : "")));
 
             Options run = null;
             string Validate()
@@ -63,6 +64,8 @@ namespace WindowsUpgradeTool.Gui
                     SkipChecks = skip.IsChecked == true,
                     IgnoreFailedChecks = ignore.IsChecked == true,
                     NoRestart = noRestart.IsChecked == true,
+                    // The results share All Devices reads: the device reports there, whatever the ISO says.
+                    ResultShare = ResultsConfigured && RemoteRun.IsShare(ResultsRoot) ? ResultsRoot : null,
                     RemoteUser = account.Text.Trim().Length > 0 ? account.Text.Trim() : null,
                     RemotePassword = account.Text.Trim().Length > 0 ? password.Password : null,
                     Yes = true,
