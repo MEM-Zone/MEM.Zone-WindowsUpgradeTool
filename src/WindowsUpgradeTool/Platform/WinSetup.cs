@@ -15,7 +15,8 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>A line at least this often while Setup runs, when its percentage doesn't move.</summary>
         private static readonly TimeSpan SetupHeartbeat = TimeSpan.FromMinutes(10);
 
-        public static SetupOutcome Run(string mediaRoot, string arguments, string maskedArguments, bool scanOnly, Logger log)
+        /// <param name="tempDrive">/TempDrive: where Setup's $WINDOWS.~BT and its log are.</param>
+        public static SetupOutcome Run(string mediaRoot, string arguments, string maskedArguments, bool scanOnly, Logger log, string tempDrive = null)
         {
             var setup = Path.Combine(mediaRoot, "setup.exe");
             log.Info(scanOnly ? "Running the Setup compatibility scan (10–30 minutes)…" : "Running Setup (30–90 minutes; don't power off)…");
@@ -27,6 +28,7 @@ namespace WindowsUpgradeTool.Platform
                 var started = DateTime.UtcNow;
                 var lastLine = started;
                 int lastTenth = -1;
+                var setupLog = new SetupLogWatch(PantherFolders(tempDrive).Select(p => Path.Combine(p, "setupact.log")).ToList());
                 // The log, not only the bar, says how far Setup is: a log read later, or on another computer, shows it too.
                 void Tick()
                 {
@@ -41,6 +43,7 @@ namespace WindowsUpgradeTool.Platform
                             lastLine = DateTime.UtcNow;
                         }
                     }
+                    if (setupLog.Poll(log)) lastLine = DateTime.UtcNow;
                     if (DateTime.UtcNow - lastLine >= SetupHeartbeat)
                     {
                         log.Info($"Windows Setup is still running ({(int)(DateTime.UtcNow - started).TotalMinutes} minutes so far).");
@@ -189,6 +192,107 @@ namespace WindowsUpgradeTool.Platform
         public static bool Staged(string tempDrive, DateTime startedUtc) =>
             PantherFolders(tempDrive).Where(Directory.Exists)
                 .Any(p => new DirectoryInfo(p).EnumerateFiles().Any(f => f.LastWriteTimeUtc >= startedUtc));
+
+        /// <summary>
+        /// Setup's setupact.log while it runs, into the tool's log: its newest line every two minutes (so a stall shows), its
+        /// own overall progress at each 10%, its errors as details, and a warning when it hasn't been written for a while.
+        /// Only what Setup writes after the tool starts it: an earlier attempt's lines are skipped.
+        /// </summary>
+        private sealed class SetupLogWatch
+        {
+            private static readonly TimeSpan ShowEvery = TimeSpan.FromMinutes(2);
+            private static readonly TimeSpan Quiet = TimeSpan.FromMinutes(15);
+            private const int MaxErrors = 200;
+            private readonly Dictionary<string, long> _offsets = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            private readonly System.Text.StringBuilder _partial = new System.Text.StringBuilder();
+            private string _file;
+            private string _newest;
+            private DateTime _shown = DateTime.UtcNow;
+            private int _tenth = -1, _errors;
+            private bool _quietWarned;
+
+            public SetupLogWatch(List<string> candidates)
+            {
+                foreach (var file in candidates)
+                    _offsets[file] = File.Exists(file) ? new FileInfo(file).Length : 0;
+            }
+
+            /// <summary>Whether it wrote a line to the tool's log.</summary>
+            public bool Poll(Logger log)
+            {
+                var current = _offsets.Keys.Where(File.Exists).Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (current == null) return false;
+                bool wrote = false;
+                if (!string.Equals(_file, current.FullName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _file = current.FullName;
+                    _partial.Clear();
+                }
+                var quiet = DateTime.UtcNow - current.LastWriteTimeUtc;
+                if (quiet >= Quiet && !_quietWarned)
+                {
+                    log.Warn($"Setup's log hasn't changed for {(int)quiet.TotalMinutes} minutes ({current.FullName}). Some phases are quiet for long; " +
+                             "if it stays like this for an hour, Setup may be stuck.");
+                    _quietWarned = true;
+                    wrote = true;
+                }
+                if (_quietWarned && quiet < Quiet)
+                {
+                    log.Info("Setup's log is being written again.");
+                    _quietWarned = false;
+                    wrote = true;
+                }
+                foreach (var line in ReadNew(current.FullName))
+                {
+                    var parsed = SetupActivity.Parse(line);
+                    if (parsed == null || parsed.Message.Length == 0) continue;
+                    _newest = parsed.Message;
+                    if (SetupActivity.OverallProgress(parsed.Message) is int percent && percent / 10 > _tenth)
+                    {
+                        _tenth = percent / 10;
+                        log.Info($"Setup's log: overall progress {percent}%");
+                        wrote = true;
+                    }
+                    // Setup logs many errors it recovers from: details only, and not without end.
+                    if (parsed.IsError && _errors++ < MaxErrors) log.Detail("setupact.log: " + parsed.Message);
+                }
+                if (_newest != null && DateTime.UtcNow - _shown >= ShowEvery)
+                {
+                    log.Info("Setup is at: " + SetupActivity.Short(_newest));
+                    _newest = null;
+                    _shown = DateTime.UtcNow;
+                    wrote = true;
+                }
+                return wrote;
+            }
+
+            private IEnumerable<string> ReadNew(string file)
+            {
+                string text;
+                try
+                {
+                    using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        long offset = _offsets[file];
+                        if (stream.Length < offset) offset = 0;
+                        stream.Seek(offset, SeekOrigin.Begin);
+                        using (var reader = new StreamReader(stream))
+                            text = reader.ReadToEnd();
+                        _offsets[file] = stream.Length;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    return Enumerable.Empty<string>();
+                }
+                _partial.Append(text);
+                var all = _partial.ToString();
+                int end = all.LastIndexOf('\n');
+                if (end < 0) return Enumerable.Empty<string>();
+                _partial.Remove(0, end + 1);
+                return all.Substring(0, end).Split('\n').Select(l => l.TrimEnd('\r'));
+            }
+        }
 
         /// <summary>Setup's logs before the restart.</summary>
         private static IEnumerable<string> PantherFolders(string tempDrive) =>

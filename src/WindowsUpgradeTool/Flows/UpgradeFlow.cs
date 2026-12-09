@@ -259,7 +259,7 @@ namespace WindowsUpgradeTool.Flows
             var args = SetupCommand.ScanOnly(p);
             log.Step("Compatibility scan");
             var startedUtc = DateTime.UtcNow;
-            var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
+            var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log, o.TempDrive);
             WinSetup.Report(outcome, o.TempDrive, startedUtc, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
             UpdateScanCache(device, report, pfo, fingerprint, o.IgnoreWarnings, outcome.CompatPassed, scan);
@@ -490,7 +490,7 @@ namespace WindowsUpgradeTool.Flows
                 var args = SetupCommand.Upgrade(p);
                 log.Step("Run Setup");
                 var setupStartedUtc = DateTime.UtcNow;
-                var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), false, log);
+                var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), false, log, o.TempDrive);
                 // A success code alone isn't proof: restarting into nothing leaves the device without the finish stage.
                 if (outcome.Success && !WinSetup.Staged(o.TempDrive, setupStartedUtc))
                 {
