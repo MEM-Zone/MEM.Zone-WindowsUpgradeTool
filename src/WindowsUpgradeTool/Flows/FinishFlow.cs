@@ -220,6 +220,7 @@ namespace WindowsUpgradeTool.Flows
                 if (shown == step) return;
                 shown = step;
                 log.Step(step, parts);
+                Results.PublishProgress(state, step, log);
             }
             int updates = packages.Packages.Count;
             // This run's failures: the planner moves past them now, and the next hourly run tries them again.
@@ -280,7 +281,9 @@ namespace WindowsUpgradeTool.Flows
                             if (!interactive)
                             {
                                 // The hourly task restarts as soon as the policy allows, e.g. once the user has signed out.
-                                if (!noRestart) Restarts.Unattended(state, lane == Lane.Iso && !state.SetupCompleted ? "finish upgrading Windows" : "finish installing updates", log);
+                                var why = lane == Lane.Iso && !state.SetupCompleted ? "finish upgrading Windows" : "finish installing updates";
+                                Results.PublishProgress(state, "Waiting for a restart to " + why, log);
+                                if (!noRestart) Restarts.Unattended(state, why, log);
                                 return ExitCode.Ok;
                             }
                             if (!noRestart && Ui.Confirm("Restart now?")) Tasks.Restart(log, 15, "continue the post-upgrade steps");
@@ -445,7 +448,11 @@ namespace WindowsUpgradeTool.Flows
             try
             {
                 if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
-                else if (!interactive) Restarts.Unattended(state, "finish installing updates", log);
+                else if (!interactive)
+                {
+                    Results.PublishProgress(state, "Waiting for a restart to finish installing updates", log);
+                    Restarts.Unattended(state, "finish installing updates", log);
+                }
                 else if (Ui.Confirm("Updates need a restart. Restart now?")) Tasks.Restart(log, 15, "finish installing updates");
                 else log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
             }

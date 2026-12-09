@@ -154,6 +154,28 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
+        public const string ProgressFile = "progress.json";
+
+        /// <summary>
+        /// Where the upgrade is, for All Devices while it goes on: progress.json (InProgress, with what it's doing and its
+        /// timeline) and the tool's log, in the device's folder. Its result.json, written when it ends, is newer and wins.
+        /// </summary>
+        public static void PublishProgress(FinishState state, string doing, Logger log)
+        {
+            if (state == null) return;
+            var progress = new UpgradeResult
+            {
+                ComputerName = state.ComputerName, Outcome = "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
+                SourceBuild = state.SourceBuild.ToString(), StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
+            };
+            Copy(state.ResultShare, state.ComputerName, log, target =>
+            {
+                Json.WriteFile(Path.Combine(target, ProgressFile), progress);
+                var toolLog = Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
+                if (File.Exists(toolLog)) File.Copy(toolLog, Path.Combine(target, Path.GetFileName(toolLog)), true);
+            });
+        }
+
         private static void Copy(string root, string computer, Logger log, Action<string> write)
         {
             if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(computer)) return;
@@ -181,8 +203,9 @@ namespace WindowsUpgradeTool.Platform
             {
                 var result = TryRead<UpgradeResult>(Path.Combine(folder.FullName, "result.json"));
                 var readiness = TryRead<ReadinessResult>(Path.Combine(folder.FullName, "readiness.json"));
-                if (result == null && readiness == null) continue;
-                devices.Add(FleetResults.Of(folder.Name, result, readiness));
+                var progress = TryRead<UpgradeResult>(Path.Combine(folder.FullName, ProgressFile));
+                if (result == null && readiness == null && progress == null) continue;
+                devices.Add(FleetResults.Of(folder.Name, result, readiness, progress));
             }
             return devices.OrderBy(d => d.Computer, StringComparer.OrdinalIgnoreCase).ToList();
         }

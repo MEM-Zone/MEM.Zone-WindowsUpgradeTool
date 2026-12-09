@@ -196,7 +196,7 @@ namespace WindowsUpgradeTool.Gui
         protected override void OnClosing(CancelEventArgs e)
         {
             // Following a remote run stops nothing when the window closes.
-            if (_busy && !_runWatching)
+            if (_busy && !_runWatching && !Flows.RemoteFlow.FollowingOnly)
             {
                 Problem("Still working", "Use Cancel to stop and clean up first. Windows Setup can't be stopped once it runs.");
                 e.Cancel = true;

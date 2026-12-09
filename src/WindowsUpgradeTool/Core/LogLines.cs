@@ -31,6 +31,16 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Setup's component after the level: "SP", "MOUPG", or "[0x0808fe] MIG".</summary>
         private static readonly Regex Component = new Regex(@"^(?:\[0x[0-9a-fA-F]+\]\s+)?([A-Z][A-Za-z]{1,9})\s{2,}(.*)$", RegexOptions.CultureInvariant);
 
+        /// <summary>One of the tool's own lines: its time, its level as written (INFO, WARN, ERROR, DEBUG, STEP, PLAN) and text.</summary>
+        public static bool ToolLine(string line, out DateTime? time, out string level, out string message)
+        {
+            var m = Tool.Match(line ?? "");
+            time = m.Success ? Time(m.Groups[1].Value) : null;
+            level = m.Success ? m.Groups[2].Value : null;
+            message = m.Success ? m.Groups[3].Value : null;
+            return m.Success;
+        }
+
         public static List<LogEntry> Parse(IEnumerable<string> lines)
         {
             var entries = new List<LogEntry>();

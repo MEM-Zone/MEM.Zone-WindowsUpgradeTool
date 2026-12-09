@@ -26,10 +26,12 @@ namespace WindowsUpgradeTool.Flows
         internal static bool Started { get; private set; }
         /// <summary>The device's upgrade is staged and waits for its restart (its 3010 isn't the repair's).</summary>
         internal static bool Staged { get; private set; }
+        /// <summary>Only following the device through its restarts: nothing here is left to finish, so the window may close.</summary>
+        internal static bool FollowingOnly { get; private set; }
 
         public static int Run(Options o, Logger log)
         {
-            LostContact = Started = Staged = false;
+            LostContact = Started = Staged = FollowingOnly = false;
             // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
             if (!SystemProbe.IsAdmin())
             {
@@ -55,7 +57,7 @@ namespace WindowsUpgradeTool.Flows
         /// </summary>
         public static int Watch(Options o, Logger log)
         {
-            LostContact = Staged = false;
+            LostContact = Staged = FollowingOnly = false;
             Started = true;
             if (o.Computer == null) return WatchHere(log);
             if (!SystemProbe.IsAdmin())
@@ -123,6 +125,8 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
             if (Staged && Ui.Interactive) OfferRestart(computer, log);
+            // Staged, or already past its restart: on through the restarts to the end of its updates and activation.
+            if (finished && Ui.Interactive && Underway(shareWork)) code = FollowFinish(computer, shareWork, log);
             return code;
         }
 
@@ -209,6 +213,7 @@ namespace WindowsUpgradeTool.Flows
             }
             // /Yes (or a script) leaves the restart to the device's own policy.
             if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
+            if (Staged && !o.Yes && Ui.Interactive) code = FollowFinish(computer, shareWork, log);
             return code;
         }
 
@@ -285,17 +290,22 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        /// <summary>The device's upgrade is prepared and waits for its restart: its state.json says so.</summary>
-        private static bool UpgradeStaged(string shareWork)
+        /// <summary>The device's upgrade is prepared and waits for its restart: its state.json says so, and Setup hasn't finished.</summary>
+        private static bool UpgradeStaged(string shareWork) => DeviceState(shareWork) is FinishState state && !state.Terminal && !state.SetupCompleted;
+
+        /// <summary>The device's upgrade hasn't ended: staged, restarting, or installing updates and activating.</summary>
+        private static bool Underway(string shareWork) => DeviceState(shareWork) is FinishState state && !state.Terminal;
+
+        private static FinishState DeviceState(string shareWork)
         {
             try
             {
                 var state = Path.Combine(shareWork, Path.GetFileName(Paths.State));
-                return File.Exists(state) && !Json.ReadFile<FinishState>(state).Terminal;
+                return File.Exists(state) ? Json.ReadFile<FinishState>(state) : null;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
             {
-                return false;
+                return null;
             }
         }
 
@@ -393,6 +403,118 @@ namespace WindowsUpgradeTool.Flows
         }
 
         private const int RestartWarningSeconds = 120;
+        private const string RestartStep = "Wait for the restart";
+        private static readonly TimeSpan FinishPoll = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// After the device's upgrade is staged: through its restarts (it's gone for a while) to the end of its updates and
+        /// activation, from its own log, until its state.json says it ended. Stopping only stops following.
+        /// </summary>
+        private static int FollowFinish(string computer, string shareWork, Logger log)
+        {
+            FollowingOnly = true;
+            var toolLog = Path.Combine(shareWork, "Logs", "WindowsUpgradeTool.log");
+            long offset = 0;
+            try { offset = File.Exists(toolLog) ? new FileInfo(toolLog).Length : 0; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            var pending = new StringBuilder();
+            log.Plan(new[] { RestartStep });
+            log.Step(RestartStep);
+            log.Info($"Following {computer} through its restarts until its updates and activation are done. Stop only stops following.");
+            DateTime? gone = null;
+            while (true)
+            {
+                if (Cancellation.Requested)
+                {
+                    log.Warn($"Stopped following {computer}; it carries on by itself and reports to the results share when done.");
+                    throw new OperationCanceledException();
+                }
+                try
+                {
+                    // A share that can't be reached reads as missing files: tell it apart before reading anything.
+                    if (!Directory.Exists(shareWork)) throw new IOException($"{shareWork} can't be reached.");
+                    offset = TailToolLog(toolLog, offset, pending, log);
+                    if (gone != null)
+                    {
+                        log.Info($"{computer} is back after {(int)(DateTime.UtcNow - gone.Value).TotalMinutes} minutes.");
+                        gone = null;
+                    }
+                    var statePath = Path.Combine(shareWork, Path.GetFileName(Paths.State));
+                    if (!File.Exists(statePath) || Json.ReadFile<FinishState>(statePath).Terminal) return Ended(computer, shareWork, log);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+                {
+                    if (gone == null)
+                    {
+                        gone = DateTime.UtcNow;
+                        log.Info($"{computer} isn't answering: it's restarting. Waiting for it to come back.");
+                    }
+                    Ui.Progress($"Waiting for {computer} to come back ({(int)(DateTime.UtcNow - gone.Value).TotalMinutes} min)", null);
+                }
+                Thread.Sleep(FinishPoll);
+            }
+        }
+
+        /// <summary>The device's own log lines since <paramref name="offset"/>, shown as its steps, plan and messages, with their times.</summary>
+        private static long TailToolLog(string file, long offset, StringBuilder pending, Logger log)
+        {
+            if (!File.Exists(file)) return offset;
+            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (stream.Length < offset) offset = 0;
+                if (stream.Length == offset) return offset;
+                stream.Seek(offset, SeekOrigin.Begin);
+                var bytes = new byte[stream.Length - offset];
+                int read = stream.Read(bytes, 0, bytes.Length);
+                pending.Append(Encoding.UTF8.GetString(bytes, 0, read));
+                offset += read;
+            }
+            var text = pending.ToString();
+            int end = text.LastIndexOf('\n');
+            if (end < 0) return offset;
+            pending.Remove(0, end + 1);
+            foreach (var raw in text.Substring(0, end).Split('\n'))
+            {
+                if (!LogLines.ToolLine(raw.TrimEnd('\r'), out var time, out var level, out var message)) continue;
+                using (time is DateTime at ? log.Dated(at) : null)
+                {
+                    switch (level)
+                    {
+                        case "PLAN": log.Plan(new[] { RestartStep }.Concat(message.Split(new[] { " | " }, StringSplitOptions.RemoveEmptyEntries)).ToList()); break;
+                        case "STEP": log.Step(message); break;
+                        case "WARN": log.Warn(message); break;
+                        case "ERROR": log.Error(message); break;
+                        case "INFO": log.Info(message); break;
+                    }
+                }
+            }
+            return offset;
+        }
+
+        /// <summary>How the device's upgrade ended, from its result.json.</summary>
+        private static int Ended(string computer, string shareWork, Logger log)
+        {
+            UpgradeResult result = null;
+            try
+            {
+                var path = Path.Combine(shareWork, Path.GetFileName(Paths.Result));
+                if (File.Exists(path)) result = Json.ReadFile<UpgradeResult>(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Detail("Couldn't read the device's result: " + ex.Message);
+            }
+            var outcome = result?.Outcome ?? "Unknown";
+            var words = $"{computer}: {StatusText.Label(outcome)}{(string.IsNullOrEmpty(result?.Detail) ? "" : " — " + result.Detail)}";
+            if (outcome == "Failed" || outcome == "RolledBack")
+            {
+                log.Error(words);
+                return ExitCode.Failed;
+            }
+            if (outcome == "Success") log.Success(words);
+            else log.Warn(words);
+            return ExitCode.Ok;
+        }
 
         /// <summary>
         /// The upgrade is staged there and waits for a restart, which the device's policy holds while someone is signed in:

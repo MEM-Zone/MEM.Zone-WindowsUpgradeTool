@@ -387,9 +387,12 @@ namespace WindowsUpgradeTool.Gui
             }
             var result = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, "result.json")));
             var readiness = await Task.Run(() => ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json")));
+            var progress = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, Results.ProgressFile)));
             // Another device was opened meanwhile.
             if (gen != _detailGen || _detailComputer != computer) return;
-            var status = FleetResults.Of(computer, result, readiness);
+            var status = FleetResults.Of(computer, result, readiness, progress);
+            // While it upgrades, its story is the one it writes as it goes.
+            if (status.Status == "InProgress" && progress != null) result = progress;
 
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
             TxtDetailComputer.Text = computer;

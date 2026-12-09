@@ -81,11 +81,21 @@ namespace WindowsUpgradeTool.Core
     /// <summary>One line per device from the results folder. Files come from every device on the share: nothing is trusted.</summary>
     public static class FleetResults
     {
-        /// <summary>The newer record wins, so a check run after a failed upgrade shows the device as it is now.</summary>
-        public static DeviceStatus Of(string computer, UpgradeResult result, ReadinessResult readiness)
+        /// <summary>
+        /// The newer record wins, so a check run after a failed upgrade shows the device as it is now. <paramref name="progress"/>
+        /// is the upgrade going on (progress.json, written after each step): newer than both, the device is upgrading.
+        /// </summary>
+        public static DeviceStatus Of(string computer, UpgradeResult result, ReadinessResult readiness, UpgradeResult progress = null)
         {
             var resultAt = Parse(result?.FinishedUtc);
             var readinessAt = Parse(readiness?.CheckedUtc);
+            var progressAt = Parse(progress?.FinishedUtc);
+            if (progress != null && progressAt > (resultAt ?? DateTime.MinValue) && progressAt > (readinessAt ?? DateTime.MinValue))
+                return new DeviceStatus
+                {
+                    Computer = computer, Status = "InProgress", Detail = progress.Detail ?? "", Build = progress.FinalBuild ?? progress.SourceBuild ?? "",
+                    Lane = progress.Lane, UpdatedUtc = progressAt,
+                };
             if (result != null && (readiness == null || (resultAt ?? DateTime.MinValue) >= (readinessAt ?? DateTime.MinValue)))
                 return new DeviceStatus { Computer = computer, Status = result.Outcome ?? "Unknown", Detail = result.Detail ?? "", Build = result.FinalBuild ?? "", Lane = result.Lane, UpdatedUtc = resultAt };
             if (readiness == null) return new DeviceStatus { Computer = computer, Status = "Unknown", Detail = "No readable result" };
