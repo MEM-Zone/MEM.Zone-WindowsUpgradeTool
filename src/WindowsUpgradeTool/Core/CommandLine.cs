@@ -166,7 +166,8 @@ Usage:
   /ForceCheck     check, scan, upgrade, repair or prepare-win11: run fresh checks even when a passing result is cached.
   /IgnoreFailedChecks
                   upgrade: go on past failed checks that are a risk, not an impossibility: not enough free space, on battery,
-                  restart pending, temp drive problems, an earlier run's lock. Setup can still fail on them.
+                  restart pending, temp drive problems, an earlier run's lock. The repair before Setup then doesn't restart
+                  for pending changes either (a restart its own fixes need still ends the run). Setup can still fail on them.
   /SkipRepair     upgrade: start Setup without the repair before it. The repair restarts a device with file replacements
                   waiting or C: marked for a disk check; turns disabled services Setup needs back on; removes earlier upgrade attempts'
                   folders (keeping their Setup logs) and a full EFI partition's boot fonts; checks the WMI repository; then
@@ -175,7 +176,8 @@ Usage:
                   policy took from Administrators are offered back to someone at the device, never with /Yes. A restart it
                   needs ends the run (3010): run the upgrade again after it. The long scans run once a day at most.
   /Computer       check, scan, upgrade: run on that device instead, unattended as SYSTEM, and follow it here. It needs a
-                  domain-joined device, File and Printer Sharing (445), and this account an administrator there. /ISO (and
+                  domain-joined device with its admin shares (ADMIN$, C$), File and Printer Sharing (445), this account an
+                  administrator there, and an elevated prompt here. /ISO (and
                   /ReflectDrivers) must be a \\server\share path the device's computer account can read. Its logs are copied
                   to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>; results after its restarts go to the
                   ISO's result share.

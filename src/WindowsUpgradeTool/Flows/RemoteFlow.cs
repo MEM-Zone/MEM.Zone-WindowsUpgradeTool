@@ -21,10 +21,18 @@ namespace WindowsUpgradeTool.Flows
 
         public static int Run(Options o, Logger log)
         {
+            // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("A remote run needs an elevated prompt here.");
+                return ExitCode.Blocked;
+            }
             var computer = RemoteRun.Computer(o.Computer);
             log.Plan(new[] { "Reach the device", "Run on the device", "Collect the logs" });
 
             log.Step("Reach the device");
+            if (ResultShare(o.Iso) == null)
+                log.Warn("The ISO's manifest names no result share: what the device reports after its restarts stays on it, in ProgramData\\WindowsUpgradeTool.");
             var windows = RemoteHost.WindowsFolder(computer);
             var drive = windows.Substring(0, 1);
             // ProgramData\WindowsUpgradeTool on the device, as the device and as this computer see it.
@@ -32,7 +40,9 @@ namespace WindowsUpgradeTool.Flows
             var shareWork = $@"\\{computer}\{drive}$\ProgramData\WindowsUpgradeTool";
             var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
             log.Info($"{computer}: Windows in {windows}; the tool goes to {Path.Combine(deviceWork, RemoteRun.Folder)}.");
-            Directory.CreateDirectory(shareRemote);
+            // The service runs the exe there as SYSTEM: only SYSTEM and Administrators may write it, as on this computer.
+            Fs.EnsureSecureDir(shareWork);
+            Fs.EnsureSecureDir(shareRemote);
             Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
             try
             {
@@ -55,10 +65,27 @@ namespace WindowsUpgradeTool.Flows
             int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
             if (finished)
             {
-                Collect(shareWork, local, log);
-                RemoteHost.Remove(computer);
+                // The device's result is the run's; what's left is housekeeping, so it only warns.
+                try
+                {
+                    Collect(shareWork, local, log);
+                    RemoteHost.Remove(computer);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+                {
+                    log.Warn("Couldn't finish collecting from the device: " + ex.Message);
+                }
             }
             return code;
+        }
+
+        /// <summary>The result share the ISO's manifest names, or null without one.</summary>
+        private static string ResultShare(string iso)
+        {
+            var manifest = MediaAccess.Beside(iso, PackageIndex.ManifestSuffix);
+            if (!File.Exists(manifest)) return null;
+            var share = Json.ReadFile<MediaManifest>(manifest).ResultShare;
+            return string.IsNullOrWhiteSpace(share) ? null : share;
         }
 
         /// <summary>Echoes the device's output until its run ends. False when the device stopped answering first.</summary>
@@ -133,7 +160,7 @@ namespace WindowsUpgradeTool.Flows
             if (command == Command.Upgrade)
             {
                 log.Warn("The device stopped answering: it's most likely restarting for the upgrade, which goes on there. " +
-                         "Its result reaches the ISO's result share after its restarts; run the upgrade's check again to collect its logs.");
+                         "Its result reaches the ISO's result share after its restarts; its logs stay on it, in ProgramData\\WindowsUpgradeTool.");
                 return ExitCode.RestartRequired;
             }
             log.Error("The device stopped answering before its run ended. Its logs stay in its ProgramData\\WindowsUpgradeTool.");

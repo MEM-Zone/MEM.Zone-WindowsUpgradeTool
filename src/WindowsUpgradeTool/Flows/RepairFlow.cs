@@ -110,8 +110,9 @@ namespace WindowsUpgradeTool.Flows
             var stale = d.Uptime is TimeSpan uptime ? Health.RestartReason(d.PendingFileRename, d.VolumeDirty == true, uptime) : null;
             if (stale != null)
             {
-                if (mayAsk) return Asked(marker, boot, stale, log);
-                log.Warn($"Still waiting after the restart the repair asked for: {stale}. Security software often adds file replacements at every start. The upgrade goes on, but it might fail.");
+                if (o.IgnoreFailedChecks) log.Warn($"The device should restart first ({stale}); going on, as failed checks are ignored.");
+                else if (mayAsk) return Asked(marker, boot, stale, log);
+                else log.Warn($"Still waiting after the restart the repair asked for: {stale}. Security software often adds file replacements at every start. The upgrade goes on, but it might fail.");
             }
 
             // What this run changed needs its restart every time: it can't recur, since the scans run once a day and the
@@ -181,6 +182,11 @@ namespace WindowsUpgradeTool.Flows
             if (needed.Count > 0) return Asked(marker, boot, string.Join("; ", needed), log);
             if (!pending) return null;
             const string why = "component store changes apply at the next start";
+            if (o.IgnoreFailedChecks)
+            {
+                log.Warn($"A restart would help ({why}); going on, as failed checks are ignored.");
+                return null;
+            }
             if (mayAsk) return Asked(marker, boot, why, log);
             log.Warn($"A restart would help ({why}), but the device restarted for the repair already; going on.");
             return null;

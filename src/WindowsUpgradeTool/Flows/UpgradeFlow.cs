@@ -174,7 +174,7 @@ namespace WindowsUpgradeTool.Flows
                     bool ignored = o.IgnoreFailedChecks && report.IgnoreRisks() > 0;
                     if (ignored) log.Warn("Going on past failed checks by request: Setup can still fail on them.");
                     // A check of one row is dated by the full check it builds on: none of its facts is older.
-                    if (report.HasStops || ignored) ClearPreflightCache();
+                    if (report.HasStops || ignored) DeleteCachedCheck();
                     else if (!o.SkipChecks && report.CanProceed)
                         SavePreflightCache(BuildPreflightCache(device, report, target, fingerprint, o.TempDrive, preflightOptions.ReflectDrivers,
                             existingCache, nowUtc, lastBootUtc, _lastCheck.CheckedUtc));
@@ -270,7 +270,14 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
+        /// <summary>Something changed the device: neither the cached check nor the window's last check (for Check Again) holds.</summary>
         internal static void ClearPreflightCache()
+        {
+            _lastCheck = null;
+            DeleteCachedCheck();
+        }
+
+        private static void DeleteCachedCheck()
         {
             try
             {
