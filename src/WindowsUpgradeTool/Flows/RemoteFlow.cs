@@ -28,10 +28,16 @@ namespace WindowsUpgradeTool.Flows
         internal static bool Staged { get; private set; }
         /// <summary>Only following the device through its restarts: nothing here is left to finish, so the window may close.</summary>
         internal static bool FollowingOnly { get; private set; }
+        /// <summary>The exit code the device's run reported (exit.txt); null when it reported none.</summary>
+        internal static int? DeviceExitCode { get; private set; }
+        /// <summary>The device, by the name the run was given, for the window's words.</summary>
+        internal static string Computer { get; private set; }
 
         public static int Run(Options o, Logger log)
         {
             LostContact = Started = Staged = FollowingOnly = false;
+            DeviceExitCode = null;
+            Computer = RemoteRun.Computer(o.Computer);
             // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
             if (!SystemProbe.IsAdmin())
             {
@@ -57,8 +63,9 @@ namespace WindowsUpgradeTool.Flows
         /// </summary>
         public static int Watch(Options o, Logger log)
         {
-            LostContact = Staged = FollowingOnly = false;
-            Started = true;
+            LostContact = Staged = FollowingOnly = Started = false;
+            DeviceExitCode = null;
+            Computer = o.Computer != null ? RemoteRun.Computer(o.Computer) : Environment.MachineName;
             if (o.Computer == null) return WatchHere(log);
             if (!SystemProbe.IsAdmin())
             {
@@ -76,6 +83,7 @@ namespace WindowsUpgradeTool.Flows
             // A run from 3.34 or older sends no steps of its own: this one stays current while its lines come in.
             log.Plan(new[] { "Run on this device" });
             log.Step("Run on this device");
+            Started = true;
             Follow(Environment.MachineName, () => File.Exists(exit) || !RemoteHost.LocalRunActive(), output, new string[0], new string[0], log);
             return ExitOf(dir, log);
         }
@@ -86,6 +94,7 @@ namespace WindowsUpgradeTool.Flows
             log.Plan(before.Concat(new[] { "Run on the device", CollectStep }).ToList());
             log.Step("Reach the device");
             var drive = WaitForDevice(computer, log).Substring(0, 1);
+            Started = true;
             var shareWork = $@"\\{computer}\{drive}$\ProgramData\WindowsUpgradeTool";
             var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
             var output = Path.Combine(shareRemote, RemoteRun.OutputFile);
@@ -605,9 +614,10 @@ namespace WindowsUpgradeTool.Flows
             if (File.Exists(file) && int.TryParse(File.ReadAllText(file).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var code))
             {
                 log.Info($"The device's run ended with {code}.");
+                DeviceExitCode = code;
                 return code;
             }
-            log.Error($"The tool on the device stopped without an exit code; see {RemoteRun.OutputFile} in the collected logs.");
+            log.Warn($"The tool on the device ended without saying how; see {RemoteRun.OutputFile} in the collected logs.");
             return ExitCode.Error;
         }
 

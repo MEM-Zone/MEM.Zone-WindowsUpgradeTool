@@ -8,7 +8,7 @@
     <AssemblyName>WindowsUpgradeTool</AssemblyName>
     <RootNamespace>WindowsUpgradeTool</RootNamespace>
     <!-- Semantic versioning: major for breaking changes (2.0.0: ESU keys moved beside the ISO), minor for features, patch for fixes. -->
-    <Version>3.39.4</Version>
+    <Version>3.39.5</Version>
     <!-- The window and the log show the plain version, not the commit the SDK appends. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>MEM.Zone Windows Upgrade Tool</Product>

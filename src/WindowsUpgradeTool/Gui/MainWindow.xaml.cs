@@ -594,6 +594,9 @@ namespace WindowsUpgradeTool.Gui
                 title = "Media folder built, not an ISO";
                 detail = (_lastProblem ?? "The ISO couldn't be written.") + " Write ISO on Build ISO makes it without building again.";
             }
+            // A remote run says what's known about the device, and no more: not reaching it is not its upgrade failing.
+            if (command == Command.Remote && exitCode != Core.ExitCode.Ok && exitCode != Core.ExitCode.RestartRequired && exitCode != Core.ExitCode.Cancelled)
+                RemoteOutcome(exitCode, out glyph, out title, out detail);
             SetGlyph(RunGlyph, glyph);
             TxtStep.Text = title;
             TxtStepDetail.Text = detail;
@@ -603,6 +606,27 @@ namespace WindowsUpgradeTool.Gui
             BtnRunLog.Visibility = Show(glyph != "GlyphProblem");
             // The bundle holds this device's logs: offered when this run's log is among them, which a build's isn't.
             BtnOutcomeExport.Visibility = Show(_logFile != null && _logFile.StartsWith(Paths.Logs, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>No tuples on .NET Framework 4.6 without a package: out parameters.</summary>
+        private void RemoteOutcome(int exitCode, out string glyph, out string title, out string detail)
+        {
+            var pc = Flows.RemoteFlow.Computer ?? "the device";
+            detail = _lastProblem ?? "See the log.";
+            glyph = "GlyphWarning";
+            if (!Flows.RemoteFlow.Started) title = $"Couldn't connect to {pc}";
+            else if (Flows.RemoteFlow.LostContact) title = $"Lost contact with {pc}";
+            else if (Flows.RemoteFlow.DeviceExitCode == null) title = $"Couldn't tell how the run on {pc} ended";
+            else if (exitCode == Core.ExitCode.Blocked)
+            {
+                glyph = "GlyphAction";
+                title = $"Can't upgrade {pc} yet";
+            }
+            else
+            {
+                glyph = "GlyphProblem";
+                title = exitCode == Core.ExitCode.Failed ? $"The upgrade on {pc} failed" : $"The tool on {pc} stopped with an error";
+            }
         }
 
         /// <summary>"Freed 3.2 GB; C: now has 41.0 GB free."</summary>
