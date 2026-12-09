@@ -345,15 +345,20 @@ namespace WindowsUpgradeTool.Gui
                 e.Source.Length > 0 ? e.Source : null,
             }.Where(p => p != null));
             _detail.Text = e.Message;
-            var meanings = LogLines.Codes(e.Message).Select(Explain).Where(m => m != null).ToList();
+            var meanings = LogLines.Codes(e.Message).Select(c => Explain(c, e.Message)).Where(m => m != null).ToList();
             _meaning.Text = meanings.Count == 0 ? "" : "What it means:  " + string.Join("   ·   ", meanings);
         }
 
-        /// <summary>An error code in words: Setup's own codes as the tool names them, Windows' from Windows itself.</summary>
-        private static string Explain(uint code)
+        /// <summary>
+        /// An error code in words: Setup's own codes as the tool names them, Windows' from Windows itself. A small number on a
+        /// line that isn't about Setup is some program's own exit code (chkdsk's 7 isn't Setup's 7): it isn't explained.
+        /// </summary>
+        private static string Explain(uint code, string line)
         {
+            bool setupLine = line.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (code < 0x10000 && !setupLine) return null;
             var setup = SetupExitCodes.Describe(unchecked((int)code), false);
-            if (setup.Title != "Setup failed" && !setup.Success) return $"0x{code:X8}: {setup.Title}";
+            if ((setupLine || (code & 0xFFFF0000) == 0xC1900000) && setup.Title != "Setup failed" && !setup.Success) return $"0x{code:X8}: {setup.Title}";
             int win32 = (code & 0xFFFF0000) == 0x80070000 ? (int)(code & 0xFFFF) : unchecked((int)code);
             var text = new Win32Exception(win32).Message;
             return text.StartsWith("Unknown error", StringComparison.OrdinalIgnoreCase) ? null : $"0x{code:X8}: {text.TrimEnd('.', ' ', '\r', '\n')}";

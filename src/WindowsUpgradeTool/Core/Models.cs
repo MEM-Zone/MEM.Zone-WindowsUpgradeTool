@@ -139,7 +139,10 @@ namespace WindowsUpgradeTool.Core
         public TimeSpan? Uptime { get; set; }
         /// <summary>Devices whose driver reports a problem, by name.</summary>
         public List<string> DriverProblems { get; set; }
+        /// <summary>The older SMART flag (MSStorageDriver_FailurePredictStatus), used when SystemDisk couldn't be read.</summary>
         public bool? DiskFailurePredicted { get; set; }
+        /// <summary>The disk holding C:, from the storage stack (works for NVMe too); null when it couldn't be read.</summary>
+        public DiskHealthFacts SystemDisk { get; set; }
         /// <summary>Earlier upgrade attempts' folders found (Health.Leftovers, and $WINDOWS.~BT on the temp drive), as full paths.</summary>
         public List<string> UpgradeLeftovers { get; set; }
 

@@ -282,6 +282,28 @@ namespace WindowsUpgradeTool.Tests
 {
     public static partial class Tests
     {
+        public static void DiskHealthWarnsFromSmart()
+        {
+            var ok = DiskHealth.Parse("MODEL=Samsung SSD 980\r\nBUS=NVMe\r\nHEALTH=Healthy\r\nOPS=OK\r\nWEAR=3\r\nUNCORRECTED=0\r\n");
+            Assert.Equal("Samsung SSD 980 (NVMe)", DiskHealth.Name(ok));
+            Assert.Equal(0, DiskHealth.Problems(ok).Count, "healthy");
+            Assert.Equal(null, DiskHealth.Parse(""), "no disk found");
+            var failing = DiskHealth.Parse("MODEL=WDC\nBUS=SATA\nHEALTH=Warning\nOPS=Predictive Failure\nWEAR=\nUNCORRECTED=12\n");
+            Assert.Equal("its health is Warning (Predictive Failure); 12 read errors it couldn't correct", string.Join("; ", DiskHealth.Problems(failing)));
+            Assert.Equal(null, failing.Wear, "not an SSD");
+            Assert.Equal("it's 95% worn", string.Join("; ", DiskHealth.Problems(new DiskHealthFacts { Health = "Healthy", Wear = 95 })));
+
+            var d = Device("Professional", 17763);
+            d.SystemDisk = ok;
+            var pass = Evaluate(d, Media()).Checks.Single(c => c.Id == "disk-health");
+            Assert.Equal(Severity.Pass, pass.Severity, "a healthy disk shows as passed");
+            d.SystemDisk = failing;
+            var warn = Evaluate(d, Media()).Checks.Single(c => c.Id == "disk-health");
+            Assert.Equal(Severity.Warn, warn.Severity, "a failing disk warns");
+            Assert.True(warn.Detail.StartsWith("WDC (SATA): its health is Warning"), warn.Detail);
+            Assert.True(Evaluate(d, Media()).CanProceed, "it warns, never stops");
+        }
+
         public static void UpgradeAnywayIgnoresOnlyRisks()
         {
             var report = new PreflightReport

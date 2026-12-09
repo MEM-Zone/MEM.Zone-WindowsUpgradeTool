@@ -467,7 +467,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 else log.Warn($"chkdsk found problems on {SystemDrive}, and the check at the next start couldn't be scheduled ({dirty.Hex}).");
             }
-            else log.Warn($"chkdsk returned {chk.Hex}; couldn't tell whether {SystemDrive} has errors.");
+            else log.Warn($"chkdsk ended with code {chk.ExitCode}, which it doesn't document; couldn't tell whether {SystemDrive} has errors. It said: {chk.Tail(2)}");
             return chk.ExitCode >= 0 && chk.ExitCode <= 2;
         }
 

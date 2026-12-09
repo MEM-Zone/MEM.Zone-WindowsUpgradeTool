@@ -201,6 +201,7 @@ namespace WindowsUpgradeTool.Core
             }
 
             if (route.Lane == Lane.Iso) AddHealthChecks(d, m, Add);
+            AddDiskHealth(d, Add);
 
             if (win11)
             {
@@ -248,8 +249,21 @@ namespace WindowsUpgradeTool.Core
                     "Update or remove their drivers first: a failing driver is the commonest cause of 0xC1900101 rollbacks.");
             if (d.ProfileProblems?.Count > 0)
                 add("profiles", Severity.Warn, "User profile problems", string.Join("; ", d.ProfileProblems) + ". Setup's migration of users can fail on them; fix them by hand.");
-            if (d.DiskFailurePredicted == true)
-                add("disk-health", Severity.Warn, "The system disk reports it may fail (SMART)", "Back it up and replace it before upgrading.");
+        }
+
+        /// <summary>SMART as Windows reports it, for every way of upgrading: a failing disk can lose the device mid-upgrade.</summary>
+        private static void AddDiskHealth(DeviceFacts d, System.Action<string, Severity, string, string> add)
+        {
+            var problems = d.SystemDisk != null ? DiskHealth.Problems(d.SystemDisk)
+                : d.DiskFailurePredicted == true ? new List<string> { "it predicts it will fail" }
+                : d.DiskFailurePredicted == false ? new List<string>() : null;
+            if (problems == null) return;
+            var name = DiskHealth.Name(d.SystemDisk);
+            if (problems.Count > 0)
+                add("disk-health", Severity.Warn, "The system disk reports problems (SMART)",
+                    (name != null ? name + ": " : "") + string.Join("; ", problems) + ". Back up the device, and replace the disk before upgrading.");
+            else
+                add("disk-health", Severity.Pass, "System disk healthy (SMART)", name ?? "");
         }
 
         private static void AddEsuCheck(DeviceFacts d, MediaFacts m, RouteDecision route, ImageInfo image, System.DateTime today,

@@ -29,6 +29,37 @@ namespace WindowsUpgradeTool.Platform
                 }
             });
             d.UpgradeLeftovers = Read("earlier upgrade files", log, () => Leftovers(null));
+            d.SystemDisk = SystemDisk(log);
+        }
+
+        /// <summary>
+        /// The physical disk holding C: and its reliability counters, as Windows' storage stack reports them: unlike the older
+        /// SMART class it covers NVMe disks. Null when it can't be read (a disk behind RAID or Storage Spaces, say).
+        /// </summary>
+        private static DiskHealthFacts SystemDisk(Logger log)
+        {
+            var letter = Paths.SystemDriveRoot.Substring(0, 1);
+            var script = $@"
+$n = (Get-Partition -DriveLetter '{letter}').DiskNumber
+$p = Get-PhysicalDisk | Where-Object {{ $_.DeviceId -eq ""$n"" }} | Select-Object -First 1
+if ($p) {{
+  $r = $p | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+  ""MODEL=$($p.FriendlyName)""
+  ""BUS=$($p.BusType)""
+  ""HEALTH=$($p.HealthStatus)""
+  ""OPS=$($p.OperationalStatus -join ', ')""
+  ""WEAR=$($r.Wear)""
+  ""UNCORRECTED=$($r.ReadErrorsUncorrected)""
+}}";
+            try
+            {
+                return DiskHealth.Parse(Proc.PowerShell(script, log));
+            }
+            catch (ToolException ex)
+            {
+                log.Detail("Couldn't read the system disk's health: " + ex.Message);
+                return null;
+            }
         }
 
         public static void FillRepairFacts(DeviceFacts d, Logger log)

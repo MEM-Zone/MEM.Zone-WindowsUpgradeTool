@@ -329,7 +329,7 @@ namespace WindowsUpgradeTool.Core
                     return (m = Match(detail, @"^(.*)\. Setup's migration of users can fail on them; fix them by hand\.$")) == null ? null
                         : Say(title, $"{m.Groups[1].Value}. The upgrade can fail on them; an IT admin needs to fix them first.");
                 case "disk-health":
-                    return title != "The system disk reports it may fail (SMART)" ? null : Say("The system disk reports it may fail soon", detail);
+                    return title != "The system disk reports problems (SMART)" ? null : Say("The system disk may fail soon", detail);
                 default:
                     return null;
             }
