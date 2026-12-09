@@ -6,7 +6,7 @@ namespace WindowsUpgradeTool.Core
 {
     public static class Preflight
     {
-        public static PreflightReport Evaluate(DeviceFacts d, MediaFacts m, PreflightOptions o)
+        public static PreflightReport Evaluate(DeviceFacts d, MediaFacts m, PreflightOptions o, bool launchOnly = false)
         {
             var checks = new List<CheckResult>();
             void Add(string id, Severity s, string title, string detail = "") => checks.Add(new CheckResult(id, s, title, detail));
@@ -117,7 +117,7 @@ namespace WindowsUpgradeTool.Core
             if (mediaOk && osOk && route.Lane == Lane.FinishOnly && !m.EsuKeyOnMedia && !m.HasUpdatesFor(d.Ubr))
                 Add("lane", Severity.Stop, $"Already Windows 10 22H2 at 19045.{d.Ubr}", "Nothing to do: no update on the media is newer, and it has no ESU key.");
 
-            if (mediaOk && mediaFits && osOk && route.Lane != Lane.None && Targets.HasEsu(target) && (route.Lane != Lane.Iso || report.Image != null))
+            if (!launchOnly && mediaOk && mediaFits && osOk && route.Lane != Lane.None && Targets.HasEsu(target) && (route.Lane != Lane.Iso || report.Image != null))
                 AddEsuCheck(d, m, route, report.Image, o.Today, Add);
 
             if (osOk && route.Lane == Lane.Iso)
@@ -133,7 +133,7 @@ namespace WindowsUpgradeTool.Core
                     else
                         Add("prokey", Severity.Pass, $"Pro key {Keys.Mask(key)}", "Setup validates it during the upgrade.");
                 }
-                else
+                else if (!launchOnly)
                 {
                     if (route.Family == Family.Pro && IsRetailOrOem(d.LicenseChannel))
                         Add("licence", Severity.Warn, $"{d.LicenseChannel} licence will be replaced",
@@ -181,6 +181,8 @@ namespace WindowsUpgradeTool.Core
 
             if (d.HasBattery && !d.OnAc)
                 Add("power", Severity.Stop, "Running on battery", "Connect AC power, then run the checks again.");
+
+            if (launchOnly) return report;
 
             if (d.BitLockerOn && route.Lane == Lane.Iso)
                 Add("bitlocker", Severity.Info, "BitLocker is on", "Setup suspends it for the upgrade (/BitLocker AlwaysSuspend).");

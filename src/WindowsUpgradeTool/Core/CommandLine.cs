@@ -47,6 +47,7 @@ namespace WindowsUpgradeTool.Core
         public int EsuYear { get; set; }
         /// <summary>upgrade: Setup starts without the repair before it.</summary>
         public bool SkipRepair { get; set; }
+        public bool SkipChecks { get; set; }
         /// <summary>check / scan / prepare-win11: run the checks even when a passing result is cached from this session.</summary>
         public bool ForceCheck { get; set; }
         /// <summary>
@@ -99,7 +100,7 @@ Usage:
   WindowsUpgradeTool scan    /ISO <iso|folder> /Target Win11 [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
-                             [/ReflectDrivers <folder>] [/SkipRepair] [/Yes] [/NoRestart]
+                             [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/SkipRepair] [/Yes] [/NoRestart]
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
   WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoDotNet] [/Yes] [/NoRestart]
                                                                           A Windows 10 22H2 device: install and activate ESU and the
@@ -150,6 +151,9 @@ Usage:
                   the most free space is used (USB disks never).
   /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
   /ReflectDrivers Folder with a third-party disk encryption driver (.inf) for Setup; get it from the vendor.
+  /SkipChecks     upgrade: skip device diagnostics and long repair scans. Check launch prerequisites, fix settings,
+                  remove leftovers and prepare the device before Setup. A matching passing check uses this path automatically.
+  /ForceCheck     check, scan, upgrade, repair or prepare-win11: run fresh checks even when a passing result is cached.
   /SkipRepair     upgrade: start Setup without the repair before it. The repair restarts a device with file replacements
                   waiting or C: marked for a disk check; turns disabled services Setup needs back on; removes earlier upgrade attempts'
                   folders (keeping their Setup logs) and a full EFI partition's boot fonts; checks the WMI repository, the
@@ -217,6 +221,8 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         o.TempDrive = drive.ToUpperInvariant();
                         break;
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
+                    case "skipchecks": o.SkipChecks = true; break;
+                    case "forcecheck": o.ForceCheck = true; break;
                     case "skiprepair": o.SkipRepair = true; break;
                     case "drive":
                         if (!Value(args, ref i, out var letter)) return Missing(o, a);
@@ -324,6 +330,10 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.Command == Command.UpdateIso && !o.Esu && !o.Updates) return "update-iso needs /Esu, /Updates or both.";
             if (o.ReplaceKeys && !(o.Command == Command.UpdateIso && o.Esu)) return "/ReplaceKeys applies to update-iso /Esu.";
             if (o.Updates && o.Command != Command.UpdateIso) return "/Updates applies to update-iso.";
+            if (o.SkipChecks && o.Command != Command.Upgrade) return "/SkipChecks applies to upgrade.";
+            if (o.SkipChecks && o.ForceCheck) return "Choose either /SkipChecks or /ForceCheck.";
+            if (o.ForceCheck && o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade
+                && o.Command != Command.Repair && o.Command != Command.PrepareWin11) return "/ForceCheck applies to check, scan, upgrade, repair and prepare-win11.";
             if (o.SkipRepair && o.Command != Command.Upgrade) return "/SkipRepair applies to upgrade.";
             if (o.Command == Command.UpdateIso && !o.Updates && (o.MsuFolder != null || o.NoCatalog || o.NoDotNet))
                 return "/MsuFolder, /NoCatalog and /NoDotNet apply to update-iso's /Updates.";

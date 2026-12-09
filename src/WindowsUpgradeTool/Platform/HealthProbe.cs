@@ -16,11 +16,28 @@ namespace WindowsUpgradeTool.Platform
     {
         public static void Fill(DeviceFacts d, Logger log)
         {
-            // A filtered (non-elevated) token lacks these rights anyway: only an elevated one says anything about policy.
-            if (d.IsAdmin) d.MissingPrivileges = Read("privileges", log, () => MissingPrivileges(log));
+            FillRepairFacts(d, log);
             d.ExternalDrives = Read("external drives", log, ExternalDrives);
             d.ProfileProblems = Read("profiles", log, ProfileProblems);
+            d.DriverProblems = Read("drivers", log, DriverProblems);
+            d.DiskFailurePredicted = Read("disk health", log, () =>
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
+                {
+                    var disks = searcher.Get().Cast<ManagementObject>().ToList();
+                    return disks.Count == 0 ? (bool?)null : disks.Any(v => v["PredictFailure"] as bool? == true);
+                }
+            });
+            d.UpgradeLeftovers = Read("earlier upgrade files", log, () => Leftovers(null));
+        }
+
+        public static void FillRepairFacts(DeviceFacts d, Logger log)
+        {
+            // A filtered (non-elevated) token lacks these rights anyway: only an elevated one says anything about policy.
+            if (d.IsAdmin) d.MissingPrivileges = Read("privileges", log, () => MissingPrivileges(log));
             d.DisabledServices = Read("services", log, DisabledServices);
+            d.SystemPartitionFreeBytes = null;
+            d.SystemPartitionEfi = null;
             Read("system partition", log, () =>
             {
                 using (var searcher = new ManagementObjectSearcher("SELECT FreeSpace, FileSystem FROM Win32_Volume WHERE SystemVolume = TRUE"))
@@ -40,16 +57,6 @@ namespace WindowsUpgradeTool.Platform
                     return searcher.Get().Cast<ManagementObject>().Select(v => v["DirtyBitSet"] as bool?).FirstOrDefault();
             });
             d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
-            d.DriverProblems = Read("drivers", log, DriverProblems);
-            d.DiskFailurePredicted = Read("disk health", log, () =>
-            {
-                using (var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
-                {
-                    var disks = searcher.Get().Cast<ManagementObject>().ToList();
-                    return disks.Count == 0 ? (bool?)null : disks.Any(v => v["PredictFailure"] as bool? == true);
-                }
-            });
-            d.UpgradeLeftovers = Read("earlier upgrade files", log, () => Leftovers(null));
         }
 
         /// <summary>

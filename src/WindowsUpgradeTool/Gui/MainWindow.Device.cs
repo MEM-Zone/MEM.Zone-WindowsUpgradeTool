@@ -23,11 +23,9 @@ namespace WindowsUpgradeTool.Gui
         private PrereqFix _pendingFix;
         private string _mediaWin10;
         private string _mediaWin11;
-        /// <summary>The last check passed and nothing it depends on changed since: Upgrade unlocks.</summary>
-        private bool _checkPassed;
         // What ShowScan last got, kept for switching the target.
         private ReadinessResult _readiness;
-        private readonly int _deviceBuild = SystemProbe.CurrentBuild(out _);
+        private int _deviceBuild;
         private bool _checksStale;
         /// <summary>The running command's checks came in; a run refused or failed before them leaves the last ones stale.</summary>
         private bool _checksArrived;
@@ -82,17 +80,21 @@ namespace WindowsUpgradeTool.Gui
             if (o.Iso != null) SetMedia(o.Iso);
             if (_needsProKey && o.ProKey != null) PwdProKey.Password = o.ProKey;
             _tempDrive = o.TempDrive;
+            ChkSkipChecks.IsChecked = o.Command == Command.Upgrade && o.SkipChecks;
         }
 
         private void LoadDevice()
         {
             try
             {
-                SystemProbe.ReadVersion(out var edition, out _, out var build, out var ubr);
+                SystemProbe.ReadVersion(out var edition, out var installationType, out _deviceBuild, out var ubr, out var release);
                 var language = new CultureInfo(Native.GetSystemDefaultUILanguage());
                 var arch = SystemProbe.Architecture();
                 TxtDeviceName.Text = Environment.MachineName;
-                _deviceWindows = $"Windows 10 {EditionName(edition)} {build}.{ubr}";
+                var windows = string.Equals(installationType, "Client", StringComparison.OrdinalIgnoreCase)
+                    ? Targets.Windows(_deviceBuild >= Targets.Win11DeviceFirstBuild ? Target.Win11 : Target.Win10) : "Windows";
+                var version = string.IsNullOrWhiteSpace(release) ? "" : " " + release;
+                _deviceWindows = $"{windows} {EditionName(edition)}{version} (OS build {_deviceBuild}.{ubr})";
                 TxtDeviceOs.Text = $"{_deviceWindows} · {arch} · {language.DisplayName}";
                 TxtFree.Text = " · " + Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";
                 // Home always takes the ISO lane, as Pro.
@@ -148,6 +150,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void Target_Checked(object sender, RoutedEventArgs e)
         {
+            ChkSkipChecks.IsChecked = false;
             _win11 = SegWin11.IsChecked == true;
             SetMedia(_win11 ? _mediaWin11 : _mediaWin10);
             LoadLastReadiness();
@@ -155,6 +158,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void SetMedia(string path)
         {
+            if (_media != null && !string.Equals(path, _media, StringComparison.OrdinalIgnoreCase)) ChkSkipChecks.IsChecked = false;
             _media = Optional(path);
             if (_win11) _mediaWin11 = _media;
             else _mediaWin10 = _media;
@@ -191,14 +195,12 @@ namespace WindowsUpgradeTool.Gui
         {
             // Any change can fix what the last check found: Upgrade Now checks again anyway.
             if (_checks != null) _checksStale = true;
-            _checkPassed = false;
             UpdateGate();
         }
 
         private void MarkChecksStale()
         {
             _checksStale = _checks != null;
-            _checkPassed = false;
             RenderSummary();
         }
 
@@ -222,8 +224,9 @@ namespace WindowsUpgradeTool.Gui
         private void RenderHero()
         {
             if (TxtHeroTitle == null) return;
+            bool skip = ChkSkipChecks?.IsChecked == true;
             bool known = _checks != null && !_checksStale;
-            var stops = known ? _checks.Where(c => c.Severity == Severity.Stop).ToList() : new List<CheckResult>();
+            var stops = known && !skip ? _checks.Where(c => c.Severity == Severity.Stop).ToList() : new List<CheckResult>();
             var firmware = _win11 ? Win11Fixes(stops) : PrereqFix.None;
             var other = stops.Where(c => !IsFirmwareFix(CheckFixes.For(c))).ToList();
             bool restart = _restartReason != null;
@@ -268,7 +271,7 @@ namespace WindowsUpgradeTool.Gui
                 text = (_win11 ? "Apps, files and settings stay; Windows is activated and gets its newest update afterwards."
                            : esu ? "Apps, files and settings stay; ESU is activated and the newest updates install afterwards."
                            : "Apps, files and settings stay; the newest public updates install afterwards.")
-                       + (known && _checks.Count > 0 ? " Checked: ready to upgrade." : " Upgrade Now checks the device first.");
+                       + (skip ? " Upgrade Now skips the tool’s checks." : known && _checks.Count > 0 ? " Checked: ready to upgrade." : " Upgrade Now reuses a current passing check or runs a new one.");
             }
             TxtHeroTitle.Text = title;
             TxtHeroText.Text = text;
@@ -442,7 +445,6 @@ namespace WindowsUpgradeTool.Gui
             {
                 ShowChecks(null);
                 ShowScan(readiness);
-                _checkPassed = false;
                 return;
             }
             var checks = (readiness.Checks ?? new List<ReadinessCheck>())
@@ -450,35 +452,18 @@ namespace WindowsUpgradeTool.Gui
                 .ToList();
             ShowChecks(checks);
             _checkedUtc = Utc(readiness.CheckedUtc);
-            var cache = Flows.UpgradeFlow.ReadPreflightCache();
-            bool holds = cache != null && _media != null && PreflightCacheHoldsForUi(cache, target, _media, _tempDrive, _reflectDrivers);
-            _checksStale = !holds;
-            _checkPassed = holds;
+            // Only the upgrade flow can verify the full media fingerprint and current launch inputs.
+            _checksStale = true;
             RenderSummary();
             ShowScan(readiness);
-        }
-
-        private static bool PreflightCacheHoldsForUi(PreflightCache cache, Target target, string mediaPath, string tempDrive, string reflectDrivers)
-        {
-            try
-            {
-                SystemProbe.ReadVersion(out _, out _, out var build, out var ubr);
-                if (!PreflightCache.Holds(cache, Program.Version, $"{build}.{ubr}", target, cache.MediaFingerprint, tempDrive, reflectDrivers, DateTime.UtcNow, Native.LastBootUtc()))
-                    return false;
-                var full = Path.GetFullPath(mediaPath).TrimEnd('\\');
-                return cache.MediaFingerprint != null && cache.MediaFingerprint.StartsWith(full + "|", StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                return false;
-            }
         }
 
         private static ReadinessResult ReadReadiness()
         {
             try
             {
-                return File.Exists(Paths.Readiness) ? Json.ReadFile<ReadinessResult>(Paths.Readiness) : null;
+                var saved = File.Exists(Paths.Readiness) ? Json.ReadFile<ReadinessResult>(Paths.Readiness) : null;
+                return string.Equals(saved?.ComputerName, Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? saved : null;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
             {
@@ -521,7 +506,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 SetGlyph(ImgSummary, "GlyphInfo");
                 TxtSummary.Text = "Not checked yet";
-                TxtSummarySub.Text = "Upgrade Now checks the device first. A check alone takes a few seconds and changes nothing.";
+                TxtSummarySub.Text = "Check Device runs the readiness checks now. A successful result can be reused for the upgrade.";
                 BtnCheckOnly.Content = "Check Device";
                 UpdateGate();
                 return;
@@ -530,7 +515,7 @@ namespace WindowsUpgradeTool.Gui
             int warns = _checks.Count(c => c.Severity == Severity.Warn);
             int passed = _checks.Count - stops - warns;
             SetGlyph(ImgSummary, stops > 0 ? "GlyphAction" : "GlyphPassed");
-            TxtSummary.Text = stops > 0 ? $"Fix {stops} problem{(stops == 1 ? "" : "s")} before upgrading"
+            TxtSummary.Text = _checksStale ? "Previous readiness check" : stops > 0 ? $"Fix {stops} problem{(stops == 1 ? "" : "s")} before upgrading"
                 : warns > 0 ? $"Ready to upgrade, with {warns} warning{(warns == 1 ? "" : "s")}" : "Ready to upgrade";
             TxtSummarySub.Text = string.Join(" · ", new[]
             {
@@ -566,9 +551,11 @@ namespace WindowsUpgradeTool.Gui
 
         private void RefreshReadiness(Command command, int exitCode)
         {
-            if (command == Command.Check || command == Command.Scan) _checkPassed = exitCode == Core.ExitCode.Ok;
             // An upgrade ran: the device isn't what was checked any more.
-            if (command == Command.Upgrade) _checkPassed = false;
+            if (command == Command.Upgrade)
+            {
+                ChkSkipChecks.IsChecked = false;
+            }
             // A stopped or blocked upgrade changed nothing: its check still describes the device. Checks from an earlier run do not.
             _checksStale = !_checksArrived
                            || (command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled && exitCode != Core.ExitCode.Blocked);
@@ -583,9 +570,11 @@ namespace WindowsUpgradeTool.Gui
             TglPassed.Content = open ? "Hide" : "Show";
         }
 
-        private void BtnCheck_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Check, null, forceCheck: _checks != null);
+        private void SkipChecks_Changed(object sender, RoutedEventArgs e) => UpdateGate();
 
-        private void BtnScan_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Scan, null);
+        private void BtnCheck_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Check, null, forceCheck: true);
+
+        private void BtnScan_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Scan, null, forceCheck: true);
 
         private void BtnUpgrade_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Upgrade, null);
 
@@ -604,10 +593,10 @@ namespace WindowsUpgradeTool.Gui
         private void BtnRepair_Click(object sender, RoutedEventArgs e)
         {
             if (SheetWindow.Ask(this, "Repair Windows now?",
-                    "Runs the upgrade's repairs now, so the upgrade itself is shorter: system files, disk, WMI and services. " +
+                    "Checks and repairs system files, disk, WMI and services again, even if a previous repair succeeded. " +
                     "Up to an hour; it may need a restart. Nothing is upgraded.",
                     "Repair", glyph: Glyph("GlyphInfo")))
-                Start(new Options { Command = Command.Repair });
+                Start(new Options { Command = Command.Repair, ForceCheck = true });
         }
 
         private void BtnIso_Click(object sender, RoutedEventArgs e) => ChooseMedia();
@@ -694,7 +683,8 @@ namespace WindowsUpgradeTool.Gui
                 IgnoreWarnings = ignoreWarnings || launch?.IgnoreWarnings == true,
                 SkipRepair = launch?.SkipRepair == true,
                 PassLock = passLock,
-                ForceCheck = forceCheck,
+                ForceCheck = forceCheck || launch?.ForceCheck == true,
+                SkipChecks = command == Command.Upgrade && ChkSkipChecks.IsChecked == true,
                 ReflectDrivers = _reflectDrivers,
                 Target = _win11 ? Target.Win11 : Target.Win10,
                 Yes = launch?.Yes == true,
@@ -835,7 +825,7 @@ namespace WindowsUpgradeTool.Gui
             var target = _win11 ? Target.Win11 : Target.Win10;
             var to = Targets.Windows(target) + (plan.Contains("Home → Pro") ? " Pro " : " ") + Targets.Release(target);
             // Only the ISO lane has a key line: it repairs, then Setup restarts the device. The fast lane installs one package.
-            var takes = Fact("Key") != null ? "A repair (up to an hour), then 2–3 restarts"
+            var takes = Fact("Key") != null ? "An hour or more for Setup, then 2–3 restarts"
                 : plan.StartsWith("Fast lane", StringComparison.Ordinal) ? "A few minutes, then a restart"
                 : "Minutes for the updates, then a restart if they need one";
             var summary = new List<KeyValuePair<string, string>>

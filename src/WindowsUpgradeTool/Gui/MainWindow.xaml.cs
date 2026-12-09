@@ -354,7 +354,7 @@ namespace WindowsUpgradeTool.Gui
                     Start(new Options { Command = Command.Cleanup });
                     break;
                 case Command.Repair:
-                    Start(new Options { Command = Command.Repair, TempDrive = _launch.TempDrive, Yes = _launch.Yes, NoRestart = _launch.NoRestart });
+                    Start(new Options { Command = Command.Repair, ForceCheck = _launch.ForceCheck, TempDrive = _launch.TempDrive, Yes = _launch.Yes, NoRestart = _launch.NoRestart });
                     break;
                 case Command.PatchIso:
                     RunBuild(_launch.FromMicrosoft, _launch);
@@ -456,7 +456,7 @@ namespace WindowsUpgradeTool.Gui
             foreach (var element in new UIElement[]
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
-                         BtnCheckOnly, LstIssues, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
+                         BtnCheckOnly, ChkSkipChecks, LstIssues, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
                          BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource,
                      })
                 element.IsEnabled = !busy;
@@ -1062,6 +1062,8 @@ namespace WindowsUpgradeTool.Gui
         void IUiSink.Checks(IList<CheckResult> checks) => Dispatcher.BeginInvoke((Action)(() =>
         {
             if (_runCommand == Command.PrepareWin11) return;
+            // A skipped preflight reports only launch requirements. Surface blockers, but keep the last full readiness result otherwise.
+            if (_runCommand == Command.Upgrade && ChkSkipChecks.IsChecked == true && !checks.Any(c => c.Severity == Severity.Stop)) return;
             _checksArrived = true;
             ShowChecks(checks);
         }));

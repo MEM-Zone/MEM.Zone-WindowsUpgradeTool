@@ -202,6 +202,10 @@
         <!-- This Device -->
         <ScrollViewer x:Name="PageDevice" Style="{StaticResource PageScroll}">
           <StackPanel Margin="32,20,32,24">
+            <StackPanel Margin="4,0,4,16">
+              <TextBlock x:Name="TxtDeviceName" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,2,0,0"><Run x:Name="TxtDeviceOs"/><Run x:Name="TxtFree"/></TextBlock>
+            </StackPanel>
             <!-- This device's upgrade: shown once there is one; Upgrade below hides while it runs or is locked -->
             <StackPanel x:Name="PnlStatus" Visibility="Collapsed">
             <Border Style="{StaticResource Group}" Padding="20">
@@ -333,17 +337,8 @@
                       <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock Text="This device" Style="{StaticResource Sub}" Margin="0,2,20,0"/>
-                    <StackPanel Grid.Column="1">
-                      <TextBlock x:Name="TxtDeviceName" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                      <TextBlock Style="{StaticResource Sub}" Margin="0,2,0,0"><Run x:Name="TxtDeviceOs"/><Run x:Name="TxtFree"/></TextBlock>
-                    </StackPanel>
-                    <TextBlock Grid.Row="1" Text="Installation media" Style="{StaticResource Sub}" Margin="0,14,20,0"/>
-                    <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,12,0,0">
+                    <TextBlock Text="Installation media" Style="{StaticResource Sub}" Margin="0,2,20,0"/>
+                    <DockPanel Grid.Column="1">
                       <Button x:Name="BtnChangeMedia" DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Change…" VerticalAlignment="Top" Margin="16,0,0,0"
                               Click="BtnIso_Click" AutomationProperties.Name="Change the installation media"/>
                       <StackPanel>
@@ -402,6 +397,12 @@
                       <TextBlock x:Name="TxtSummarySub" Style="{StaticResource Sub}"/>
                     </StackPanel>
                   </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}" MinHeight="44">
+                  <StackPanel>
+                    <CheckBox x:Name="ChkSkipChecks" Content="Skip checks for this upgrade" Checked="SkipChecks_Changed" Unchecked="SkipChecks_Changed"/>
+                    <TextBlock Text="Continue with fixes, preparation and Setup. Setup still checks compatibility." Style="{StaticResource Sub}" Margin="20,2,0,0"/>
+                  </StackPanel>
                 </Border>
                 <ItemsControl x:Name="LstIssues" ItemTemplate="{StaticResource IssueRowTemplate}"/>
                 <!-- Only when the check finds third-party disk encryption, or a folder was given. -->

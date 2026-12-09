@@ -25,8 +25,7 @@ namespace WindowsUpgradeTool.Flows
             }
             var preflightOptions = new PreflightOptions
             {
-                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, Lock = o.PassLock ? null : LockFile.Read(), ReflectDrivers = reflect,
-                InProgress = UnfinishedUpgrade(),
+                HomeProKey = o.ProKey, TempDrive = o.TempDrive, CheckOnly = o.Command == Command.Check, ReflectDrivers = reflect,
                 Target = target,
             };
             if (o.TempDrive != null)
@@ -45,7 +44,12 @@ namespace WindowsUpgradeTool.Flows
             }
             using (mutex)
             {
-                try { return Evaluate(o, preflightOptions, log); }
+                try
+                {
+                    preflightOptions.Lock = o.PassLock ? null : LockFile.Read();
+                    preflightOptions.InProgress = UnfinishedUpgrade();
+                    return Evaluate(o, preflightOptions, log);
+                }
                 finally { mutex.ReleaseMutex(); }
             }
         }
@@ -96,26 +100,29 @@ namespace WindowsUpgradeTool.Flows
         {
             var target = preflightOptions.Target;
             // The window lists the steps ahead with their circles; the upgrade's last one is known once the lane is.
-            var steps = new List<string> { "Open the media", "Check the device" };
+            var checkStep = o.SkipChecks ? "Check launch prerequisites" : "Check the device";
+            var steps = new List<string> { "Open the media", checkStep };
             if (o.Command == Command.Scan) steps.Add("Compatibility scan");
-            if (o.Command == Command.Upgrade) steps.AddRange(o.SkipRepair ? new[] { "Prepare the device", "Run Setup" } : RepairFlow.Steps.Concat(new[] { "Prepare the device", "Run Setup" }));
+            if (o.Command == Command.Upgrade) steps.AddRange(o.SkipRepair ? new[] { "Prepare the device", "Run Setup" } : (o.SkipChecks ? new[] { RepairFlow.Fixes } : RepairFlow.Steps).Concat(new[] { "Prepare the device", "Run Setup" }));
             log.Plan(steps);
             log.Step("Open the media");
             log.Info(o.Iso);
             using (var media = MediaAccess.Open(o.Iso, log))
             {
-                log.Step("Check the device");
+                log.Step(checkStep);
                 var fingerprint = MediaAccess.Fingerprint(o.Iso, media);
                 var existingCache = ReadPreflightCache();
                 var nowUtc = DateTime.UtcNow;
                 var lastBootUtc = Native.LastBootUtc();
                 string cachedScanResult = null;
 
+                bool quickUpgrade = o.SkipChecks;
                 DeviceFacts device;
                 PreflightReport report;
-                if (!o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
+                if (!o.SkipChecks && !o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
                         out var cachedDevice, out var cachedReport))
                 {
+                    quickUpgrade = o.Command == Command.Upgrade;
                     device = cachedDevice;
                     report = cachedReport;
                     cachedScanResult = existingCache.ScanPassed ? existingCache.ScanResult : null;
@@ -123,20 +130,21 @@ namespace WindowsUpgradeTool.Flows
                 }
                 else
                 {
-                    device = SystemProbe.Collect(log);
+                    if (o.SkipChecks) log.Info("Skipping device diagnostics and long repair scans by request.");
+                    device = SystemProbe.Collect(log, o.SkipChecks);
                     if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
                         log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
-                    report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+                    report = Preflight.Evaluate(device, media.Facts, preflightOptions, o.SkipChecks);
 
                     bool keyMissing = report.Route.NeedsTypedKey && report.Route.Lane == Lane.Iso && string.IsNullOrWhiteSpace(o.ProKey);
                     if (keyMissing && o.Command != Command.Check && Ui.Interactive)
                     {
                         preflightOptions.HomeProKey = Ui.ReadSecret("This is a Home device and becomes Pro. Pro product key: ");
-                        report = Preflight.Evaluate(device, media.Facts, preflightOptions);
+                        report = Preflight.Evaluate(device, media.Facts, preflightOptions, o.SkipChecks);
                     }
 
                     if (report.HasStops) ClearPreflightCache();
-                    else if (report.CanProceed)
+                    else if (!o.SkipChecks && report.CanProceed)
                         SavePreflightCache(BuildPreflightCache(device, report, target, fingerprint, o.TempDrive, preflightOptions.ReflectDrivers,
                             existingCache, nowUtc, lastBootUtc));
                 }
@@ -175,18 +183,25 @@ namespace WindowsUpgradeTool.Flows
                     return Scan(o, media, device, report, preflightOptions, fingerprint, log);
                 }
 
-                if (report.Route.Lane == Lane.Fast) log.Plan(new[] { "Open the media", "Check the device", "Prepare the device", "Install the 22H2 enablement package" });
+                if (!quickUpgrade && !o.SkipRepair && !o.ForceCheck && report.Route.Lane == Lane.Iso && RepairFlow.RecentlyCompleted(log))
+                {
+                    quickUpgrade = true;
+                    log.Info("Repair scans and cleanup already completed within the last day.");
+                }
+                if (quickUpgrade && !o.SkipRepair && report.Route.Lane == Lane.Iso)
+                    log.Plan(new[] { "Open the media", checkStep, RepairFlow.Fixes, "Prepare the device", "Run Setup" });
+                if (report.Route.Lane == Lane.Fast) log.Plan(new[] { "Open the media", checkStep, "Prepare the device", "Install the 22H2 enablement package" });
                 // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
                 var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),
                     kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), target);
                 // Already on the target: the post-upgrade stage runs right here, so its steps are this run's too.
-                if (report.Route.Lane == Lane.FinishOnly) log.Plan(FinishSteps.Plan(new[] { "Open the media", "Check the device" }, plan.Count, EsuWanted(media, target)));
-                if (!Confirm(o, device, media, report, preflightOptions, plan, log)) return ExitCode.Cancelled;
+                if (report.Route.Lane == Lane.FinishOnly) log.Plan(FinishSteps.Plan(new[] { "Open the media", checkStep }, plan.Count, EsuWanted(media, target)));
+                if (!Confirm(o, device, media, report, preflightOptions, plan, log, quickUpgrade)) return ExitCode.Cancelled;
                 if (o.PassLock && LockFile.Read() != null) LockFile.Remove(log);
 
                 switch (report.Route.Lane)
                 {
-                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, plan, log);
+                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, plan, log, quickUpgrade);
                     case Lane.Fast: return FastLane(o, device, media, report, plan, log);
                     default: return FinishOnly(o, device, media, report, plan, log);
                 }
@@ -305,16 +320,18 @@ namespace WindowsUpgradeTool.Flows
                 return false;
 
             var candidate = cache.Device.ToDeviceFacts();
-            if (!string.Equals(edition, candidate.EditionId, StringComparison.OrdinalIgnoreCase)
+            if (!string.Equals(candidate.ComputerName, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(edition, candidate.EditionId, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(installType, candidate.InstallationType, StringComparison.OrdinalIgnoreCase)
                 || build != candidate.Build || ubr != candidate.Ubr)
                 return false;
 
             var route = Routing.Route(candidate, media.Facts, pfo.Target);
-            if (route.Lane == Lane.None) return false;
+            if (route.Lane == Lane.None || media.Facts.Target != pfo.Target) return false;
             ImageInfo image = null;
             if (route.Lane == Lane.Iso)
             {
+                if (!media.Facts.HasSetupExe) return false;
                 var selection = Routing.SelectImage(media.Facts.Images, route.TargetEdition, candidate.Architecture, candidate.UiLanguage, pfo.Target);
                 if (!selection.Ok) return false;
                 image = selection.Image;
@@ -375,13 +392,15 @@ namespace WindowsUpgradeTool.Flows
             "Back up important files first. Setup keeps apps and files and undoes itself if it fails, but only a backup is certain.";
 
         private static bool Confirm(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo,
-            List<PackageEntry> plan, Logger log)
+            List<PackageEntry> plan, Logger log, bool quickUpgrade)
         {
             var lines = new List<string>
             {
                 $"Device: {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}",
                 $"Plan: {report.Route.Summary}",
             };
+            if (quickUpgrade && !o.SkipRepair && report.Route.Lane == Lane.Iso)
+                lines.Add("Before Setup: fix settings, remove leftovers and prepare the device. Long repair scans and cleanup are skipped.");
             if (report.Image != null) lines.Add($"Image: {report.Image}");
             if (report.Route.Lane == Lane.Iso) lines.Add($"Key: {Keys.Mask(report.SetupKey(pfo))}");
             // Setup reinstalls Windows in place: the last moment to make sure files are safe elsewhere.
@@ -403,10 +422,11 @@ namespace WindowsUpgradeTool.Flows
             return go;
         }
 
-        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log)
+        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log, bool quickUpgrade)
         {
             // Before anything is staged: a restart it needs leaves nothing behind, and the upgrade runs again after it.
-            if (!o.SkipRepair && RepairFlow.Repair(o, d, WinSetup.SetupRunsAsSystem(media.Root), log) is string restart) return RepairFlow.AskRestart(o, restart, log);
+            if (quickUpgrade && !o.SkipRepair) HealthProbe.FillRepairFacts(d, log);
+            if (!o.SkipRepair && RepairFlow.Repair(o, d, WinSetup.SetupRunsAsSystem(media.Root), log, quickUpgrade) is string restart) return RepairFlow.AskRestart(o, restart, log);
             var key = report.SetupKey(pfo);
             bool handedOff = false;
             try

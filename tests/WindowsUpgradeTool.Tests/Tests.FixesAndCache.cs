@@ -7,6 +7,19 @@ namespace WindowsUpgradeTool.Tests
 {
     public static partial class Tests
     {
+        public static void OnlyCompletedRepairCanReplaceLongUpgradeMaintenance()
+        {
+            var now = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+            var recent = FinishPlanner.FormatUtc(now.AddHours(-2));
+            var legacy = Json.Deserialize<RepairMarker>("{\"ScansUtc\":\"" + recent + "\"}");
+            Assert.True(!Health.RepairRecent(legacy, now), "old unverified scan stamps cannot skip maintenance");
+            var marker = new RepairMarker { ScansUtc = recent };
+            Assert.True(!Health.RepairRecent(marker, now), "cleanup must have completed too");
+            marker.CleanupUtc = recent;
+            Assert.True(Health.RepairRecent(marker, now), "passed scans and cleanup are reusable");
+            Assert.True(!Health.RepairRecent(marker, now.AddDays(1)), "old repairs are repeated");
+        }
+
         public static void PreflightCacheHoldsAndInvalidation()
         {
             var boot = new DateTime(2026, 12, 3, 8, 0, 0, DateTimeKind.Utc);

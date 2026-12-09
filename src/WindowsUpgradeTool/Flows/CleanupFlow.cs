@@ -75,7 +75,7 @@ namespace WindowsUpgradeTool.Flows
             }
 
             var before = FixedVolumes();
-            bool rebootRequired = RunSteps(log, repairStore: true, asSteps: true);
+            bool rebootRequired = RunSteps(log, repairStore: true, asSteps: true, out _);
             long freed = 0;
             foreach (var after in FixedVolumes())
             {
@@ -96,7 +96,7 @@ namespace WindowsUpgradeTool.Flows
         /// The cleanup's steps, each optional: one that fails is a warning and the next still runs. The repair before Setup
         /// runs them without the store repair (it scans first) and as lines of its own step. Whether a restart is needed.
         /// </summary>
-        internal static bool RunSteps(Logger log, bool repairStore, bool asSteps)
+        internal static bool RunSteps(Logger log, bool repairStore, bool asSteps, out bool completed)
         {
             bool rollbackPresent = ConfirmFlow.RollbackPresent;
             if (rollbackPresent)
@@ -152,6 +152,7 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
             if (incomplete > 0) log.Warn((incomplete == 1 ? "One step" : $"{incomplete} steps") + " didn't complete; the others ran. Details are in the log.");
+            completed = incomplete == 0 && !rebootRequired;
             return rebootRequired;
         }
 
@@ -329,7 +330,7 @@ namespace WindowsUpgradeTool.Flows
                     // cleanmgr can hand off to a second instance and return early.
                     foreach (var other in Process.GetProcessesByName("cleanmgr"))
                         using (other) WaitOrCancel(other);
-                    if (exitCode != 0) log.Warn($"cleanmgr.exe exited with {exitCode}.");
+                    if (exitCode != 0) return new StepResult { Status = Failed, Detail = $"cleanmgr.exe exited with {exitCode}." };
                     return new StepResult { Status = Completed, Detail = $"{enabled.Count} handler(s) run" };
                 }
                 finally

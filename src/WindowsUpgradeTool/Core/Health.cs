@@ -28,13 +28,14 @@ namespace WindowsUpgradeTool.Core
     [DataContract]
     public sealed class RepairMarker
     {
-        /// <summary>When the long scans (DISM, SFC, chkdsk) last finished.</summary>
-        [DataMember(Order = 1)] public string ScansUtc { get; set; }
+        /// <summary>When the long scans (DISM, SFC, chkdsk) last succeeded. Older markers only recorded completion and are ignored.</summary>
+        [DataMember(Name = "PassedScansUtc", Order = 1)] public string ScansUtc { get; set; }
         /// <summary>When the repair last asked for a restart, and the boot it asked in.</summary>
         [DataMember(Order = 2)] public string RestartAskedUtc { get; set; }
         [DataMember(Order = 3)] public string RestartAskedBootUtc { get; set; }
         /// <summary>When the repair granted Administrators rights back: missing again later means a policy removes them.</summary>
         [DataMember(Order = 4)] public string PrivilegesGrantedUtc { get; set; }
+        [DataMember(Order = 5)] public string CleanupUtc { get; set; }
     }
 
     /// <summary>The decisions of the device repair before Setup, apart from probing and fixing.</summary>
@@ -152,6 +153,9 @@ namespace WindowsUpgradeTool.Core
             // Asked in this boot (the restart hasn't happened yet): asking again is the same request.
             return Parse(marker.RestartAskedBootUtc) is DateTime asked && Math.Abs((asked - bootUtc).TotalMinutes) < 2;
         }
+
+        public static bool RepairRecent(RepairMarker marker, DateTime nowUtc) =>
+            ScansRecent(marker, nowUtc) && Recent(marker.CleanupUtc, nowUtc);
 
         private static bool Recent(string utc, DateTime nowUtc) => Parse(utc) is DateTime t && t <= nowUtc && nowUtc - t < TimeSpan.FromDays(1);
 

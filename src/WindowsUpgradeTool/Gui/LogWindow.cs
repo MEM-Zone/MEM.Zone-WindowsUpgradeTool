@@ -71,7 +71,8 @@ namespace WindowsUpgradeTool.Gui
                     glyph: (ImageSource)Application.Current.FindResource("GlyphInfo"), cancel: null);
                 return;
             }
-            new LogWindow(title, existing, select) { Owner = owner, Icon = owner.Icon }.Show();
+            // Show activates the reader once. An owned WPF window would stay above the main window.
+            new LogWindow(title, existing, select) { Icon = owner.Icon }.Show();
         }
 
         private LogWindow(string title, List<KeyValuePair<string, string>> logs, string select)
@@ -81,7 +82,7 @@ namespace WindowsUpgradeTool.Gui
             Height = 720;
             MinWidth = 720;
             MinHeight = 420;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = (Brush)FindResource("Content");
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 13;

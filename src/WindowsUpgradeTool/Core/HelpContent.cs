@@ -80,7 +80,7 @@ namespace WindowsUpgradeTool.Core
                     P("Windows 10 no longer gets free security updates. This tool brings a computer to one of two places:"),
                     Steps("Windows 10 22H2 with Extended Security Updates (ESU): the same Windows 10 people know, kept safe with paid security updates, bought year by year.",
                           "Windows 11 26H2: the newest Windows, for computers whose hardware can run it."),
-                    P("It does it in place: apps, files and settings stay. It checks the computer first, repairs what would make the upgrade fail, runs Windows Setup, and afterwards installs the newest updates and turns on (activates) Windows and ESU by itself."),
+                    P("It does it in place: apps, files and settings stay. It uses the device readiness checks, applies fixes, runs Windows Setup, and afterwards installs the newest updates and turns on (activates) Windows and ESU by itself."),
                     P("IT prepares the installation media once, on the [Build ISO] page, and puts it where computers can reach it. Each computer then only needs [Upgrade Now…]."),
                     Tip("Press F1 anywhere in the tool to open the help for what you're looking at. [Show Me] points at the real buttons in the window."),
                 },
@@ -132,9 +132,9 @@ namespace WindowsUpgradeTool.Core
                     Steps("At the top, choose [Windows 10 22H2 with ESU] or [Windows 11 26H2]. If you're not sure, ask IT; Windows 10 with ESU is the default.",
                           "Check the installation media under the upgrade. IT usually puts it next to the tool, and the tool finds it. If it says None chosen, use [Choose Media…] or [Change…].",
                           "Save your work and close your apps.",
-                          "Choose [Upgrade Now…]. The tool checks the computer first; if something must be fixed, it says what and how.",
+                          "Choose [Upgrade Now…]. The tool reuses a current successful device check, or runs the checks and shows anything that needs fixing.",
                           "Read the summary that opens, then choose [Upgrade].",
-                          "Leave the computer on and plugged in. It repairs itself first (up to an hour), then Windows Setup runs, often for an hour or more.",
+                          "Leave the computer on and plugged in. The tool applies fixes and prepares the device. Windows Setup often runs for an hour or more.",
                           "When Setup is ready, the computer restarts, two or three times. Then you sign in to the new Windows as usual."),
                     Caution("Back up important files before you start. Setup keeps apps and files and undoes itself if it fails, but only a backup is certain."),
                     P("After the last restart, the tool keeps working in the background: it installs the newest updates and activates Windows and ESU. It may restart the computer once more for the updates, by default only when nobody is signed in."),
@@ -143,7 +143,7 @@ namespace WindowsUpgradeTool.Core
                 {
                     Stop("Device", "BoxTarget", "First, where this computer goes: Windows 10 with ESU, or Windows 11."),
                     Stop("Device", "BtnChangeMedia", "The installation media the upgrade uses. Change it here if IT gave you another one."),
-                    Stop("Device", "BtnUpgrade", "Upgrade Now checks the computer, shows a summary, and starts only when you say so."),
+                    Stop("Device", "BtnUpgrade", "Upgrade Now shows a summary and starts when you confirm."),
                     Stop("Device", "BtnCheckOnly", "Readiness: the last check's result. Check it on its own here; it takes seconds and changes nothing."),
                 },
                 Related = new[] { "choose-windows", "confirm", "while-running", "after-upgrade" },
@@ -163,7 +163,7 @@ namespace WindowsUpgradeTool.Core
             new HelpTopic
             {
                 Id = "readiness", Section = ThisDevice, Title = "Readiness: what the checks found",
-                Summary = "Before any upgrade the tool checks the computer. Problems stop it; warnings don't.",
+                Summary = "Review readiness, run fresh checks, or choose how the upgrade starts.",
                 Blocks = new[]
                 {
                     P("The checks look at what makes an upgrade fail: free space, power, a restart that's waiting, the Windows edition, encryption, the installation media and more. They take seconds and change nothing."),
@@ -171,6 +171,7 @@ namespace WindowsUpgradeTool.Core
                           "An orange warning is worth reading but doesn't stop the upgrade.",
                           "The checks that passed are folded away; [Show] lists them.",
                           "[Check Again] runs the checks again after you've fixed something."),
+                    P("Upgrade Now reuses a current successful check for this device and media. Choose [Skip checks for this upgrade] to proceed directly to fixes, preparation and Setup. Use [Check Device] or [Check Again] for a fresh result, or [Repair…] under device tools for a full repair."),
                     P("For Windows 11 there is also [Run Scan]: Windows Setup's own compatibility scan. It takes about 20 minutes, changes nothing, and finds what only Setup knows, such as apps that would stop working."),
                     Tip("If Setup's warnings stopped an upgrade and IT says they don't apply, [Upgrade Anyway…] continues past them."),
                 },
@@ -246,7 +247,7 @@ namespace WindowsUpgradeTool.Core
                           "[Repair…]: fixes system files, the disk and services so an upgrade goes smoothly. Up to an hour; it may need a restart.",
                           "[Free Up Space…]: removes temporary files and caches, and says how much it freed.",
                           "[Open Log] reads what happened; [Export Logs…] saves the logs in one file for IT."),
-                    Tip("An upgrade runs the repair by itself first, so you don't need to run it before upgrading."),
+                    Tip("When an upgrade reuses a passing check or you choose to skip checks, it applies the required fixes and preparation. Choose [Repair…] to run the full health checks and repairs on demand."),
                 },
                 Tour = new[]
                 {

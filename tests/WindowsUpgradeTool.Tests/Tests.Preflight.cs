@@ -17,6 +17,21 @@ namespace WindowsUpgradeTool.Tests
 
         private static bool Has(PreflightReport r, string id, Severity s) => r.Checks.Any(c => c.Id == id && c.Severity == s);
 
+        public static void UpgradeWithoutDiagnostics()
+        {
+            var device = Device("Professional", 17763);
+            var media = Media();
+            device.MissingPrivileges = new List<string> { "SeBackupPrivilege" };
+            var options = new PreflightOptions();
+            var report = Preflight.Evaluate(device, media, options, launchOnly: true);
+            Assert.True(report.CanProceed && report.Image != null, "selects a usable Setup image");
+            Assert.True(!report.Checks.Any(c => c.Id == "privileges" || c.Id == "kms"), "omits device diagnostics");
+            device.SetupRunning = true;
+            media.HasSetupExe = false;
+            report = Preflight.Evaluate(device, media, options, launchOnly: true);
+            Assert.True(Has(report, "setup", Severity.Stop) && Has(report, "setuprunning", Severity.Stop), "launch prerequisites still block");
+        }
+
         public static void PreflightHealthChecks()
         {
             var d = Device("Professional", 17763);

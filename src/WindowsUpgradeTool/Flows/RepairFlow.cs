@@ -27,7 +27,7 @@ namespace WindowsUpgradeTool.Flows
         /// an upgrade stopped for the repair's restart by them.
         /// </summary>
         public static readonly string[] Steps = { Fixes, StoreStep, FilesStep, DiskStep, CleanStep };
-        private const string Fixes = "Fix settings and leftovers";
+        internal const string Fixes = "Fix settings and leftovers";
         private const string StoreStep = "Check the component store";
         private const string FilesStep = "Check system files";
         private const string DiskStep = "Check the disk";
@@ -44,6 +44,20 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("repair needs an elevated prompt.");
                 return ExitCode.Blocked;
             }
+            using (var mutex = UpgradeFlow.TakeLock())
+            {
+                if (mutex == null)
+                {
+                    log.Error("Another check, scan, repair or upgrade is running. Wait for it to finish.");
+                    return ExitCode.Blocked;
+                }
+                try { return RunLocked(o, log); }
+                finally { mutex.ReleaseMutex(); }
+            }
+        }
+
+        private static int RunLocked(Options o, Logger log)
+        {
             // It removes $WINDOWS.~BT, which an upgrade waiting for its restart still needs.
             try
             {
@@ -75,7 +89,7 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>Why the device must restart before Setup, or null to go on.</summary>
         /// <param name="setupAsSystem">Setup will run as SYSTEM, which rights taken from Administrators don't limit.</param>
-        public static string Repair(Options o, DeviceFacts d, bool setupAsSystem, Logger log)
+        public static string Repair(Options o, DeviceFacts d, bool setupAsSystem, Logger log, bool fixesOnly = false)
         {
             log.Step(Fixes);
             UpgradeFlow.ClearPreflightCache();
@@ -83,6 +97,12 @@ namespace WindowsUpgradeTool.Flows
             var marker = ReadMarker(log);
             var now = DateTime.UtcNow;
             var boot = Native.LastBootUtc();
+            if (!fixesOnly)
+            {
+                marker.CleanupUtc = null;
+                if (o.ForceCheck) marker.ScansUtc = null;
+                SaveMarker(marker, log);
+            }
             bool mayAsk = Health.MayAskRestart(marker, boot, now);
 
             // A stale device restarts first, before the long work: the restart clears what that work would trip over.
@@ -109,7 +129,8 @@ namespace WindowsUpgradeTool.Flows
             RepairWmi(log);
             Doing("Clearing old Windows image mounts");
             CleanupMounts(log);
-            if (Health.ScansRecent(marker, now))
+            if (fixesOnly) return needed.Count == 0 ? null : Asked(marker, boot, string.Join("; ", needed), log);
+            if (!o.ForceCheck && Health.ScansRecent(marker, now))
             {
                 // The circles still close, saying why there's nothing to do.
                 foreach (var step in new[] { StoreStep, FilesStep, DiskStep })
@@ -120,13 +141,19 @@ namespace WindowsUpgradeTool.Flows
             }
             else
             {
-                Scans(log, needed);
-                marker.ScansUtc = Json.UtcNow();
+                marker.ScansUtc = null;
+                SaveMarker(marker, log);
+                if (Scans(log, needed)) marker.ScansUtc = Json.UtcNow();
                 SaveMarker(marker, log);
             }
             // Its parts: Disk Cleanup, the update cache, the component cleanup and its DISM run, the ConfigMgr cache.
             log.Step(CleanStep, parts: 5);
-            bool pending = CleanupFlow.RunSteps(log, repairStore: false, asSteps: false);
+            bool pending = CleanupFlow.RunSteps(log, repairStore: false, asSteps: false, out var completed);
+            if (completed && needed.Count == 0 && Health.ScansRecent(marker, DateTime.UtcNow))
+            {
+                marker.CleanupUtc = Json.UtcNow();
+                SaveMarker(marker, log);
+            }
 
             if (needed.Count > 0) return Asked(marker, boot, string.Join("; ", needed), log);
             if (!pending) return null;
@@ -351,14 +378,15 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>What the current step is doing, under its circle in the window (and nothing in the console).</summary>
         private static void Doing(string what) => Ui.Progress(what, null);
 
-        private static void Scans(Logger log, List<string> restart)
+        private static bool Scans(Logger log, List<string> restart)
         {
             // Its parts: the scan, and the repair when one is needed.
             log.Step(StoreStep, parts: 2);
             log.Info("Scanning the component store (DISM /ScanHealth, 5–20 minutes)…");
             var scan = Proc.Dism("/Online /Cleanup-Image /ScanHealth", log);
             var store = Health.ParseScanHealth(scan.Output);
-            if (store == ComponentStore.Healthy) log.Success("Component store: no corruption.");
+            bool storeOk = scan.ExitCode == 0 && store == ComponentStore.Healthy;
+            if (storeOk) log.Success("Component store: no corruption.");
             else if (store == ComponentStore.NotRepairable)
                 log.Warn("Component store: DISM says it can't be repaired. The upgrade replaces it, but Setup can fail on it; see the DISM log.");
             else
@@ -371,7 +399,8 @@ namespace WindowsUpgradeTool.Flows
                     log.Info($"Component store: {found}; repairing it (DISM /RestoreHealth)…");
                     var fix = Proc.Dism("/Online /Cleanup-Image /RestoreHealth", log);
                     if (fix.ExitCode == 3010) restart.Add("the component store repair finishes at the next start");
-                    if (fix.ExitCode == 0 || fix.ExitCode == 3010) log.Success("Component store repaired.");
+                    storeOk = fix.ExitCode == 0 || fix.ExitCode == 3010;
+                    if (storeOk) log.Success("Component store repaired.");
                     else log.Warn($"Component store repair failed ({fix.Hex}): {fix.Tail(2)}");
                 }
             }
@@ -401,7 +430,10 @@ namespace WindowsUpgradeTool.Flows
                 else log.Warn($"chkdsk found problems on {SystemDrive}, and the check at the next start couldn't be scheduled ({dirty.Hex}).");
             }
             else log.Warn($"chkdsk returned {chk.Hex}; couldn't tell whether {SystemDrive} has errors.");
+            return storeOk && sfc.ExitCode == 0 && chk.ExitCode >= 0 && chk.ExitCode <= 2;
         }
+
+        internal static bool RecentlyCompleted(Logger log) => Health.RepairRecent(ReadMarker(log), DateTime.UtcNow);
 
         private static RepairMarker ReadMarker(Logger log)
         {

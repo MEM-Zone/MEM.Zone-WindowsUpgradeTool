@@ -16,7 +16,7 @@ namespace WindowsUpgradeTool.Platform
     {
         public static bool IsAdmin() => new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
-        public static DeviceFacts Collect(Logger log)
+        public static DeviceFacts Collect(Logger log, bool launchOnly = false)
         {
             var d = new DeviceFacts { ComputerName = Environment.MachineName, IsAdmin = IsAdmin() };
             ReadVersion(out var edition, out var installationType, out var build, out var ubr);
@@ -26,17 +26,6 @@ namespace WindowsUpgradeTool.Platform
             d.Ubr = ubr;
             d.Architecture = Architecture();
             d.UiLanguage = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
-            d.LicenseChannel = Licensing.WindowsChannel(log);
-
-            var kms = Network.FindKmsHost(log);
-            if (kms != null)
-            {
-                d.KmsHost = kms.ToString();
-                d.KmsReachable = Network.TcpReachable(kms, log);
-            }
-            else d.KmsReachable = false;
-            d.EsuEndpointReachable = Network.HttpReachable("https://activation-v2.sls.microsoft.com/", log);
-
             d.RebootPendingCbs = PendingRebootCbs();
             d.RebootPendingWu = PendingRebootWu();
             d.PendingFileRename = PendingFileRenameOps();
@@ -49,12 +38,24 @@ namespace WindowsUpgradeTool.Platform
                 d.OnAc = power.ACLineStatus == 1;
             }
 
+            var system = new DriveInfo(Paths.SystemDriveRoot);
+            d.SystemFreeBytes = system.AvailableFreeSpace;
+            if (launchOnly) return d;
+            d.LicenseChannel = Licensing.WindowsChannel(log);
+
+            var kms = Network.FindKmsHost(log);
+            if (kms != null)
+            {
+                d.KmsHost = kms.ToString();
+                d.KmsReachable = Network.TcpReachable(kms, log);
+            }
+            else d.KmsReachable = false;
+            d.EsuEndpointReachable = Network.HttpReachable("https://activation-v2.sls.microsoft.com/", log);
+
             d.BitLockerOn = BitLockerOn(log);
             d.ThirdPartyAntivirus = SecurityProducts.ThirdPartyAntivirus(AntivirusNames(log));
             d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(
                 ServiceController.GetServices().Concat(ServiceController.GetDevices()).Select(s => s.ServiceName).ToList());
-            var system = new DriveInfo(Paths.SystemDriveRoot);
-            d.SystemFreeBytes = system.AvailableFreeSpace;
             d.Win11 = Win11(log, system.TotalSize, Environment.Is64BitOperatingSystem);
             HealthProbe.Fill(d, log);
             return d;
@@ -77,12 +78,17 @@ namespace WindowsUpgradeTool.Platform
         public static Win11Facts Hardware(Logger log) =>
             Win11(log, new DriveInfo(Paths.SystemDriveRoot).TotalSize, Environment.Is64BitOperatingSystem);
 
-        public static void ReadVersion(out string edition, out string installationType, out int build, out int ubr)
+        public static void ReadVersion(out string edition, out string installationType, out int build, out int ubr) =>
+            ReadVersion(out edition, out installationType, out build, out ubr, out _);
+
+        public static void ReadVersion(out string edition, out string installationType, out int build, out int ubr, out string release)
         {
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var cv = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
             {
                 if (cv == null) throw new ToolException("Can't read the Windows version from the registry.");
+                release = cv.GetValue("DisplayVersion") as string;
+                if (string.IsNullOrWhiteSpace(release)) release = cv.GetValue("ReleaseId") as string;
                 edition = cv.GetValue("EditionID") as string;
                 installationType = cv.GetValue("InstallationType") as string;
                 int.TryParse(cv.GetValue("CurrentBuildNumber") as string ?? cv.GetValue("CurrentBuild") as string,
