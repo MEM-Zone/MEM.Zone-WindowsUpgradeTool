@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using WindowsUpgradeTool.Core;
@@ -121,10 +122,12 @@ namespace WindowsUpgradeTool.Flows
             if (!source.Exists) throw new ToolException($"{iso} isn't there.");
             var target = Path.Combine(shareMedia, source.Name);
             var existing = new FileInfo(target);
-            if (existing.Exists && existing.Length == source.Length && existing.LastWriteTimeUtc == source.LastWriteTimeUtc)
+            if (existing.Exists && existing.Length == source.Length
+                && (existing.LastWriteTimeUtc == source.LastWriteTimeUtc || VerifiedThere(iso, source.Name, existing, deviceMedia, shareMedia)))
                 log.Info($"The ISO is already on {computer}; not copying it again.");
             else
             {
+                log.Info(existing.Exists ? $"{computer} has another {source.Name}; replacing it." : $"The ISO isn't on {computer} yet.");
                 Directory.CreateDirectory(shareMedia);
                 long needed = source.Length + 2 * Thresholds.GiB - (existing.Exists ? existing.Length : 0);
                 var free = RemoteHost.FreeBytes(shareMedia);
@@ -143,6 +146,23 @@ namespace WindowsUpgradeTool.Flows
                 else Fs.DeleteFileIfExists(copy);
             }
             return Path.Combine(deviceMedia, source.Name);
+        }
+
+        /// <summary>
+        /// The device checked this copy against the SHA-256 in this ISO's manifest already (its verified.txt, which a local run
+        /// from a share writes too): same file even with another date. Its date stays, so the device's record still matches.
+        /// </summary>
+        private static bool VerifiedThere(string iso, string name, FileInfo copy, string deviceMedia, string shareMedia)
+        {
+            var manifestPath = MediaAccess.Beside(iso, PackageIndex.ManifestSuffix);
+            if (!File.Exists(manifestPath)) return false;
+            var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+            if (string.IsNullOrEmpty(manifest.Sha256) || !string.Equals(manifest.IsoFile, name, StringComparison.OrdinalIgnoreCase)) return false;
+            // ProgramData\WindowsUpgradeTool\verified.txt, beside the Media folder; the same line MediaAccess.VerifyHash writes.
+            var verified = Path.Combine(Path.GetDirectoryName(shareMedia), Path.GetFileName(Paths.VerifiedCache));
+            if (!File.Exists(verified)) return false;
+            var line = $"{Path.Combine(deviceMedia, name)}|{copy.Length}|{copy.LastWriteTimeUtc.Ticks}|{manifest.Sha256.ToLowerInvariant()}";
+            return File.ReadAllLines(verified).Any(l => string.Equals(l, line, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>The result share the ISO's manifest names, or null without one.</summary>
