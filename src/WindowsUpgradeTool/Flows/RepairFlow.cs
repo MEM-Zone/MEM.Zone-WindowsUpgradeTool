@@ -110,7 +110,7 @@ namespace WindowsUpgradeTool.Flows
             var stale = d.Uptime is TimeSpan uptime ? Health.RestartReason(d.PendingFileRename, d.VolumeDirty == true, uptime) : null;
             if (stale != null)
             {
-                if (o.IgnoreFailedChecks) log.Warn($"The device should restart first ({stale}); going on, as failed checks are ignored.");
+                if (o.IgnoreFailedChecks) log.Warn($"Not restarting first, as failed checks are ignored: {stale}.");
                 else if (mayAsk) return Asked(marker, boot, stale, log);
                 else log.Warn($"Still waiting after the restart the repair asked for: {stale}. Security software often adds file replacements at every start. The upgrade goes on, but it might fail.");
             }
@@ -184,7 +184,7 @@ namespace WindowsUpgradeTool.Flows
             const string why = "component store changes apply at the next start";
             if (o.IgnoreFailedChecks)
             {
-                log.Warn($"A restart would help ({why}); going on, as failed checks are ignored.");
+                log.Warn($"Not restarting, as failed checks are ignored: {why}.");
                 return null;
             }
             if (mayAsk) return Asked(marker, boot, why, log);

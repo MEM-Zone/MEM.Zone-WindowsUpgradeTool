@@ -325,6 +325,7 @@
                           AutomationProperties.Name="Choose the installation media"/>
                   <Button x:Name="BtnUpgrade" Style="{StaticResource BtnDefault}" Content="Upgrade Now…" Height="32" Click="BtnUpgrade_Click"/>
                   <Button x:Name="BtnPrepare" Style="{StaticResource BtnDefault}" Content="Prepare for Windows 11…" Height="32" Click="BtnPrepare_Click" Visibility="Collapsed"/>
+                  <Button x:Name="BtnIgnoreChecks" Style="{StaticResource Btn}" Content="Upgrade Anyway…" Height="32" Margin="0,8,0,0" Click="BtnIgnoreChecks_Click" Visibility="Collapsed"/>
                   <Button x:Name="BtnRestartNow" Style="{StaticResource BtnDefault}" Content="Restart Now" Height="32" Click="BtnRestartNow_Click" Visibility="Collapsed"/>
                   <Button x:Name="BtnRestartLater" Style="{StaticResource Btn}" Content="Not Now" Height="32" Margin="0,8,0,0" Click="BtnRestartLater_Click" Visibility="Collapsed"/>
                 </StackPanel>
@@ -391,7 +392,7 @@
                   <DockPanel>
                     <Image x:Name="ImgSummary" Width="24" Height="24" Margin="0,0,12,0" VerticalAlignment="Center"/>
                     <Button x:Name="BtnCheckOnly" DockPanel.Dock="Right" Style="{StaticResource BtnLink}" Content="Check Device" Margin="12,0,0,0"
-                            VerticalAlignment="Center" Click="BtnCheck_Click"/>
+                            VerticalAlignment="Center" Click="BtnCheckOnly_Click"/>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock x:Name="TxtSummary" Style="{StaticResource Headline}"/>
                       <TextBlock x:Name="TxtSummarySub" Style="{StaticResource Sub}"/>
@@ -401,7 +402,7 @@
                 <Border Style="{StaticResource Row}" MinHeight="44">
                   <StackPanel>
                     <CheckBox x:Name="ChkSkipChecks" Content="Skip checks for this upgrade" Checked="SkipChecks_Changed" Unchecked="SkipChecks_Changed"/>
-                    <TextBlock Text="Continue with fixes, preparation and Setup. Setup still checks compatibility." Style="{StaticResource Sub}" Margin="20,2,0,0"/>
+                    <TextBlock Text="Setup still runs its own compatibility check." Style="{StaticResource Sub}" Margin="20,2,0,0"/>
                   </StackPanel>
                 </Border>
                 <ItemsControl x:Name="LstIssues" ItemTemplate="{StaticResource IssueRowTemplate}"/>
@@ -591,6 +592,8 @@
                 <RadioButton x:Name="SegUpgraded" Style="{StaticResource Segment}" GroupName="Filter" Checked="Filter_Checked"/>
               </StackPanel>
             </Border>
+            <Button x:Name="BtnRemote" DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Upgrade Remotely…" Margin="12,0,0,0"
+                    Click="BtnRemote_Click" AutomationProperties.Name="Upgrade another device from here"/>
             <TextBlock x:Name="TxtResultsHint" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
           </DockPanel>
           <Grid>

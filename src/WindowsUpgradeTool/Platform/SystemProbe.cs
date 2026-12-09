@@ -25,13 +25,13 @@ namespace WindowsUpgradeTool.Platform
             return d;
         }
 
-        /// <summary>One check again: quick facts read fresh, <paramref name="group"/> probed again, the rest kept from <paramref name="earlier"/>.</summary>
-        public static DeviceFacts Recheck(DeviceFacts earlier, ProbeGroup group, Logger log)
+        /// <summary>Some checks again: quick facts read fresh, <paramref name="groups"/> probed again, the rest kept from <paramref name="earlier"/>.</summary>
+        public static DeviceFacts Recheck(DeviceFacts earlier, IEnumerable<ProbeGroup> groups, Logger log)
         {
             var d = earlier.Copy();
             ReadQuick(d);
             d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
-            if (group != ProbeGroup.Quick) Probe(d, group, log);
+            foreach (var group in groups.Where(g => g != ProbeGroup.Quick).Distinct()) Probe(d, group, log);
             return d;
         }
 

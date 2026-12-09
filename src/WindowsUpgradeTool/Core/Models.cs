@@ -225,8 +225,8 @@ namespace WindowsUpgradeTool.Core
         public bool CanProceed => !HasStops && Route != null && Route.Lane != Lane.None;
 
         /// <summary>
-        /// Stops that are a risk to the upgrade, not an impossibility: too little free space, battery power, a restart
-        /// pending, a temp drive problem, an earlier run's lock. Upgrade Anyway goes on past them.
+        /// Failed checks Upgrade Anyway may ignore: free space, battery, pending restart, temp drive, upgrade lock. The
+        /// upgrade can still work without them; with the others it can't.
         /// </summary>
         public static bool Ignorable(string checkId) =>
             checkId == "disk" || checkId == "power" || checkId == "reboot" || checkId == "tempdrive" || checkId == "lock";

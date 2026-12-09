@@ -392,10 +392,12 @@ namespace WindowsUpgradeTool.Gui
             _logFile = log.File;
             _runLog = log;
             _lastProblem = null;
-            _runCommand = o.Command;
+            // A run on another device is the window's own kind: this device's page and story stay as they are.
+            var shown = o.Computer != null ? Command.Remote : o.Command;
+            _runCommand = shown;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
-            if (IsDeviceCommand(o.Command)) ClearRestart();
+            if (IsDeviceCommand(shown)) ClearRestart();
             _checksArrived = false;
             _plan = null;
             _stepIndex = -1;
@@ -438,10 +440,10 @@ namespace WindowsUpgradeTool.Gui
                 log.Detail("Log: " + log.File);
                 _stoppedStep = ExitCode == Core.ExitCode.Ok || ExitCode == Core.ExitCode.RestartRequired ? null : lastStep;
                 // An upgrade's 3010 from the repair before Setup: nothing was staged, the upgrade runs again after the restart.
-                _repairRestart = o.Command == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && Flows.RepairFlow.Steps.Contains(lastStep);
+                _repairRestart = shown == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && Flows.RepairFlow.Steps.Contains(lastStep);
                 RefreshSteps();
-                ShowOutcome(o.Command, ExitCode);
-                AfterRun(o.Command, ExitCode);
+                ShowOutcome(shown, ExitCode);
+                AfterRun(shown, ExitCode);
             }
         }
 
@@ -456,7 +458,7 @@ namespace WindowsUpgradeTool.Gui
             foreach (var element in new UIElement[]
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
-                         BtnCheckOnly, ChkSkipChecks, LstIssues, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
+                         BtnCheckOnly, ChkSkipChecks, LstIssues, BtnRemote, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
                          BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource,
                      })
                 element.IsEnabled = !busy;
@@ -510,6 +512,10 @@ namespace WindowsUpgradeTool.Gui
                     {
                         glyph = "GlyphAction"; title = "Restart, then upgrade again"; detail = "The repairs before Setup need a restart; the upgrade hasn't started.";
                     }
+                    else if (command == Command.Remote)
+                    {
+                        glyph = "GlyphPassed"; title = "The device is restarting"; detail = _lastProblem ?? "";
+                    }
                     else
                     {
                         glyph = "GlyphPassed"; title = Done(command); detail = "Restart the device to continue.";
@@ -519,8 +525,9 @@ namespace WindowsUpgradeTool.Gui
                     glyph = "GlyphWarning"; title = "Stopped"; detail = StoppedDetail(command); break;
                 case Core.ExitCode.Blocked:
                     glyph = "GlyphAction";
-                    title = command == Command.Check || command == Command.Scan || command == Command.Upgrade ? "Can't upgrade yet" : $"{CommandName(command)} couldn't start";
-                    detail = _lastProblem ?? "Fix the problems shown, then try again.";
+                    title = command == Command.Check || command == Command.Scan || command == Command.Upgrade || command == Command.Remote
+                        ? "Can't upgrade yet" : $"{CommandName(command)} couldn't start";
+                    detail = _lastProblem ?? (command == Command.Remote ? "The device's checks failed; its lines in the log say which." : "Fix the problems shown, then try again.");
                     break;
                 case Core.ExitCode.BiosPasswordNeeded:
                     glyph = "GlyphLock"; title = "The firmware needs its setup password"; detail = _lastProblem ?? ""; break;
@@ -591,6 +598,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.BootStick: return "Making the bootable stick";
                 case Command.ExportLogs: return "Exporting the logs";
                 case Command.PrepareWin11: return "Preparing for Windows 11";
+                case Command.Remote: return "The remote upgrade";
                 default: return c.ToString();
             }
         }
@@ -618,6 +626,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.BootStick: return "Bootable stick ready";
                 case Command.ExportLogs: return "Logs exported";
                 case Command.PrepareWin11: return "Firmware changes made";
+                case Command.Remote: return "Upgrade started on the device";
                 default: return "Done";
             }
         }
@@ -628,6 +637,12 @@ namespace WindowsUpgradeTool.Gui
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock || command == Command.PrepareWin11) MarkChecksStale();
+            if (command == Command.Remote) LoadResults();
+            // Free Up Space from a failed check: what failed is checked again, the rest kept.
+            var recheck = _recheckAfterCleanup;
+            _recheckAfterCleanup = null;
+            if (command == Command.Cleanup && recheck != null && (exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired))
+                Dispatcher.BeginInvoke(new Action(() => CheckFailedAgain(recheck)));
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
             // update-iso, patch-iso, or write-iso changed or replaced the built ISO: ESU updates check runs again.
             if (command == Command.UpdateIso || command == Command.PatchIso || command == Command.WriteIso) _esuCheckFor = null;

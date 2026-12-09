@@ -4,7 +4,9 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair, Esu }
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair, Esu,
+        /// <summary>The window's name for a run on another device (Options.Computer); never parsed.</summary>
+        Remote }
 
     public static class ExitCode
     {
@@ -52,13 +54,13 @@ namespace WindowsUpgradeTool.Core
         public bool ForceCheck { get; set; }
         /// <summary>check / scan / upgrade: run on this device instead, over its admin share (RemoteRun).</summary>
         public string Computer { get; set; }
-        /// <summary>upgrade: go on past the stops that are only a risk (PreflightReport.Ignorable); the others still block.</summary>
+        /// <summary>upgrade: upgrade even when the checks PreflightReport.Ignorable names fail; the others still block.</summary>
         public bool IgnoreFailedChecks { get; set; }
         /// <summary>
-        /// check from the window's Check Again on one row: that check's probe runs again, the other facts come from the window's
+        /// check from the window's Check Failed Again: these checks' probes run again, the other facts come from the window's
         /// last full check. No command-line switch: a new process has no earlier check to build on.
         /// </summary>
-        public string Only { get; set; }
+        public IList<string> Recheck { get; set; }
         /// <summary>
         /// upgrade from the window's Upgrade Anyway: an earlier run's lock doesn't stop the checks, and it's removed only once
         /// the upgrade is confirmed, so cancelling leaves it in place. No command-line switch.
@@ -161,13 +163,12 @@ Usage:
                   the most free space is used (USB disks never).
   /IgnoreWarnings Passes /Compat IgnoreWarning (dismissible compatibility messages only).
   /ReflectDrivers Folder with a third-party disk encryption driver (.inf) for Setup; get it from the vendor.
-  /SkipChecks     upgrade: skip device diagnostics and long repair scans. Check launch prerequisites, fix settings,
-                  remove leftovers and prepare the device before Setup. A matching passing check uses this path automatically.
+  /SkipChecks     upgrade: skip the checks and the long repair scans. Settings are still fixed and old upgrade files
+                  removed. Setup still runs its own compatibility check.
   /ForceCheck     check, scan, upgrade, repair or prepare-win11: run fresh checks even when a passing result is cached.
   /IgnoreFailedChecks
-                  upgrade: go on past failed checks that are a risk, not an impossibility: not enough free space, on battery,
-                  restart pending, temp drive problems, an earlier run's lock. The repair before Setup then doesn't restart
-                  for pending changes either (a restart its own fixes need still ends the run). Setup can still fail on them.
+                  upgrade: upgrade even if these checks fail: free space, battery, pending restart, temp drive, upgrade
+                  lock. The upgrade may fail because of them. Other failed checks still stop it.
   /SkipRepair     upgrade: start Setup without the repair before it. The repair restarts a device with file replacements
                   waiting or C: marked for a disk check; turns disabled services Setup needs back on; removes earlier upgrade attempts'
                   folders (keeping their Setup logs) and a full EFI partition's boot fonts; checks the WMI repository; then

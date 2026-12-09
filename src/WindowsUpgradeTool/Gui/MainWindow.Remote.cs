@@ -1,0 +1,71 @@
+using System.Windows;
+using System.Windows.Controls;
+using WindowsUpgradeTool.Core;
+
+namespace WindowsUpgradeTool.Gui
+{
+    internal partial class MainWindow
+    {
+        private string _remoteComputer;
+
+        /// <summary>
+        /// An upgrade on another device (RemoteRun): the device and the few choices an unattended run takes, then it runs from
+        /// here with its progress on the card, like any other run.
+        /// </summary>
+        private void BtnRemote_Click(object sender, RoutedEventArgs e)
+        {
+            string ShareMedia(bool win11)
+            {
+                var media = win11 ? _mediaWin11 : _mediaWin10;
+                return media != null && media.StartsWith(@"\\", System.StringComparison.Ordinal) ? media : "";
+            }
+            var computer = new TextBox { Width = 260, Text = _remoteComputer ?? "" };
+            var target = new ComboBox { Width = 260, ItemsSource = new[] { "Windows 10 22H2", "Windows 11 26H2" }, SelectedIndex = _win11 ? 1 : 0 };
+            var media = new TextBox { Width = 260, Text = ShareMedia(_win11) };
+            target.SelectionChanged += (s, a) => media.Text = ShareMedia(target.SelectedIndex == 1);
+            var key = new PasswordBox { Width = 260 };
+            var skip = new CheckBox { Content = "Skip checks" };
+            var ignore = new CheckBox { Content = "Ignore failed checks (free space, battery, pending restart)" };
+            var noRestart = new CheckBox { Content = "Don't restart the device" };
+
+            var fields = new StackPanel();
+            fields.Children.Add(SheetWindow.Field("Computer", computer, true));
+            fields.Children.Add(SheetWindow.Field("Windows", target, false));
+            fields.Children.Add(SheetWindow.Field("ISO on a share", media, false));
+            fields.Children.Add(SheetWindow.Field("Pro key (Home only)", key, false));
+            var choices = new StackPanel();
+            choices.Children.Add(SheetWindow.Row(skip, true));
+            choices.Children.Add(SheetWindow.Row(ignore, false));
+            choices.Children.Add(SheetWindow.Row(noRestart, false));
+            var body = new StackPanel();
+            body.Children.Add(SheetWindow.Group(fields));
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(SheetWindow.Group(choices));
+            body.Children.Add(SheetWindow.Note("The device has to be in the domain with file sharing on, and you an administrator on it. " +
+                                               "Nobody is asked anything there; its logs are copied here when it's done."));
+
+            Options run = null;
+            string Validate()
+            {
+                run = new Options
+                {
+                    Command = Command.Upgrade,
+                    Computer = computer.Text.Trim(),
+                    Iso = media.Text.Trim(),
+                    Target = target.SelectedIndex == 1 ? Target.Win11 : Target.Win10,
+                    ProKey = key.Password.Trim().Length > 0 ? key.Password.Trim() : null,
+                    SkipChecks = skip.IsChecked == true,
+                    IgnoreFailedChecks = ignore.IsChecked == true,
+                    NoRestart = noRestart.IsChecked == true,
+                    Yes = true,
+                };
+                if (run.Computer.Length == 0) return "Enter the device's name.";
+                if (run.Iso.Length == 0) return "Enter the ISO's \\\\server\\share path.";
+                return CommandLine.Validate(run);
+            }
+            if (!SheetWindow.Ask(this, "Upgrade another device", null, "Start", body: body, validate: Validate)) return;
+            _remoteComputer = run.Computer;
+            Start(run);
+        }
+    }
+}

@@ -107,6 +107,8 @@ namespace WindowsUpgradeTool.Flows
             public string TempDrive;
             public DateTime BootUtc;
             public DateTime CheckedUtc;
+            /// <summary>A cleanup, repair or other change ran since the full check.</summary>
+            public bool DeviceChanged;
 
             public bool Holds(string fingerprint, Target target, string tempDrive, DateTime bootUtc) =>
                 Fingerprint == fingerprint && Target == target && string.Equals(TempDrive, tempDrive, StringComparison.OrdinalIgnoreCase)
@@ -134,10 +136,10 @@ namespace WindowsUpgradeTool.Flows
                 string cachedScanResult = null;
 
                 bool quickUpgrade = o.SkipChecks;
-                var earlier = o.Only != null && _lastCheck != null && _lastCheck.Holds(fingerprint, target, o.TempDrive, lastBootUtc) ? _lastCheck : null;
+                var earlier = o.Recheck != null && _lastCheck != null && _lastCheck.Holds(fingerprint, target, o.TempDrive, lastBootUtc) ? _lastCheck : null;
                 DeviceFacts device;
                 PreflightReport report;
-                if (o.Only == null && !o.SkipChecks && !o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
+                if (o.Recheck == null && !o.SkipChecks && !o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
                         out var cachedDevice, out var cachedReport))
                 {
                     quickUpgrade = o.Command == Command.Upgrade;
@@ -149,15 +151,18 @@ namespace WindowsUpgradeTool.Flows
                 else
                 {
                     if (o.SkipChecks) log.Info("Skipping device diagnostics and long repair scans by request.");
+                    // Cleanup and repair change what the health probes read: a check again after them reads those too.
+                    var groups = o.Recheck?.Select(CheckGroups.Of).ToList() ?? new List<ProbeGroup>();
+                    if (earlier?.DeviceChanged == true) groups.Add(ProbeGroup.Health);
                     if (earlier != null)
-                        log.Info($"Checking '{o.Only}' again; the other checks keep what the check at {earlier.CheckedUtc.ToLocalTime():HH:mm} found.");
-                    else if (o.Only != null) log.Info("No earlier check since the last restart to build on: checking everything.");
-                    device = earlier != null ? SystemProbe.Recheck(earlier.Device, CheckGroups.Of(o.Only), log) : SystemProbe.Collect(log, o.SkipChecks);
+                        log.Info($"Checking {string.Join(", ", o.Recheck)} again; the other checks keep what the check at {earlier.CheckedUtc.ToLocalTime():HH:mm} found.");
+                    else if (o.Recheck != null) log.Info("No earlier check since the last restart to build on: checking everything.");
+                    device = earlier != null ? SystemProbe.Recheck(earlier.Device, groups, log) : SystemProbe.Collect(log, o.SkipChecks);
                     if (!o.SkipChecks)
                         _lastCheck = new LastCheck
                         {
                             Device = device, Fingerprint = fingerprint, Target = target, TempDrive = o.TempDrive, BootUtc = lastBootUtc,
-                            CheckedUtc = earlier?.CheckedUtc ?? nowUtc,
+                            CheckedUtc = earlier?.CheckedUtc ?? nowUtc, DeviceChanged = earlier?.DeviceChanged == true,
                         };
                     if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
                         log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
@@ -172,10 +177,11 @@ namespace WindowsUpgradeTool.Flows
 
                     // Ignored stops are still stops: nothing passing is remembered.
                     bool ignored = o.IgnoreFailedChecks && report.IgnoreRisks() > 0;
-                    if (ignored) log.Warn("Going on past failed checks by request: Setup can still fail on them.");
+                    if (ignored) log.Warn("Ignoring failed checks, as asked. The upgrade may fail because of them.");
                     // A check of one row is dated by the full check it builds on: none of its facts is older.
                     if (report.HasStops || ignored) DeleteCachedCheck();
-                    else if (!o.SkipChecks && report.CanProceed)
+                    // After a cleanup or repair, facts older than it aren't remembered as a pass.
+                    else if (!o.SkipChecks && report.CanProceed && !_lastCheck.DeviceChanged)
                         SavePreflightCache(BuildPreflightCache(device, report, target, fingerprint, o.TempDrive, preflightOptions.ReflectDrivers,
                             existingCache, nowUtc, lastBootUtc, _lastCheck.CheckedUtc));
                 }
@@ -270,10 +276,10 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        /// <summary>Something changed the device: neither the cached check nor the window's last check (for Check Again) holds.</summary>
+        /// <summary>Something changed the device: the cached check doesn't hold, and the window's last check is re-read where it changed.</summary>
         internal static void ClearPreflightCache()
         {
-            _lastCheck = null;
+            if (_lastCheck != null) _lastCheck.DeviceChanged = true;
             DeleteCachedCheck();
         }
 

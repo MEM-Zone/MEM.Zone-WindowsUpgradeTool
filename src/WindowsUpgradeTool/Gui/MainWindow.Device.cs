@@ -21,6 +21,8 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The operator's target for this device: Windows 10 22H2 + ESU (the default) or Windows 11 26H2. Each keeps its own media.</summary>
         private bool _win11;
         private PrereqFix _pendingFix;
+        /// <summary>Free Up Space started from a failed check: what failed is checked again when it's done.</summary>
+        private List<string> _recheckAfterCleanup;
         private string _mediaWin10;
         private string _mediaWin11;
         // What ShowScan last got, kept for switching the target.
@@ -281,6 +283,8 @@ namespace WindowsUpgradeTool.Gui
             BtnUpgrade.Visibility = Show(before && _media != null && (other.Count > 0 || firmware == PrereqFix.None));
             BtnUpgrade.IsEnabled = !_busy && other.Count == 0;
             BtnPrepare.Visibility = Show(before && _media != null && other.Count == 0 && firmware != PrereqFix.None);
+            BtnIgnoreChecks.Visibility = Show(before && _media != null && other.Count > 0 && other.All(c => PreflightReport.Ignorable(c.Id)));
+            BtnIgnoreChecks.IsEnabled = !_busy;
             BtnPrepare.IsEnabled = !_busy;
             BtnRestartNow.Visibility = Show(restart && !_restarting);
             BtnRestartLater.Visibility = Show(restart && !_restarting && _restartTimer.IsEnabled);
@@ -524,8 +528,35 @@ namespace WindowsUpgradeTool.Gui
                 $"{passed} check{(passed == 1 ? "" : "s")} passed",
                 "checked " + Ago(_checkedUtc),
             }.Where(p => p != null));
-            BtnCheckOnly.Content = "Check Again";
+            BtnCheckOnly.Content = FailedChecks() != null ? "Check Failed Again" : "Check Again";
             UpdateGate();
+        }
+
+        /// <summary>The ids of the checks that failed or warned in the current result; null when there are none or it's stale.</summary>
+        private List<string> FailedChecks()
+        {
+            if (_checks == null || _checksStale) return null;
+            var ids = _checks.Where(c => c.Severity == Severity.Stop || c.Severity == Severity.Warn).Select(c => c.Id).Distinct().ToList();
+            return ids.Count > 0 ? ids : null;
+        }
+
+        /// <summary>Only what failed or warned is checked again; Check under device tools checks everything.</summary>
+        private void BtnCheckOnly_Click(object sender, RoutedEventArgs e) => CheckFailedAgain(FailedChecks());
+
+        private void CheckFailedAgain(List<string> failed)
+        {
+            if (failed == null) RunDevice(Command.Check, null, forceCheck: true);
+            else RunDevice(Command.Check, null, recheck: failed);
+        }
+
+        private void BtnIgnoreChecks_Click(object sender, RoutedEventArgs e)
+        {
+            var failed = _checks.Where(c => c.Severity == Severity.Stop).Select(c => CheckWords.For(c).Title).ToList();
+            if (!SheetWindow.Ask(this, "Upgrade anyway?",
+                    "These checks failed: " + string.Join("; ", failed) + $". The upgrade may fail because of {(failed.Count == 1 ? "it" : "them")}.",
+                    "Upgrade Anyway", SheetRole.Destructive, Glyph("GlyphWarning")))
+                return;
+            RunDevice(Command.Upgrade, null, ignoreFailedChecks: true);
         }
 
         private void ShowScan(ReadinessResult readiness)
@@ -626,13 +657,16 @@ namespace WindowsUpgradeTool.Gui
         {
             switch ((sender as Button)?.Tag as CheckFix? ?? CheckFix.None)
             {
-                case CheckFix.FreeUpSpace: FreeUpSpace(); break;
+                case CheckFix.FreeUpSpace:
+                    _recheckAfterCleanup = FailedChecks();
+                    FreeUpSpace();
+                    break;
                 case CheckFix.Restart: RestartNow(); break;
-                case CheckFix.CheckAgain: RunDevice(Command.Check, null, forceCheck: true); break;
+                case CheckFix.CheckAgain: CheckFailedAgain(FailedChecks()); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;
                 case CheckFix.EnterKey: PwdProKey.Focus(); break;
                 // The drive came from the command line and won't do: the upgrade picks one itself.
-                case CheckFix.ChooseTempDrive: _tempDrive = null; RunDevice(Command.Check, null); break;
+                case CheckFix.ChooseTempDrive: _tempDrive = null; CheckFailedAgain(FailedChecks()); break;
                 case CheckFix.RemoveLock: RemoveLock(); break;
                 case CheckFix.ChooseDrivers: BtnReflectDrivers_Click(sender, e); break;
                 case CheckFix.EnableTpm: PrepareWin11(PrereqFix.Tpm); break;
@@ -658,7 +692,10 @@ namespace WindowsUpgradeTool.Gui
 
         /// <param name="launch">The command-line options when the window was started with this command; their /Yes, /NoRestart and /IgnoreWarnings apply.</param>
         /// <param name="ignoreWarnings">Upgrade Anyway: Setup continues past the compatibility warnings it can dismiss.</param>
-        private void RunDevice(Command command, Options launch, bool ignoreWarnings = false, bool passLock = false, bool forceCheck = false)
+        /// <param name="recheck">Check Failed Again: only these checks run again.</param>
+        /// <param name="ignoreFailedChecks">Upgrade Anyway: the failed checks PreflightReport.Ignorable names don't stop it.</param>
+        private void RunDevice(Command command, Options launch, bool ignoreWarnings = false, bool passLock = false, bool forceCheck = false,
+            List<string> recheck = null, bool ignoreFailedChecks = false)
         {
             // Choosing the media is the next step, not an error: the run goes on with what was chosen.
             if (_media == null && !ChooseMedia()) return;
@@ -684,6 +721,8 @@ namespace WindowsUpgradeTool.Gui
                 SkipRepair = launch?.SkipRepair == true,
                 PassLock = passLock,
                 ForceCheck = forceCheck || launch?.ForceCheck == true,
+                Recheck = recheck,
+                IgnoreFailedChecks = ignoreFailedChecks || launch?.IgnoreFailedChecks == true,
                 SkipChecks = command == Command.Upgrade && ChkSkipChecks.IsChecked == true,
                 ReflectDrivers = _reflectDrivers,
                 Target = _win11 ? Target.Win11 : Target.Win10,
