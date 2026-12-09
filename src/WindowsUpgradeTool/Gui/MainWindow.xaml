@@ -385,8 +385,8 @@
               </Border>
             </StackPanel>
 
-            <TextBlock Text="Readiness" Style="{StaticResource SectionHeader}"/>
-            <Border Style="{StaticResource Group}">
+            <TextBlock x:Name="TxtReadinessHeader" Text="Readiness" Style="{StaticResource SectionHeader}"/>
+            <Border x:Name="GrpReadiness" Style="{StaticResource Group}">
               <StackPanel>
                 <Border Style="{StaticResource FirstRow}" MinHeight="60">
                   <DockPanel>
@@ -452,8 +452,8 @@
             </StackPanel>
 
             <!-- This device's tools: outside the upgrade above, which hides on exactly the devices that need them. -->
-            <TextBlock Text="Maintenance" Style="{StaticResource SectionHeader}"/>
-            <Border Style="{StaticResource Group}">
+            <TextBlock x:Name="TxtMaintHeader" Text="Maintenance" Style="{StaticResource SectionHeader}"/>
+            <Border x:Name="GrpMaint" Style="{StaticResource Group}">
               <StackPanel>
                 <Border Style="{StaticResource FirstRow}" MinHeight="44">
                   <DockPanel>

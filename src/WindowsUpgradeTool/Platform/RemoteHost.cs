@@ -69,14 +69,13 @@ namespace WindowsUpgradeTool.Platform
                         var gate = new object();
                         DataReceivedEventHandler Writer(ManualResetEvent done) => (s, e) =>
                         {
-                            if (e.Data == null)
+                            // A full disk, or a line arriving after the drain gave up, mustn't take the service down.
+                            try
                             {
-                                done.Set();
-                                return;
+                                if (e.Data == null) done.Set();
+                                else lock (gate) writer.WriteLine(e.Data);
                             }
-                            // A full disk mustn't take the service down with the tool still running.
-                            try { lock (gate) writer.WriteLine(e.Data); }
-                            catch (IOException) { }
+                            catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException) { }
                         };
                         tool.OutputDataReceived += Writer(outDone);
                         tool.ErrorDataReceived += Writer(errDone);

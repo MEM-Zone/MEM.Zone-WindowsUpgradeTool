@@ -406,6 +406,7 @@ namespace WindowsUpgradeTool.Gui
                 TxtDeviceName.Text = RemoteRun.Computer(o.Computer);
                 TxtDeviceOs.Text = "Running remotely from " + Environment.MachineName;
                 TxtFree.Text = "";
+                ShowLocalSections(false);
                 ShowPage(Page.Device);
             }
             _checksArrived = false;
@@ -455,6 +456,13 @@ namespace WindowsUpgradeTool.Gui
                 ShowOutcome(shown, ExitCode);
                 AfterRun(shown, ExitCode);
             }
+        }
+
+        /// <summary>This computer's readiness and tools: hidden while the page shows a run on another device.</summary>
+        private void ShowLocalSections(bool show)
+        {
+            foreach (var element in new UIElement[] { TxtReadinessHeader, GrpReadiness, TxtMaintHeader, GrpMaint })
+                element.Visibility = Show(show);
         }
 
         private void SetBusy(bool busy)
@@ -659,7 +667,11 @@ namespace WindowsUpgradeTool.Gui
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock || command == Command.PrepareWin11) MarkChecksStale();
-            if (command == Command.Remote) LoadResults();
+            if (command == Command.Remote)
+            {
+                ShowLocalSections(true);
+                LoadResults();
+            }
             // Free Up Space from a failed check: what failed is checked again, the rest kept.
             var recheck = _recheckAfterCleanup;
             _recheckAfterCleanup = null;

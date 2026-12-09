@@ -113,9 +113,10 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
 
-            log.Step(CollectStep);
             LostContact = !finished;
             int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
+            // A failed run keeps the device's last step as the one that failed; its logs are still collected under it.
+            if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
             if (finished)
             {
