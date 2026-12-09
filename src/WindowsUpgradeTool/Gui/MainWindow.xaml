@@ -594,6 +594,8 @@
             </Border>
             <Button x:Name="BtnRemote" DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Upgrade Remotely…" Margin="12,0,0,0"
                     Click="BtnRemote_Click" AutomationProperties.Name="Upgrade another device from here"/>
+            <Button x:Name="BtnRemoteWatch" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Show Remote Run…" Margin="12,0,0,0"
+                    Click="BtnRemoteWatch_Click" AutomationProperties.Name="Show the progress of a remote run on a device you name"/>
             <TextBlock x:Name="TxtResultsHint" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
           </DockPanel>
           <Grid>

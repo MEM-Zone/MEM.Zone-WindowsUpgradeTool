@@ -15,8 +15,26 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Follows a remote run on the selected device again, from its start: after this window was closed, say.</summary>
         private void BtnDeviceWatch_Click(object sender, RoutedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(_detailComputer)) Start(new Options { Command = Command.Remote, WatchRemote = true, Computer = _detailComputer });
+            if (!string.IsNullOrEmpty(_detailComputer)) WatchRemote(_detailComputer);
         }
+
+        /// <summary>The same for a device not on the list yet: one that hasn't reported to the results location.</summary>
+        private void BtnRemoteWatch_Click(object sender, RoutedEventArgs e)
+        {
+            var computer = new TextBox { Width = 260, Text = _remoteComputer ?? "" };
+            var body = SheetWindow.Group(SheetWindow.Field("Computer", computer, true));
+            if (!SheetWindow.Ask(this, "Show a remote run", "Its progress from the start, and on through its restarts.", "Show", body: body,
+                    validate: () => RemoteRun.Computer(computer.Text) == null ? "Enter the device's name." : null))
+                return;
+            _remoteComputer = RemoteRun.Computer(computer.Text);
+            WatchRemote(_remoteComputer);
+        }
+
+        private void WatchRemote(string computer) => Start(new Options
+        {
+            Command = Command.Remote, WatchRemote = true, Computer = computer,
+            ResultShare = ResultsConfigured && RemoteRun.IsShare(ResultsRoot) ? ResultsRoot : null,
+        });
 
         /// <summary>This device is being upgraded from another computer: its window shows the run as the launcher's does.</summary>
         private void WatchLocalRun()

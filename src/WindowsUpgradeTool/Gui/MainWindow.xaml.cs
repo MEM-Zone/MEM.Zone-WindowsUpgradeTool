@@ -491,7 +491,7 @@ namespace WindowsUpgradeTool.Gui
             foreach (var element in new UIElement[]
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
-                         BtnCheckOnly, ChkSkipChecks, LstIssues, BtnRemote, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
+                         BtnCheckOnly, ChkSkipChecks, LstIssues, BtnRemote, BtnRemoteWatch, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
                          BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource,
                      })
                 element.IsEnabled = !busy;

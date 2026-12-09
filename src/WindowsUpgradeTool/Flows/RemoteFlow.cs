@@ -65,7 +65,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("Following a remote run needs an elevated prompt here.");
                 return ExitCode.Blocked;
             }
-            return WatchThere(RemoteRun.Computer(o.Computer), log);
+            return WatchThere(RemoteRun.Computer(o.Computer), o.ResultShare, log);
         }
 
         private static int WatchHere(Logger log)
@@ -80,7 +80,7 @@ namespace WindowsUpgradeTool.Flows
             return ExitOf(dir, log);
         }
 
-        private static int WatchThere(string computer, Logger log)
+        private static int WatchThere(string computer, string resultShare, Logger log)
         {
             var before = new[] { "Reach the device" };
             log.Plan(before.Concat(new[] { "Run on the device", CollectStep }).ToList());
@@ -115,14 +115,16 @@ namespace WindowsUpgradeTool.Flows
             if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             if (finished)
             {
+                var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
                 try
                 {
-                    Collect(shareWork, Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer), log);
+                    Collect(shareWork, local, log);
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
                     log.Warn("Couldn't copy all the device's logs: " + ex.Message);
                 }
+                PublishCollected(resultShare, computer, shareWork, local, log);
             }
             if (Staged && Ui.Interactive) OfferRestart(computer, log);
             // Staged, or already past its restart: on through the restarts to the end of its updates and activation.
@@ -202,14 +204,16 @@ namespace WindowsUpgradeTool.Flows
             if (finished)
             {
                 // The device's result is the run's; collecting is housekeeping, so it only warns.
+                var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
                 try
                 {
-                    Collect(shareWork, Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer), log);
+                    Collect(shareWork, local, log);
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
                     log.Warn("Couldn't copy all the device's logs: " + ex.Message);
                 }
+                PublishCollected(reportsTo, computer, shareWork, local, log);
             }
             // /Yes (or a script) leaves the restart to the device's own policy.
             if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
@@ -271,6 +275,37 @@ namespace WindowsUpgradeTool.Flows
             if (!File.Exists(verified)) return false;
             var line = $"{Path.Combine(deviceMedia, name)}|{copy.Length}|{copy.LastWriteTimeUtc.Ticks}|{manifest.Sha256.ToLowerInvariant()}";
             return File.ReadAllLines(verified).Any(l => string.Equals(l, line, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// What the device reported, written from here into the results location All Devices reads: the device may not be
+        /// allowed to write there, and an upgrade writes its own result only when it ends. Only what's newer than what's
+        /// there; the device's own later writes are newer still and win.
+        /// </summary>
+        private static void PublishCollected(string root, string computer, string shareWork, string local, Logger log)
+        {
+            if (string.IsNullOrWhiteSpace(root)) return;
+            var target = Path.Combine(root, computer);
+            try
+            {
+                Directory.CreateDirectory(target);
+                foreach (var name in new[] { "readiness.json", "result.json" })
+                {
+                    var collected = new FileInfo(Path.Combine(local, name));
+                    var there = new FileInfo(Path.Combine(target, name));
+                    if (collected.Exists && (!there.Exists || collected.LastWriteTimeUtc > there.LastWriteTimeUtc)) collected.CopyTo(there.FullName, true);
+                }
+                var toolLog = Path.Combine(local, "WindowsUpgradeTool.log");
+                if (DeviceState(shareWork) is FinishState state && !state.Terminal)
+                    Results.PublishProgress(state, state.SetupCompleted ? "Installing updates and activating" : "Setup is ready; restarts to continue the upgrade",
+                        log, root, toolLog);
+                else if (File.Exists(toolLog)) File.Copy(toolLog, Path.Combine(target, "WindowsUpgradeTool.log"), true);
+                log.Info($"{computer} is listed on All Devices ({target}).");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn($"Couldn't write {computer}'s results to {target}: {ex.Message}");
+            }
         }
 
         /// <summary>The result share the ISO's manifest names, or null without one (or when it can't be read).</summary>

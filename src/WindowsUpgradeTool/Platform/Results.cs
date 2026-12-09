@@ -160,7 +160,9 @@ namespace WindowsUpgradeTool.Platform
         /// Where the upgrade is, for All Devices while it goes on: progress.json (InProgress, with what it's doing and its
         /// timeline) and the tool's log, in the device's folder. Its result.json, written when it ends, is newer and wins.
         /// </summary>
-        public static void PublishProgress(FinishState state, string doing, Logger log)
+        /// <param name="root">The results location; the state's own when null.</param>
+        /// <param name="toolLog">The tool log to copy beside it; this device's when null.</param>
+        public static void PublishProgress(FinishState state, string doing, Logger log, string root = null, string toolLog = null)
         {
             if (state == null) return;
             var progress = new UpgradeResult
@@ -168,11 +170,11 @@ namespace WindowsUpgradeTool.Platform
                 ComputerName = state.ComputerName, Outcome = "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
                 SourceBuild = state.SourceBuild.ToString(), StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
             };
-            Copy(state.ResultShare, state.ComputerName, log, target =>
+            Copy(root ?? state.ResultShare, state.ComputerName, log, target =>
             {
                 Json.WriteFile(Path.Combine(target, ProgressFile), progress);
-                var toolLog = Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
-                if (File.Exists(toolLog)) File.Copy(toolLog, Path.Combine(target, Path.GetFileName(toolLog)), true);
+                var logFile = toolLog ?? Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
+                if (File.Exists(logFile)) File.Copy(logFile, Path.Combine(target, "WindowsUpgradeTool.log"), true);
             });
         }
 
