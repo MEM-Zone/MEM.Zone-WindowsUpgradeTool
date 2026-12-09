@@ -42,7 +42,30 @@ namespace WindowsUpgradeTool.Core
                 return "The device reads the media from a share: pass its \\\\server\\share path to /ISO (a drive letter means nothing on the device).";
             if (o.ReflectDrivers != null && !IsShare(o.ReflectDrivers))
                 return "The device reads /ReflectDrivers from a share: pass its \\\\server\\share path.";
+            if (o.RemoteUser != null && !SplitAccount(o.RemoteUser, out _, out _))
+                return "Give the account as DOMAIN\\user or user@domain.";
             return null;
+        }
+
+        /// <summary>DOMAIN\user into its parts; user@domain stays whole, with no domain. False for anything else.</summary>
+        public static bool SplitAccount(string account, out string user, out string domain)
+        {
+            user = domain = null;
+            var a = (account ?? "").Trim();
+            int slash = a.IndexOf('\\');
+            if (slash > 0 && slash < a.Length - 1 && a.IndexOf('\\', slash + 1) < 0)
+            {
+                domain = a.Substring(0, slash);
+                user = a.Substring(slash + 1);
+                return true;
+            }
+            int at = a.IndexOf('@');
+            if (slash < 0 && at > 0 && at < a.Length - 1 && a.IndexOf('@', at + 1) < 0)
+            {
+                user = a;
+                return true;
+            }
+            return false;
         }
 
         private static bool IsShare(string path) =>

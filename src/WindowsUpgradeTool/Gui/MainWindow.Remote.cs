@@ -7,6 +7,7 @@ namespace WindowsUpgradeTool.Gui
     internal partial class MainWindow
     {
         private string _remoteComputer;
+        private string _remoteAccount;
 
         /// <summary>
         /// An upgrade on another device (RemoteRun): the device and the few choices an unattended run takes, then it runs from
@@ -24,6 +25,8 @@ namespace WindowsUpgradeTool.Gui
             var media = new TextBox { Width = 260, Text = ShareMedia(_win11) };
             target.SelectionChanged += (s, a) => media.Text = ShareMedia(target.SelectedIndex == 1);
             var key = new PasswordBox { Width = 260 };
+            var account = new TextBox { Width = 260, Text = _remoteAccount ?? "" };
+            var password = new PasswordBox { Width = 260 };
             var skip = new CheckBox { Content = "Skip checks" };
             var ignore = new CheckBox { Content = "Ignore failed checks (free space, battery, pending restart)" };
             var noRestart = new CheckBox { Content = "Don't restart the device" };
@@ -33,12 +36,18 @@ namespace WindowsUpgradeTool.Gui
             fields.Children.Add(SheetWindow.Field("Windows", target, false));
             fields.Children.Add(SheetWindow.Field("ISO on a share", media, false));
             fields.Children.Add(SheetWindow.Field("Pro key (Home only)", key, false));
+            var signIn = new StackPanel();
+            signIn.Children.Add(SheetWindow.Field("Connect as", account, true));
+            signIn.Children.Add(SheetWindow.Field("Password", password, false));
             var choices = new StackPanel();
             choices.Children.Add(SheetWindow.Row(skip, true));
             choices.Children.Add(SheetWindow.Row(ignore, false));
             choices.Children.Add(SheetWindow.Row(noRestart, false));
             var body = new StackPanel();
             body.Children.Add(SheetWindow.Group(fields));
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(SheetWindow.Group(signIn));
+            body.Children.Add(SheetWindow.Note("Leave Connect as empty to use your own account. Otherwise DOMAIN\\user; only the connection to the device uses it."));
             body.Children.Add(new Border { Height = 12 });
             body.Children.Add(SheetWindow.Group(choices));
             body.Children.Add(SheetWindow.Note("The device has to be in the domain with file sharing on, and you an administrator on it. " +
@@ -57,14 +66,18 @@ namespace WindowsUpgradeTool.Gui
                     SkipChecks = skip.IsChecked == true,
                     IgnoreFailedChecks = ignore.IsChecked == true,
                     NoRestart = noRestart.IsChecked == true,
+                    RemoteUser = account.Text.Trim().Length > 0 ? account.Text.Trim() : null,
+                    RemotePassword = account.Text.Trim().Length > 0 ? password.Password : null,
                     Yes = true,
                 };
+                if (run.RemoteUser != null && run.RemotePassword.Length == 0) return "Enter the password for " + run.RemoteUser + ".";
                 if (run.Computer.Length == 0) return "Enter the device's name.";
                 if (run.Iso.Length == 0) return "Enter the ISO's \\\\server\\share path.";
                 return CommandLine.Validate(run);
             }
             if (!SheetWindow.Ask(this, "Upgrade another device", null, "Start", body: body, validate: Validate)) return;
             _remoteComputer = run.Computer;
+            _remoteAccount = run.RemoteUser;
             Start(run);
         }
     }

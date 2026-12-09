@@ -31,6 +31,21 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("A remote run needs an elevated prompt here.");
                 return ExitCode.Blocked;
             }
+            if (o.RemoteUser != null && o.RemotePassword == null)
+            {
+                if (!Ui.Interactive)
+                {
+                    log.Error($"Type the password for {o.RemoteUser}: run it in a console, or from the window.");
+                    return ExitCode.Blocked;
+                }
+                o.RemotePassword = Ui.ReadSecret($"Password for {o.RemoteUser}: ");
+            }
+            if (o.RemoteUser != null) log.Info($"Connecting to the device as {o.RemoteUser}.");
+            return RemoteHost.As(o.RemoteUser, o.RemotePassword, () => RunAs(o, log));
+        }
+
+        private static int RunAs(Options o, Logger log)
+        {
             var computer = RemoteRun.Computer(o.Computer);
             log.Plan(new[] { "Reach the device", "Run on the device", "Collect the logs" });
 

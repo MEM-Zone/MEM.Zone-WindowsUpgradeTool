@@ -6,7 +6,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.ServiceProcess;
+using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Threading;
 using WindowsUpgradeTool.Core;
@@ -70,6 +72,24 @@ namespace WindowsUpgradeTool.Platform
     /// <summary>The launcher's side: the device's admin share and Service Control Manager, as PsExec uses them.</summary>
     internal static class RemoteHost
     {
+        /// <summary>
+        /// Runs <paramref name="work"/> with connections to other computers made as <paramref name="account"/>, as runas
+        /// /netonly does: locally this process stays who it is. The password is checked by the device, at the first connection.
+        /// </summary>
+        public static T As<T>(string account, string password, Func<T> work)
+        {
+            if (string.IsNullOrEmpty(account)) return work();
+            RemoteRun.SplitAccount(account, out var user, out var domain);
+            if (!LogonUser(user, domain, password, Logon32LogonNewCredentials, Logon32ProviderWinnt50, out var token))
+                throw new ToolException($"Can't use the account {account}: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+            using (token) return WindowsIdentity.RunImpersonated(token, work);
+        }
+
+        private const int Logon32LogonNewCredentials = 9, Logon32ProviderWinnt50 = 3;
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool LogonUser(string user, string domain, string password, int logonType, int provider, out SafeAccessTokenHandle token);
+
         /// <summary>The device's Windows folder (its ADMIN$ share's path), e.g. C:\Windows.</summary>
         public static string WindowsFolder(string computer)
         {
@@ -200,7 +220,8 @@ namespace WindowsUpgradeTool.Platform
             switch (error)
             {
                 case 5:
-                    return new ToolException($"Access denied on {computer}: this account must be an administrator there.", win32);
+                case 1326:
+                    return new ToolException($"Access denied on {computer}: check the account's password, and that it's an administrator there.", win32);
                 case 53:
                 case 67:
                 case 1722:

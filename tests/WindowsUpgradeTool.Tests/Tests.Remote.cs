@@ -37,6 +37,21 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { "check" })), "already without it");
         }
 
+        public static void RemoteRunConnectsAsAnotherAccount()
+        {
+            var o = CommandLine.Parse(new[] { "upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "PC01", "/User", @"CORP\itadmin" });
+            Assert.Equal(null, o.Error, "domain account");
+            Assert.Equal(@"CORP\itadmin", o.RemoteUser);
+            Assert.Equal(null, o.RemotePassword, "never from the command line");
+            Assert.True(!RemoteRun.DeviceArgs(o).Contains("/User"), "the device runs as SYSTEM");
+            Assert.True(RemoteRun.SplitAccount(@"CORP\itadmin", out var user, out var domain) && user == "itadmin" && domain == "CORP", "DOMAIN\\user");
+            Assert.True(RemoteRun.SplitAccount("itadmin@corp.example", out user, out domain) && user == "itadmin@corp.example" && domain == null, "user@domain");
+            Assert.True(!RemoteRun.SplitAccount("itadmin", out _, out _), "a bare name is ambiguous on another device");
+            Assert.True(!RemoteRun.SplitAccount(@"CORP\", out _, out _), "no user");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "PC01", "/User", "itadmin" }).Error != null, "format");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/User", @"CORP\itadmin" }).Error != null, "only with /Computer");
+        }
+
         public static void RemoteRunQuotesLikeWindows()
         {
             Assert.Equal(@"\\srv\share\a.iso", RemoteRun.Quote(@"\\srv\share\a.iso"), "nothing to quote");
