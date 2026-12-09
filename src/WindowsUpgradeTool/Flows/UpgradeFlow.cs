@@ -743,6 +743,10 @@ namespace WindowsUpgradeTool.Flows
                     else log.Info("Restart the device to " + reason + ".");
                 }
                 else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
+                // Started from another computer: it copies this run's logs first, then offers the restart. Without it, the
+                // hourly task restarts the device once its policy allows.
+                else if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1")
+                    log.Info($"The computer that started this run offers the restart to {reason}; otherwise this device restarts once its policy allows (checked hourly).");
                 else Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log);
             }
             catch (ToolException ex)

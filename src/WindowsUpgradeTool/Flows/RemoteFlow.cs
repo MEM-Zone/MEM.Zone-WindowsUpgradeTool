@@ -217,6 +217,8 @@ namespace WindowsUpgradeTool.Flows
             }
             // /Yes (or a script) leaves the restart to the device's own policy.
             if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
+            // The repairs before Setup asked for a restart: nothing is staged, the upgrade runs again after it.
+            else if (finished && code == ExitCode.RestartRequired && !Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log, repairs: true);
             if (Staged && !o.Yes && Ui.Interactive) code = FollowFinish(computer, shareWork, log);
             return code;
         }
@@ -555,24 +557,30 @@ namespace WindowsUpgradeTool.Flows
         /// The upgrade is staged there and waits for a restart, which the device's policy holds while someone is signed in:
         /// the operator can restart it now, with a warning on the device first.
         /// </summary>
-        private static void OfferRestart(string computer, Logger log)
+        /// <param name="repairs">The repairs before Setup asked for it: nothing is staged, and the upgrade is started again after.</param>
+        private static void OfferRestart(string computer, Logger log, bool repairs = false)
         {
+            int minutes = RestartWarningSeconds / 60;
+            var later = repairs ? "Otherwise restart it yourself, then start the upgrade again."
+                : "Otherwise it restarts by itself once nobody is signed in (checked hourly), or at its next restart.";
             if (!Ui.Confirm($"Restart {computer} now?",
-                    $"Setup is ready there. Whoever is signed in gets {RestartWarningSeconds / 60} minutes to save their work, then it restarts and the upgrade continues. " +
-                    "Otherwise it restarts by itself once nobody is signed in, or at its next restart."))
+                    (repairs ? "Its repairs need a restart before the upgrade." : "Setup is ready there.") +
+                    $" Whoever is signed in gets {minutes} minutes to save their work, then it restarts" +
+                    (repairs ? "; start the upgrade again after it. " : " and the upgrade continues. ") + later))
             {
-                log.Info($"{computer} restarts by itself once nobody is signed in, or at its next restart.");
+                log.Info(later);
                 return;
             }
             try
             {
-                RemoteHost.Restart(computer, RestartWarningSeconds,
-                    $"This PC restarts in {RestartWarningSeconds / 60} minutes to continue the Windows upgrade. Save your work now.");
-                log.Success($"{computer} restarts in {RestartWarningSeconds / 60} minutes to continue the upgrade; whoever is signed in there was warned.");
+                RemoteHost.Restart(computer, RestartWarningSeconds, repairs
+                    ? $"This PC restarts in {minutes} minutes to finish repairs before the Windows upgrade. Save your work now."
+                    : $"This PC restarts in {minutes} minutes to continue the Windows upgrade. Save your work now.");
+                log.Success($"{computer} restarts in {minutes} minutes; whoever is signed in there was warned.");
             }
             catch (ToolException ex)
             {
-                log.Warn($"Couldn't restart {computer}: {ex.Message} It restarts by itself once nobody is signed in, or at its next restart.");
+                log.Warn($"Couldn't restart {computer}: {ex.Message} {later}");
             }
         }
 
