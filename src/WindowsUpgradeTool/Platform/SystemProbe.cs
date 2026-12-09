@@ -18,7 +18,27 @@ namespace WindowsUpgradeTool.Platform
 
         public static DeviceFacts Collect(Logger log, bool launchOnly = false)
         {
-            var d = new DeviceFacts { ComputerName = Environment.MachineName, IsAdmin = IsAdmin() };
+            var d = new DeviceFacts();
+            ReadQuick(d);
+            if (launchOnly) return d;
+            foreach (var group in new[] { ProbeGroup.Activation, ProbeGroup.Security, ProbeGroup.Win11, ProbeGroup.Health }) Probe(d, group, log);
+            return d;
+        }
+
+        /// <summary>One check again: quick facts read fresh, <paramref name="group"/> probed again, the rest kept from <paramref name="earlier"/>.</summary>
+        public static DeviceFacts Recheck(DeviceFacts earlier, ProbeGroup group, Logger log)
+        {
+            var d = earlier.Copy();
+            ReadQuick(d);
+            d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
+            if (group != ProbeGroup.Quick) Probe(d, group, log);
+            return d;
+        }
+
+        private static void ReadQuick(DeviceFacts d)
+        {
+            d.ComputerName = Environment.MachineName;
+            d.IsAdmin = IsAdmin();
             ReadVersion(out var edition, out var installationType, out var build, out var ubr);
             d.EditionId = edition;
             d.InstallationType = installationType;
@@ -32,33 +52,41 @@ namespace WindowsUpgradeTool.Platform
 
             d.SetupRunning = Process.GetProcessesByName("SetupHost").Length > 0;
 
+            d.HasBattery = false;
+            d.OnAc = false;
             if (Native.GetSystemPowerStatus(out var power))
             {
                 d.HasBattery = power.BatteryFlag != 255 && (power.BatteryFlag & 128) == 0;
                 d.OnAc = power.ACLineStatus == 1;
             }
 
-            var system = new DriveInfo(Paths.SystemDriveRoot);
-            d.SystemFreeBytes = system.AvailableFreeSpace;
-            if (launchOnly) return d;
-            d.LicenseChannel = Licensing.WindowsChannel(log);
+            d.SystemFreeBytes = new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace;
+        }
 
-            var kms = Network.FindKmsHost(log);
-            if (kms != null)
+        private static void Probe(DeviceFacts d, ProbeGroup group, Logger log)
+        {
+            switch (group)
             {
-                d.KmsHost = kms.ToString();
-                d.KmsReachable = Network.TcpReachable(kms, log);
+                case ProbeGroup.Activation:
+                    d.LicenseChannel = Licensing.WindowsChannel(log);
+                    var kms = Network.FindKmsHost(log);
+                    d.KmsHost = kms?.ToString();
+                    d.KmsReachable = kms != null && Network.TcpReachable(kms, log);
+                    d.EsuEndpointReachable = Network.HttpReachable("https://activation-v2.sls.microsoft.com/", log);
+                    break;
+                case ProbeGroup.Security:
+                    d.BitLockerOn = BitLockerOn(log);
+                    d.ThirdPartyAntivirus = SecurityProducts.ThirdPartyAntivirus(AntivirusNames(log));
+                    d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(
+                        ServiceController.GetServices().Concat(ServiceController.GetDevices()).Select(s => s.ServiceName).ToList());
+                    break;
+                case ProbeGroup.Win11:
+                    d.Win11 = Win11(log, new DriveInfo(Paths.SystemDriveRoot).TotalSize, Environment.Is64BitOperatingSystem);
+                    break;
+                case ProbeGroup.Health:
+                    HealthProbe.Fill(d, log);
+                    break;
             }
-            else d.KmsReachable = false;
-            d.EsuEndpointReachable = Network.HttpReachable("https://activation-v2.sls.microsoft.com/", log);
-
-            d.BitLockerOn = BitLockerOn(log);
-            d.ThirdPartyAntivirus = SecurityProducts.ThirdPartyAntivirus(AntivirusNames(log));
-            d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(
-                ServiceController.GetServices().Concat(ServiceController.GetDevices()).Select(s => s.ServiceName).ToList());
-            d.Win11 = Win11(log, system.TotalSize, Environment.Is64BitOperatingSystem);
-            HealthProbe.Fill(d, log);
-            return d;
         }
 
         /// <summary>

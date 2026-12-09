@@ -49,13 +49,6 @@ namespace WindowsUpgradeTool.Platform
         public PackageIndex Packages { get; set; } = new PackageIndex();
         public MountedIso Mount { get; set; }
         public string Root { get; set; }
-        /// <summary>The copy of a share ISO under the work folder; 5+ GB.</summary>
-        public string LocalCopy { get; set; }
-        /// <summary>
-        /// Set when a check or scan passed (the upgrade uses the copy next) or an upgrade was handed off (the finish stage
-        /// removes it at its end); a blocked or failed run drops it.
-        /// </summary>
-        public bool KeepCopy { get; set; }
 
         public string ToolDir => Path.Combine(Root, Paths.MediaToolFolder);
         /// <summary>The ESU keys beside the ISO or media folder the operator chose (never the local copy or the mount).</summary>
@@ -66,16 +59,6 @@ namespace WindowsUpgradeTool.Platform
         {
             Mount?.Dispose();
             Mount = null;
-            if (LocalCopy == null || KeepCopy) return;
-            try
-            {
-                Fs.DeleteFileIfExists(LocalCopy);
-                LocalCopy = null;
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                // Still open somewhere; the next run reuses or replaces it.
-            }
         }
     }
 
@@ -185,32 +168,60 @@ namespace WindowsUpgradeTool.Platform
                 session.Facts.ManifestSummary = session.Manifest.Summary();
             }
 
-            var local = Fs.IsNetworkPath(iso) ? CopyLocal(iso, log) : iso;
-            if (local != iso) session.LocalCopy = local;
-            if (session.Facts.ManifestFound && !string.IsNullOrEmpty(session.Manifest.Sha256))
+            var sha256 = session.Facts.ManifestFound ? session.Manifest.Sha256 : null;
+            var local = Fs.IsNetworkPath(iso) ? CopyLocal(iso, sha256, log) : iso;
+            if (!string.IsNullOrEmpty(sha256))
             {
-                session.Facts.HashMatches = VerifyHash(local, session.Manifest.Sha256, log);
-                if (session.Facts.HashMatches == false) return;
+                session.Facts.HashMatches = VerifyHash(local, sha256, log);
+                if (session.Facts.HashMatches == false)
+                {
+                    // A bad copy kept would be reused by the next run; the next one copies the ISO again.
+                    if (local != iso) DropCopy(local, log);
+                    return;
+                }
             }
 
             session.Mount = Mount(local, log);
             session.Root = session.Mount.Root;
         }
 
-        private static string CopyLocal(string iso, Logger log)
+        /// <summary>
+        /// The copy stays on the device until the upgrade's finish stage or cleanup removes it, so later checks reuse it: same
+        /// size and date, or same size and the manifest's SHA-256.
+        /// </summary>
+        private static string CopyLocal(string iso, string sha256, Logger log)
         {
             var source = new FileInfo(iso);
             var target = Path.Combine(Paths.MediaCache, source.Name);
             var existing = new FileInfo(target);
-            if (existing.Exists && existing.Length == source.Length && existing.LastWriteTimeUtc == source.LastWriteTimeUtc)
+            if (existing.Exists && existing.Length == source.Length)
             {
-                log.Info($"Using the local copy {target}");
-                return target;
+                if (existing.LastWriteTimeUtc == source.LastWriteTimeUtc)
+                {
+                    log.Info($"Using the local copy {target}");
+                    return target;
+                }
+                if (!string.IsNullOrEmpty(sha256))
+                {
+                    // Stamped first, so the verified hash is remembered under the date the next run compares.
+                    File.SetLastWriteTimeUtc(target, source.LastWriteTimeUtc);
+                    if (VerifyHash(target, sha256, log))
+                    {
+                        log.Info($"Using the local copy {target}: its size and SHA-256 match.");
+                        return target;
+                    }
+                }
             }
 
-            // Room for the copy only: the checks then apply each lane's own free-space need to what's left.
-            var free = new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace;
+            // Room for the copy only: the checks then apply each lane's own free-space need to what's left. Another ISO's copy
+            // (the window keeps Windows 10 and Windows 11 media) goes only when there isn't room for both.
             long needed = source.Length + 2 * Thresholds.GiB;
+            var free = new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace;
+            if (free < needed && Directory.Exists(Paths.MediaCache))
+            {
+                foreach (var other in Directory.GetFiles(Paths.MediaCache)) DropCopy(other, log);
+                free = new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace;
+            }
             if (free < needed)
                 throw new ToolException($"The ISO is on a share and C: has {Text.Gb(free)} free; copying it locally needs {Text.Gb(needed)}.");
 
@@ -219,6 +230,18 @@ namespace WindowsUpgradeTool.Platform
             // BITS doesn't carry the source's timestamp; the reuse check above compares it.
             File.SetLastWriteTimeUtc(target, source.LastWriteTimeUtc);
             return target;
+        }
+
+        private static void DropCopy(string file, Logger log)
+        {
+            try
+            {
+                Fs.DeleteFileIfExists(file);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Detail($"Couldn't remove {file}: {ex.Message}");
+            }
         }
 
         /// <summary>Hashing 5+ GB on an old disk takes minutes, so a verified path/size/date is remembered.</summary>

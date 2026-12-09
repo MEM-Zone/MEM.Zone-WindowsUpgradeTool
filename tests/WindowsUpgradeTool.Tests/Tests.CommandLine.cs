@@ -41,6 +41,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "check", "/ISO", "a.iso", "/ForceCheck" }).ForceCheck, "manually refresh device check");
             Assert.True(CommandLine.Parse(new[] { "check", "/ISO", "a.iso", "/SkipChecks" }).Error != null, "checks cannot skip themselves");
             Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/ForceCheck", "/SkipChecks" }).Error != null, "conflicting switches");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/IgnoreFailedChecks" }).IgnoreFailedChecks, "upgrade anyway");
+            Assert.True(CommandLine.Parse(new[] { "check", "/ISO", "a.iso", "/IgnoreFailedChecks" }).Error != null, "a check reports, it ignores nothing");
             Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/SkipRepair" }).SkipRepair, "upgrade without the repair");
             Assert.True(CommandLine.Parse(new[] { "check", "/ISO", "a.iso", "/SkipRepair" }).Error.Contains("upgrade"), "/SkipRepair is upgrade's");
             var esu = CommandLine.Parse(new[] { "esu", "/EsuYear", "2", "/NoDotNet", "/Yes" });

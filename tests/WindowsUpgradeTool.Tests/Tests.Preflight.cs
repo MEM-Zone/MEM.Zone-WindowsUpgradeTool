@@ -277,3 +277,48 @@ namespace WindowsUpgradeTool.Tests
         }
     }
 }
+
+namespace WindowsUpgradeTool.Tests
+{
+    public static partial class Tests
+    {
+        public static void UpgradeAnywayIgnoresOnlyRisks()
+        {
+            var report = new PreflightReport
+            {
+                Checks =
+                {
+                    new CheckResult("disk", Severity.Stop, "Not enough free space on C:", "Run cleanup."),
+                    new CheckResult("power", Severity.Stop, "Running on battery", ""),
+                    new CheckResult("admin", Severity.Stop, "Not elevated", ""),
+                    new CheckResult("image", Severity.Stop, "No matching Windows image", ""),
+                    new CheckResult("kms", Severity.Warn, "No KMS host reachable", ""),
+                },
+            };
+            Assert.Equal(2, report.IgnoreRisks(), "risks ignored");
+            Assert.Equal(Severity.Warn, report.Checks.Single(c => c.Id == "disk").Severity, "free space is a risk");
+            Assert.Equal("Ignored for this upgrade. Run cleanup.", report.Checks.Single(c => c.Id == "disk").Detail);
+            Assert.Equal("Ignored for this upgrade.", report.Checks.Single(c => c.Id == "power").Detail);
+            Assert.Equal(Severity.Stop, report.Checks.Single(c => c.Id == "admin").Severity, "rights are not optional");
+            Assert.Equal(Severity.Stop, report.Checks.Single(c => c.Id == "image").Severity, "no image, no upgrade");
+            Assert.Equal(Severity.Warn, report.Checks.Single(c => c.Id == "kms").Severity, "warnings stay");
+            Assert.Equal(0, report.IgnoreRisks(), "nothing left to ignore");
+        }
+
+        /// <summary>A new check id must say which probe Check Again runs for it; quick ones read fresh every time.</summary>
+        public static void CheckAgainProbesTheCheckOwnGroup()
+        {
+            var quick = new HashSet<string>
+            {
+                "admin", "inprogress", "lock", "os", "oslevel", "edition", "ltsc", "media", "hash", "target", "arch", "setup", "image",
+                "lane", "prokey", "disk", "tempdrive", "setuprunning", "power",
+            };
+            foreach (var id in CheckWords.Ids)
+                Assert.Equal(quick.Contains(id), CheckGroups.Of(id) == ProbeGroup.Quick, id + " is quick");
+            Assert.Equal(ProbeGroup.Activation, CheckGroups.Of("kms"));
+            Assert.Equal(ProbeGroup.Security, CheckGroups.Of("antivirus"));
+            Assert.Equal(ProbeGroup.Health, CheckGroups.Of("reboot"));
+            Assert.Equal(ProbeGroup.Win11, CheckGroups.Of("tpm"));
+        }
+    }
+}

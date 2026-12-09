@@ -96,6 +96,23 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
+        /// <summary>The window runs checks in its own process: its last full check, which a check of one row builds on.</summary>
+        private static LastCheck _lastCheck;
+
+        private sealed class LastCheck
+        {
+            public DeviceFacts Device;
+            public string Fingerprint;
+            public Target Target;
+            public string TempDrive;
+            public DateTime BootUtc;
+            public DateTime CheckedUtc;
+
+            public bool Holds(string fingerprint, Target target, string tempDrive, DateTime bootUtc) =>
+                Fingerprint == fingerprint && Target == target && string.Equals(TempDrive, tempDrive, StringComparison.OrdinalIgnoreCase)
+                && Math.Abs((BootUtc - bootUtc).TotalMinutes) < 1 && Device.ComputerName == Environment.MachineName;
+        }
+
         private static int Evaluate(Options o, PreflightOptions preflightOptions, Logger log)
         {
             var target = preflightOptions.Target;
@@ -117,9 +134,10 @@ namespace WindowsUpgradeTool.Flows
                 string cachedScanResult = null;
 
                 bool quickUpgrade = o.SkipChecks;
+                var earlier = o.Only != null && _lastCheck != null && _lastCheck.Holds(fingerprint, target, o.TempDrive, lastBootUtc) ? _lastCheck : null;
                 DeviceFacts device;
                 PreflightReport report;
-                if (!o.SkipChecks && !o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
+                if (o.Only == null && !o.SkipChecks && !o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
                         out var cachedDevice, out var cachedReport))
                 {
                     quickUpgrade = o.Command == Command.Upgrade;
@@ -131,7 +149,16 @@ namespace WindowsUpgradeTool.Flows
                 else
                 {
                     if (o.SkipChecks) log.Info("Skipping device diagnostics and long repair scans by request.");
-                    device = SystemProbe.Collect(log, o.SkipChecks);
+                    if (earlier != null)
+                        log.Info($"Checking '{o.Only}' again; the other checks keep what the check at {earlier.CheckedUtc.ToLocalTime():HH:mm} found.");
+                    else if (o.Only != null) log.Info("No earlier check since the last restart to build on: checking everything.");
+                    device = earlier != null ? SystemProbe.Recheck(earlier.Device, CheckGroups.Of(o.Only), log) : SystemProbe.Collect(log, o.SkipChecks);
+                    if (!o.SkipChecks)
+                        _lastCheck = new LastCheck
+                        {
+                            Device = device, Fingerprint = fingerprint, Target = target, TempDrive = o.TempDrive, BootUtc = lastBootUtc,
+                            CheckedUtc = earlier?.CheckedUtc ?? nowUtc,
+                        };
                     if (target == Target.Win11 && media.Facts.EsuKeyOnMedia)
                         log.Info($"ESU keys beside the media ({Path.GetFileName(media.EsuPath)}) are ignored: Windows 11 has no ESU.");
                     report = Preflight.Evaluate(device, media.Facts, preflightOptions, o.SkipChecks);
@@ -143,10 +170,14 @@ namespace WindowsUpgradeTool.Flows
                         report = Preflight.Evaluate(device, media.Facts, preflightOptions, o.SkipChecks);
                     }
 
-                    if (report.HasStops) ClearPreflightCache();
+                    // Ignored stops are still stops: nothing passing is remembered.
+                    bool ignored = o.IgnoreFailedChecks && report.IgnoreRisks() > 0;
+                    if (ignored) log.Warn("Going on past failed checks by request: Setup can still fail on them.");
+                    // A check of one row is dated by the full check it builds on: none of its facts is older.
+                    if (report.HasStops || ignored) ClearPreflightCache();
                     else if (!o.SkipChecks && report.CanProceed)
                         SavePreflightCache(BuildPreflightCache(device, report, target, fingerprint, o.TempDrive, preflightOptions.ReflectDrivers,
-                            existingCache, nowUtc, lastBootUtc));
+                            existingCache, nowUtc, lastBootUtc, _lastCheck.CheckedUtc));
                 }
 
                 Ui.PrintChecks(report.Checks);
@@ -156,7 +187,6 @@ namespace WindowsUpgradeTool.Flows
                 {
                     Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), Results.Root(media.Manifest), log);
                     log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
-                    media.KeepCopy = !report.HasStops;
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
                 if (!report.CanProceed)
@@ -177,7 +207,6 @@ namespace WindowsUpgradeTool.Flows
                     {
                         log.Step("Compatibility scan");
                         log.Info("Compatibility scan already passed since the last restart; skipping.");
-                        media.KeepCopy = true;
                         return ExitCode.Ok;
                     }
                     return Scan(o, media, device, report, preflightOptions, fingerprint, log);
@@ -197,7 +226,7 @@ namespace WindowsUpgradeTool.Flows
                 // Already on the target: the post-upgrade stage runs right here, so its steps are this run's too.
                 if (report.Route.Lane == Lane.FinishOnly) log.Plan(FinishSteps.Plan(new[] { "Open the media", checkStep }, plan.Count, EsuWanted(media, target)));
                 if (!Confirm(o, device, media, report, preflightOptions, plan, log, quickUpgrade)) return ExitCode.Cancelled;
-                if (o.PassLock && LockFile.Read() != null) LockFile.Remove(log);
+                if ((o.PassLock || o.IgnoreFailedChecks) && LockFile.Read() != null) LockFile.Remove(log);
 
                 switch (report.Route.Lane)
                 {
@@ -223,7 +252,6 @@ namespace WindowsUpgradeTool.Flows
             var outcome = WinSetup.Run(media.Root, args, SetupCommand.Mask(args, key), true, log);
             WinSetup.Report(outcome, o.TempDrive, startedUtc, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
-            media.KeepCopy = outcome.CompatPassed;
             UpdateScanCache(device, report, pfo, fingerprint, o.IgnoreWarnings, outcome.CompatPassed, scan);
             Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), Results.Root(media.Manifest), log);
             if (!outcome.CompatPassed) Results.PublishLogs(Results.Root(media.Manifest), device.ComputerName, log);
@@ -266,14 +294,14 @@ namespace WindowsUpgradeTool.Flows
         }
 
         private static PreflightCache BuildPreflightCache(DeviceFacts device, PreflightReport report, Target target, string fingerprint,
-            string tempDrive, string reflectDrivers, PreflightCache previous, DateTime nowUtc, DateTime lastBootUtc)
+            string tempDrive, string reflectDrivers, PreflightCache previous, DateTime nowUtc, DateTime lastBootUtc, DateTime? checkedUtc = null)
         {
             var windows = $"{device.Build}.{device.Ubr}";
             bool keepScan = PreflightCache.ScanHolds(previous, Program.Version, windows, target, fingerprint, tempDrive, reflectDrivers,
                 previous?.IgnoreWarnings == true, nowUtc, lastBootUtc);
             return new PreflightCache
             {
-                CheckedUtc = FinishPlanner.FormatUtc(nowUtc),
+                CheckedUtc = FinishPlanner.FormatUtc(checkedUtc ?? nowUtc),
                 ToolVersion = Program.Version,
                 Target = target.ToString(),
                 Windows = windows,
@@ -462,7 +490,6 @@ namespace WindowsUpgradeTool.Flows
                     return ExitCode.Failed;
                 }
                 handedOff = true;
-                media.KeepCopy = true;
                 using (Cancellation.Recovering())
                 {
                     Note(TimelineEntry.Done, "Setup prepared the upgrade");

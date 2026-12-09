@@ -142,6 +142,9 @@ namespace WindowsUpgradeTool.Core
         public bool? DiskFailurePredicted { get; set; }
         /// <summary>Earlier upgrade attempts' folders found (Health.Leftovers, and $WINDOWS.~BT on the temp drive), as full paths.</summary>
         public List<string> UpgradeLeftovers { get; set; }
+
+        /// <summary>Probes replace lists rather than change them, so a shallow copy is enough.</summary>
+        public DeviceFacts Copy() => (DeviceFacts)MemberwiseClone();
     }
 
     public sealed class MediaFacts
@@ -220,6 +223,27 @@ namespace WindowsUpgradeTool.Core
 
         public bool HasStops => Checks.Any(c => c.Severity == Severity.Stop);
         public bool CanProceed => !HasStops && Route != null && Route.Lane != Lane.None;
+
+        /// <summary>
+        /// Stops that are a risk to the upgrade, not an impossibility: too little free space, battery power, a restart
+        /// pending, a temp drive problem, an earlier run's lock. Upgrade Anyway goes on past them.
+        /// </summary>
+        public static bool Ignorable(string checkId) =>
+            checkId == "disk" || checkId == "power" || checkId == "reboot" || checkId == "tempdrive" || checkId == "lock";
+
+        /// <summary>Upgrade Anyway: the ignorable stops become warnings that say so. How many there were.</summary>
+        public int IgnoreRisks()
+        {
+            int ignored = 0;
+            for (int i = 0; i < Checks.Count; i++)
+            {
+                var c = Checks[i];
+                if (c.Severity != Severity.Stop || !Ignorable(c.Id)) continue;
+                Checks[i] = new CheckResult(c.Id, Severity.Warn, c.Title, ("Ignored for this upgrade. " + c.Detail).Trim());
+                ignored++;
+            }
+            return ignored;
+        }
         public bool CanScan => CanProceed && Route.Lane == Lane.Iso;
 
         /// <summary>The product key setup.exe receives: the volume key, or the technician's Pro key on Home.</summary>

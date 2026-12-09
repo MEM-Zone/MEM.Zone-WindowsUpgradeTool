@@ -50,6 +50,13 @@ namespace WindowsUpgradeTool.Core
         public bool SkipChecks { get; set; }
         /// <summary>check / scan / prepare-win11: run the checks even when a passing result is cached from this session.</summary>
         public bool ForceCheck { get; set; }
+        /// <summary>upgrade: go on past the stops that are only a risk (PreflightReport.Ignorable); the others still block.</summary>
+        public bool IgnoreFailedChecks { get; set; }
+        /// <summary>
+        /// check from the window's Check Again on one row: that check's probe runs again, the other facts come from the window's
+        /// last full check. No command-line switch: a new process has no earlier check to build on.
+        /// </summary>
+        public string Only { get; set; }
         /// <summary>
         /// upgrade from the window's Upgrade Anyway: an earlier run's lock doesn't stop the checks, and it's removed only once
         /// the upgrade is confirmed, so cancelling leaves it in place. No command-line switch.
@@ -100,7 +107,7 @@ Usage:
   WindowsUpgradeTool scan    /ISO <iso|folder> /Target Win11 [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
-                             [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/SkipRepair] [/Yes] [/NoRestart]
+                             [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/IgnoreFailedChecks] [/SkipRepair] [/Yes] [/NoRestart]
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
   WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoDotNet] [/Yes] [/NoRestart]
                                                                           A Windows 10 22H2 device: install and activate ESU and the
@@ -154,10 +161,14 @@ Usage:
   /SkipChecks     upgrade: skip device diagnostics and long repair scans. Check launch prerequisites, fix settings,
                   remove leftovers and prepare the device before Setup. A matching passing check uses this path automatically.
   /ForceCheck     check, scan, upgrade, repair or prepare-win11: run fresh checks even when a passing result is cached.
+  /IgnoreFailedChecks
+                  upgrade: go on past failed checks that are a risk, not an impossibility: not enough free space, on battery,
+                  restart pending, temp drive problems, an earlier run's lock. Setup can still fail on them.
   /SkipRepair     upgrade: start Setup without the repair before it. The repair restarts a device with file replacements
                   waiting or C: marked for a disk check; turns disabled services Setup needs back on; removes earlier upgrade attempts'
-                  folders (keeping their Setup logs) and a full EFI partition's boot fonts; checks the WMI repository, the
-                  component store (DISM), system files (SFC) and the file system (chkdsk); runs cleanup's caches. Rights a
+                  folders (keeping their Setup logs) and a full EFI partition's boot fonts; checks the WMI repository; then
+                  checks the file system (chkdsk) first, runs cleanup's caches, checks and cleans the component store (DISM)
+                  and checks system files (SFC). Rights a
                   policy took from Administrators are offered back to someone at the device, never with /Yes. A restart it
                   needs ends the run (3010): run the upgrade again after it. The long scans run once a day at most.
   /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).
@@ -222,6 +233,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                         break;
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
                     case "skipchecks": o.SkipChecks = true; break;
+                    case "ignorefailedchecks": o.IgnoreFailedChecks = true; break;
                     case "forcecheck": o.ForceCheck = true; break;
                     case "skiprepair": o.SkipRepair = true; break;
                     case "drive":
@@ -332,6 +344,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.Updates && o.Command != Command.UpdateIso) return "/Updates applies to update-iso.";
             if (o.SkipChecks && o.Command != Command.Upgrade) return "/SkipChecks applies to upgrade.";
             if (o.SkipChecks && o.ForceCheck) return "Choose either /SkipChecks or /ForceCheck.";
+            if (o.IgnoreFailedChecks && o.Command != Command.Upgrade) return "/IgnoreFailedChecks applies to upgrade.";
             if (o.ForceCheck && o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade
                 && o.Command != Command.Repair && o.Command != Command.PrepareWin11) return "/ForceCheck applies to check, scan, upgrade, repair and prepare-win11.";
             if (o.SkipRepair && o.Command != Command.Upgrade) return "/SkipRepair applies to upgrade.";

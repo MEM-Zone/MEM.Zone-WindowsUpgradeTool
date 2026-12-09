@@ -24,9 +24,10 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>
         /// The repair's steps, each its own circle in the window so an hour of work shows where it is. The window also tells
-        /// an upgrade stopped for the repair's restart by them.
+        /// an upgrade stopped for the repair's restart by them. The disk comes first: errors only the next start can fix would
+        /// waste the hour of scans after it. The cleanup comes before the scans, which (like Setup) need the room it makes.
         /// </summary>
-        public static readonly string[] Steps = { Fixes, StoreStep, FilesStep, DiskStep, CleanStep };
+        public static readonly string[] Steps = { Fixes, DiskStep, CleanStep, StoreStep, FilesStep };
         internal const string Fixes = "Fix settings and leftovers";
         private const string StoreStep = "Check the component store";
         private const string FilesStep = "Check system files";
@@ -130,26 +131,48 @@ namespace WindowsUpgradeTool.Flows
             Doing("Clearing old Windows image mounts");
             CleanupMounts(log);
             if (fixesOnly) return needed.Count == 0 ? null : Asked(marker, boot, string.Join("; ", needed), log);
-            if (!o.ForceCheck && Health.ScansRecent(marker, now))
-            {
-                // The circles still close, saying why there's nothing to do.
-                foreach (var step in new[] { StoreStep, FilesStep, DiskStep })
-                {
-                    log.Step(step);
-                    log.Info("Checked in the last day; not again.");
-                }
-            }
-            else
+            bool scansRecent = !o.ForceCheck && Health.ScansRecent(marker, now);
+            if (!scansRecent)
             {
                 marker.ScansUtc = null;
                 SaveMarker(marker, log);
-                if (Scans(log, needed)) marker.ScansUtc = Json.UtcNow();
+            }
+            bool scansOk = true;
+            // The circles of scans done in the last day still close, saying why there's nothing to do.
+            const string recent = "Checked in the last day; not again.";
+
+            log.Step(DiskStep);
+            if (scansRecent) log.Info(recent);
+            else
+            {
+                scansOk = CheckDisk(log, out var diskRestart);
+                if (diskRestart != null)
+                {
+                    needed.Add(diskRestart);
+                    return Asked(marker, boot, string.Join("; ", needed), log);
+                }
+            }
+
+            // Its parts: Disk Cleanup, the update cache, the ConfigMgr cache.
+            log.Step(CleanStep, parts: 3);
+            bool pending = CleanupFlow.RunSteps(log, storeSteps: false, asSteps: false, out var cleaned);
+
+            // Its parts: the scan, the repair when one is needed, and the component cleanup and its DISM run.
+            log.Step(StoreStep, parts: 4);
+            if (scansRecent) log.Info(recent);
+            else scansOk &= CheckStore(log, needed);
+            cleaned &= CleanupFlow.RunStep(CleanupFlow.ComponentCleanupStep, () => CleanupFlow.ComponentCleanup(log, ref pending), log) && !pending;
+
+            log.Step(FilesStep);
+            if (scansRecent) log.Info(recent);
+            else
+            {
+                scansOk &= CheckFiles(log);
+                if (scansOk) marker.ScansUtc = Json.UtcNow();
                 SaveMarker(marker, log);
             }
-            // Its parts: Disk Cleanup, the update cache, the component cleanup and its DISM run, the ConfigMgr cache.
-            log.Step(CleanStep, parts: 5);
-            bool pending = CleanupFlow.RunSteps(log, repairStore: false, asSteps: false, out var completed);
-            if (completed && needed.Count == 0 && Health.ScansRecent(marker, DateTime.UtcNow))
+
+            if (cleaned && needed.Count == 0 && Health.ScansRecent(marker, DateTime.UtcNow))
             {
                 marker.CleanupUtc = Json.UtcNow();
                 SaveMarker(marker, log);
@@ -378,10 +401,9 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>What the current step is doing, under its circle in the window (and nothing in the console).</summary>
         private static void Doing(string what) => Ui.Progress(what, null);
 
-        private static bool Scans(Logger log, List<string> restart)
+        /// <summary>Whether the component store is healthy or was repaired.</summary>
+        private static bool CheckStore(Logger log, List<string> restart)
         {
-            // Its parts: the scan, and the repair when one is needed.
-            log.Step(StoreStep, parts: 2);
             log.Info("Scanning the component store (DISM /ScanHealth, 5–20 minutes)…");
             var scan = Proc.Dism("/Online /Cleanup-Image /ScanHealth", log);
             var store = Health.ParseScanHealth(scan.Output);
@@ -405,15 +427,25 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
 
+            return storeOk;
+        }
+
+        /// <summary>Whether sfc finished cleanly.</summary>
+        private static bool CheckFiles(Logger log)
+        {
             // Unverified: sfc's exit codes. Its findings are in CBS.log whatever it returns.
-            log.Step(FilesStep);
             log.Info("Checking system files (sfc /scannow, 10–20 minutes)…");
             var sfc = Proc.Run(Path.Combine(Paths.System32, "sfc.exe"), "/scannow", log, killable: false,
                 progressLabel: "Comparing Windows' files with their originals", progress: DismProgress.LastPercent);
             log.Info($"System File Checker finished ({sfc.Hex}); its findings are in %WinDir%\\Logs\\CBS\\CBS.log.");
+            return sfc.ExitCode == 0;
+        }
 
+        /// <summary>Whether the file system has no errors left; <paramref name="restartReason"/> when the next start fixes them.</summary>
+        private static bool CheckDisk(Logger log, out string restartReason)
+        {
+            restartReason = null;
             // chkdsk's exit codes: 0 no errors, 1 errors fixed, 2 cleanup done, 3 errors left or the disk couldn't be checked.
-            log.Step(DiskStep);
             log.Info($"Checking the file system on {SystemDrive} (chkdsk /scan)…");
             var chk = Proc.Run(Path.Combine(Paths.System32, "chkdsk.exe"), $"{SystemDrive} /scan", log, killable: false,
                 progressLabel: $"Checking the file system on {SystemDrive} while Windows runs", progress: DismProgress.LastPercent);
@@ -425,12 +457,12 @@ namespace WindowsUpgradeTool.Flows
                 if (dirty.ExitCode == 0)
                 {
                     log.Warn($"chkdsk found problems on {SystemDrive} it can't fix while Windows runs: Windows fixes them at the next start.");
-                    restart.Add($"Windows fixes the file system errors on {SystemDrive} at the next start");
+                    restartReason = $"Windows fixes the file system errors on {SystemDrive} at the next start";
                 }
                 else log.Warn($"chkdsk found problems on {SystemDrive}, and the check at the next start couldn't be scheduled ({dirty.Hex}).");
             }
             else log.Warn($"chkdsk returned {chk.Hex}; couldn't tell whether {SystemDrive} has errors.");
-            return storeOk && sfc.ExitCode == 0 && chk.ExitCode >= 0 && chk.ExitCode <= 2;
+            return chk.ExitCode >= 0 && chk.ExitCode <= 2;
         }
 
         internal static bool RecentlyCompleted(Logger log) => Health.RepairRecent(ReadMarker(log), DateTime.UtcNow);

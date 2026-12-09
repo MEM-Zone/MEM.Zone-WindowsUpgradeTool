@@ -75,7 +75,7 @@ namespace WindowsUpgradeTool.Flows
             }
 
             var before = FixedVolumes();
-            bool rebootRequired = RunSteps(log, repairStore: true, asSteps: true, out _);
+            bool rebootRequired = RunSteps(log, storeSteps: true, asSteps: true, out _);
             long freed = 0;
             foreach (var after in FixedVolumes())
             {
@@ -94,9 +94,10 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>
         /// The cleanup's steps, each optional: one that fails is a warning and the next still runs. The repair before Setup
-        /// runs them without the store repair (it scans first) and as lines of its own step. Whether a restart is needed.
+        /// runs them as lines of its own step, before its scans and without the store's repair and cleanup, which follow its
+        /// store scan. Whether a restart is needed.
         /// </summary>
-        internal static bool RunSteps(Logger log, bool repairStore, bool asSteps, out bool completed)
+        internal static bool RunSteps(Logger log, bool storeSteps, bool asSteps, out bool completed)
         {
             bool rollbackPresent = ConfirmFlow.RollbackPresent;
             if (rollbackPresent)
@@ -104,7 +105,7 @@ namespace WindowsUpgradeTool.Flows
 
             bool rebootRequired = false;
             var steps = new List<KeyValuePair<string, Func<StepResult>>>();
-            if (repairStore)
+            if (storeSteps)
                 steps.Add(Step("Component store repair", () =>
                 {
                     var problem = RepairSourceProblem(log);
@@ -114,12 +115,7 @@ namespace WindowsUpgradeTool.Flows
                 }));
             steps.Add(Step("Disk Cleanup", () => VolumeCache(CleanupRules.HandlersFor(rollbackPresent), log)));
             steps.Add(Step("Windows Update download cache", () => UpdateCache(log)));
-            steps.Add(Step("Component store cleanup", () =>
-            {
-                if (!RebootPending()) return Dism("/StartComponentCleanup", "Component store cleanup", log, ref rebootRequired);
-                rebootRequired = true;
-                return new StepResult { Status = Skipped, Detail = "Restart pending, component cleanup would fail. Restart and run again." };
-            }));
+            if (storeSteps) steps.Add(Step(ComponentCleanupStep, () => ComponentCleanup(log, ref rebootRequired)));
             steps.Add(Step("ConfigMgr cache", () => CcmCache(log)));
 
             // Every step is optional maintenance: one that doesn't complete is a warning, never the run's result.
@@ -154,6 +150,37 @@ namespace WindowsUpgradeTool.Flows
             if (incomplete > 0) log.Warn((incomplete == 1 ? "One step" : $"{incomplete} steps") + " didn't complete; the others ran. Details are in the log.");
             completed = incomplete == 0 && !rebootRequired;
             return rebootRequired;
+        }
+
+        internal const string ComponentCleanupStep = "Component store cleanup";
+
+        /// <summary>DISM /StartComponentCleanup; a damaged store or a pending restart makes it fail, so it follows both.</summary>
+        internal static StepResult ComponentCleanup(Logger log, ref bool rebootRequired)
+        {
+            if (!RebootPending()) return Dism("/StartComponentCleanup", ComponentCleanupStep, log, ref rebootRequired);
+            rebootRequired = true;
+            return new StepResult { Status = Skipped, Detail = "Restart pending, component cleanup would fail. Restart and run again." };
+        }
+
+        /// <summary>One cleanup step on its own, as RunSteps reports it. Whether it didn't fail (skipped counts as done, as there).</summary>
+        internal static bool RunStep(string name, Func<StepResult> run, Logger log)
+        {
+            log.Info(name + "…");
+            Ui.Part(name);
+            StepResult result;
+            try
+            {
+                result = run();
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                log.Detail(ex.ToString());
+                result = new StepResult { Status = Failed, Detail = ex.Message };
+            }
+            if (result.Status == Failed) log.Warn("  Didn't complete: " + result.Detail);
+            else if (result.Status == Skipped) log.Warn("  Skipped: " + result.Detail);
+            else log.Success("  " + result.Detail);
+            return result.Status != Failed;
         }
 
         private static KeyValuePair<string, Func<StepResult>> Step(string name, Func<StepResult> run) =>
