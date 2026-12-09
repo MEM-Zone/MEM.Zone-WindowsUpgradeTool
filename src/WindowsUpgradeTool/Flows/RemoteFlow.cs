@@ -71,7 +71,9 @@ namespace WindowsUpgradeTool.Flows
             var dir = Path.Combine(Paths.WorkDir, RemoteRun.Folder);
             var output = Path.Combine(dir, RemoteRun.OutputFile);
             var exit = Path.Combine(dir, RemoteRun.ExitFile);
+            // A run from 3.34 or older sends no steps of its own: this one stays current while its lines come in.
             log.Plan(new[] { "Run on this device" });
+            log.Step("Run on this device");
             Follow(Environment.MachineName, () => File.Exists(exit) || !RemoteHost.LocalRunActive(), output, new string[0], new string[0], log);
             return ExitOf(dir, log);
         }
@@ -91,6 +93,7 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Blocked;
             }
             var exit = Path.Combine(shareRemote, RemoteRun.ExitFile);
+            log.Step("Run on the device");
             bool finished;
             using (var service = RemoteServiceControl.Attach(computer))
             {
