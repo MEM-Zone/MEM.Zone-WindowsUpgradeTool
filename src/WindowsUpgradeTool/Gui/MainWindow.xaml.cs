@@ -180,6 +180,8 @@ namespace WindowsUpgradeTool.Gui
             _statusTimer.Tick += (s, e) =>
             {
                 if (!_busy && _page == Page.Device) RefreshStatus();
+                // A remote run started on this device while the window is open shows too.
+                WatchLocalRun();
             };
             _statusTimer.Start();
             Loaded += (s, e) =>
@@ -187,12 +189,14 @@ namespace WindowsUpgradeTool.Gui
                 FitScreen();
                 ShowPage(_page == Page.Results && !ResultsConfigured ? Page.ResultsSetup : _page);
                 AutoRun();
+                WatchLocalRun();
             };
         }
 
         protected override void OnClosing(CancelEventArgs e)
         {
-            if (_busy)
+            // Following a remote run stops nothing when the window closes.
+            if (_busy && !_runWatching)
             {
                 Problem("Still working", "Use Cancel to stop and clean up first. Windows Setup can't be stopped once it runs.");
                 e.Cancel = true;
@@ -395,12 +399,20 @@ namespace WindowsUpgradeTool.Gui
             // A run on another device is the window's own kind: this device's page and story stay as they are.
             var shown = o.Computer != null ? Command.Remote : o.Command;
             _runCommand = shown;
+            _runWatching = o.WatchRemote;
             _runIgnoredChecks = o.IgnoreFailedChecks;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
-            if (IsDeviceCommand(shown) && o.Computer == null) ClearRestart();
+            if (IsDeviceCommand(shown) && o.Computer == null && !o.WatchRemote) ClearRestart();
             // The same progress screen for a run here or on another device; the page header says which (LoadDevice puts it back).
-            TxtStepsHeader.Text = o.Computer != null ? "Running on " + RemoteRun.Computer(o.Computer) : "Running on this device";
+            TxtStepsHeader.Text = o.Computer != null ? "Running on " + RemoteRun.Computer(o.Computer)
+                : o.WatchRemote ? "Started remotely" + (RemoteRunFrom() is string from ? " from " + from : "")
+                : "Running on this device";
+            if (o.WatchRemote && o.Computer == null)
+            {
+                ShowLocalSections(false);
+                ShowPage(Page.Device);
+            }
             if (o.Computer != null)
             {
                 TxtDeviceName.Text = RemoteRun.Computer(o.Computer);
@@ -453,6 +465,7 @@ namespace WindowsUpgradeTool.Gui
                 // An upgrade's 3010 from the repair before Setup: nothing was staged, the upgrade runs again after the restart.
                 _repairRestart = shown == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && Flows.RepairFlow.Steps.Contains(lastStep);
                 RefreshSteps();
+                if (o.WatchRemote && o.Computer == null && ExitCode == Core.ExitCode.Cancelled) _watchHereStopped = true;
                 ShowOutcome(shown, ExitCode);
                 AfterRun(shown, ExitCode);
             }
@@ -539,7 +552,7 @@ namespace WindowsUpgradeTool.Gui
                     }
                     else if (command == Command.Remote && Flows.RemoteFlow.Staged)
                     {
-                        glyph = "GlyphPassed"; title = Done(command);
+                        glyph = "GlyphPassed"; title = "Upgrade started on the device";
                         detail = "Setup is ready. The device restarts as it's set to, finishes by itself and reports to the results share.";
                     }
                     else if (command == Command.Remote)
@@ -656,7 +669,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.BootStick: return "Bootable stick ready";
                 case Command.ExportLogs: return "Logs exported";
                 case Command.PrepareWin11: return "Firmware changes made";
-                case Command.Remote: return "Upgrade started on the device";
+                case Command.Remote: return "Finished on the device";
                 default: return "Done";
             }
         }

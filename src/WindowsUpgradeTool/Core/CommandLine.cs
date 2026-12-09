@@ -58,6 +58,11 @@ namespace WindowsUpgradeTool.Core
         public string RemoteUser { get; set; }
         /// <summary>RemoteUser's password: typed at a hidden prompt or in the window, never on the command line or in a log.</summary>
         public string RemotePassword { get; set; }
+        /// <summary>
+        /// The window's Show Remote Run: follow a remote run already going, on Computer, or here when this device is the one
+        /// running it. No command-line switch.
+        /// </summary>
+        public bool WatchRemote { get; set; }
         /// <summary>upgrade: upgrade even when the checks PreflightReport.Ignorable names fail; the others still block.</summary>
         public bool IgnoreFailedChecks { get; set; }
         /// <summary>
@@ -367,7 +372,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.SkipChecks && o.Command != Command.Upgrade) return "/SkipChecks applies to upgrade.";
             if (o.SkipChecks && o.ForceCheck) return "Choose either /SkipChecks or /ForceCheck.";
             if (o.IgnoreFailedChecks && o.Command != Command.Upgrade) return "/IgnoreFailedChecks applies to upgrade.";
-            if (o.Computer != null && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
+            if (o.Computer != null && !o.WatchRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
             if (o.RemoteUser != null && o.Computer == null) return "/User applies with /Computer.";
             if (o.ForceCheck && o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade
                 && o.Command != Command.Repair && o.Command != Command.PrepareWin11) return "/ForceCheck applies to check, scan, upgrade, repair and prepare-win11.";

@@ -39,8 +39,12 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(null, parsed.Error, "the device parses it");
             Assert.Equal(null, parsed.Computer, "no loop");
             Assert.True(!RemoteRun.Join(Secrets.MaskArgs(args.ToArray())).Contains("WWWWW"), "the key stays out of the launcher's log");
-            Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { RemoteRun.ServiceName, "check" })), "the SCM's name goes");
-            Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { "check" })), "already without it");
+            Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { RemoteRun.ServiceName, "check" }, out var from)), "the SCM's name goes");
+            Assert.Equal(null, from, "no origin given");
+            Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { "check" }, out _)), "already without it");
+            Assert.Equal("upgrade,/ISO,x.iso", string.Join(",", RemoteRun.StartArgs(new[] { RemoteRun.ServiceName, "/From", "ADMIN01", "upgrade", "/ISO", "x.iso" }, out from)),
+                "the launcher's name isn't the tool's");
+            Assert.Equal("ADMIN01", from);
         }
 
         public static void RemoteRunConnectsAsAnotherAccount()

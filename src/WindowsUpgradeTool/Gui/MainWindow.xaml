@@ -636,6 +636,8 @@
                 <Image x:Name="ImgDetail" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Top"/>
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0">
                   <Button Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnDeviceExport_Click"/>
+                  <Button x:Name="BtnDeviceWatch" Style="{StaticResource Btn}" Content="Show Remote Run" Margin="0,8,0,0" Click="BtnDeviceWatch_Click"
+                          AutomationProperties.Name="Show the progress of a run started on this device from here"/>
                   <Border Style="{StaticResource PillTag}" Margin="0,8,0,0" HorizontalAlignment="Right">
                     <TextBlock Text="Read-only" FontSize="12" Foreground="#3A3A3C"/>
                   </Border>

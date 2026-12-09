@@ -33,8 +33,8 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>Returns at once, as the SCM expects; the tool's run is a child process whose output the launcher reads.</summary>
         protected override void OnStart(string[] args)
         {
-            var deviceArgs = RemoteRun.StartArgs(args);
-            new Thread(() => RunTool(deviceArgs)).Start();
+            var deviceArgs = RemoteRun.StartArgs(args, out var from);
+            new Thread(() => RunTool(deviceArgs, from)).Start();
         }
 
         /// <summary>How long the tool's output may keep arriving after it exits; a process it started may hold the pipe open.</summary>
@@ -44,10 +44,18 @@ namespace WindowsUpgradeTool.Platform
         /// The run's last word is always exit.txt, then the stop: without it the launcher can't tell how the run ended.
         /// What goes wrong here is written to run.log as text.
         /// </summary>
-        private void RunTool(string[] args)
+        private void RunTool(string[] args, string from)
         {
             var dir = Path.GetDirectoryName(Paths.RunningExe);
             var output = Path.Combine(dir, RemoteRun.OutputFile);
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, RemoteRun.FromFile), from ?? "");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // Only the device's own window's heading lacks it.
+            }
             int code = Core.ExitCode.Error;
             try
             {
@@ -175,6 +183,20 @@ namespace WindowsUpgradeTool.Platform
             if (!LogonUser(user, domain, password, Logon32LogonNewCredentials, Logon32ProviderWinnt50, out var token))
                 throw new ToolException($"Can't use the account {account}: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
             using (token) return WindowsIdentity.RunImpersonated(token, work);
+        }
+
+        /// <summary>A remote run is going on this device: its service is running.</summary>
+        public static bool LocalRunActive()
+        {
+            try
+            {
+                using (var service = new ServiceController(RemoteRun.ServiceName))
+                    return service.Status == ServiceControllerStatus.Running || service.Status == ServiceControllerStatus.StartPending;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
         }
 
         /// <summary>Free bytes on the volume of a path on another computer (its admin share).</summary>
@@ -344,6 +366,19 @@ namespace WindowsUpgradeTool.Platform
             _scm = RemoteHost.OpenManager(computer, RemoteHost.ScManagerConnect | RemoteHost.ScManagerCreateService);
         }
 
+        /// <summary>The service of a run already going (or ended), to follow it; none registered counts as stopped.</summary>
+        public static RemoteServiceControl Attach(string computer)
+        {
+            var control = new RemoteServiceControl(computer);
+            control._service = RemoteHost.OpenService(control._scm, RemoteRun.ServiceName, RemoteHost.ServiceAllAccess);
+            if (control._service == IntPtr.Zero && Marshal.GetLastWin32Error() is int error && error != RemoteHost.ErrorServiceDoesNotExist)
+            {
+                control.Dispose();
+                throw RemoteHost.Unreachable(computer, error);
+            }
+            return control;
+        }
+
         public void Start(string binaryPath, IList<string> args)
         {
             _service = RemoteHost.OpenService(_scm, RemoteRun.ServiceName, RemoteHost.ServiceAllAccess);
@@ -363,13 +398,13 @@ namespace WindowsUpgradeTool.Platform
                         null, IntPtr.Zero, null, null, null, null))
                     throw RemoteHost.Unreachable(_computer, Marshal.GetLastWin32Error());
             }
-            // The SCM passes the name first, as a service's own start would.
-            var argv = new[] { RemoteRun.ServiceName }.Concat(args).ToArray();
+            // The SCM passes the name first, as a service's own start would; /From names this computer for the device's window.
+            var argv = new[] { RemoteRun.ServiceName, RemoteRun.FromSwitch, Environment.MachineName }.Concat(args).ToArray();
             if (!RemoteHost.StartService(_service, argv.Length, argv)) throw RemoteHost.Unreachable(_computer, Marshal.GetLastWin32Error());
         }
 
         /// <summary>Whether the run's service has stopped; throws when the device can't be reached.</summary>
-        public bool Stopped() => RemoteHost.State(_computer, _service) == RemoteHost.ServiceStopped;
+        public bool Stopped() => _service == IntPtr.Zero || RemoteHost.State(_computer, _service) == RemoteHost.ServiceStopped;
 
         /// <summary>
         /// Unregisters the service: at once when it has stopped, else as soon as it stops. Only warns when the device is

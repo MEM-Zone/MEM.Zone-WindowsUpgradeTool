@@ -49,6 +49,79 @@ namespace WindowsUpgradeTool.Flows
             return RemoteHost.As(o.RemoteUser, o.RemotePassword, () => RunAs(o, log));
         }
 
+        /// <summary>
+        /// A remote run already going (or just ended), shown from its output file from the start: here, when this device is
+        /// running it, or on the device named, from the launcher again. Stopping only stops following it.
+        /// </summary>
+        public static int Watch(Options o, Logger log)
+        {
+            LostContact = Staged = false;
+            Started = true;
+            if (o.Computer == null) return WatchHere(log);
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("Following a remote run needs an elevated prompt here.");
+                return ExitCode.Blocked;
+            }
+            return WatchThere(RemoteRun.Computer(o.Computer), log);
+        }
+
+        private static int WatchHere(Logger log)
+        {
+            var dir = Path.Combine(Paths.WorkDir, RemoteRun.Folder);
+            var output = Path.Combine(dir, RemoteRun.OutputFile);
+            var exit = Path.Combine(dir, RemoteRun.ExitFile);
+            log.Plan(new[] { "Run on this device" });
+            Follow(Environment.MachineName, () => File.Exists(exit) || !RemoteHost.LocalRunActive(), output, new string[0], new string[0], log);
+            return ExitOf(dir, log);
+        }
+
+        private static int WatchThere(string computer, Logger log)
+        {
+            var before = new[] { "Reach the device" };
+            log.Plan(before.Concat(new[] { "Run on the device", CollectStep }).ToList());
+            log.Step("Reach the device");
+            var drive = RemoteHost.WindowsFolder(computer).Substring(0, 1);
+            var shareWork = $@"\\{computer}\{drive}$\ProgramData\WindowsUpgradeTool";
+            var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
+            var output = Path.Combine(shareRemote, RemoteRun.OutputFile);
+            if (!File.Exists(output))
+            {
+                log.Error($"No remote run has been started on {computer}.");
+                return ExitCode.Blocked;
+            }
+            var exit = Path.Combine(shareRemote, RemoteRun.ExitFile);
+            bool finished;
+            using (var service = RemoteServiceControl.Attach(computer))
+            {
+                try
+                {
+                    finished = Follow(computer, () => File.Exists(exit) || service.Stopped(), output, before, After, log);
+                }
+                finally
+                {
+                    service.TryRemove(log);
+                }
+            }
+            LostContact = !finished;
+            // Which command ran there isn't known here: losing contact is read as an upgrade's restart.
+            int code = finished ? ExitOf(shareRemote, log) : Lost(Command.Upgrade, log);
+            Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
+            if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
+            if (finished)
+            {
+                try
+                {
+                    Collect(shareWork, Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer), log);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn("Couldn't copy all the device's logs: " + ex.Message);
+                }
+            }
+            return code;
+        }
+
         private static int RunAs(Options o, Logger log)
         {
             var computer = RemoteRun.Computer(o.Computer);
@@ -103,7 +176,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Info($"Started on {computer}: WindowsUpgradeTool {RemoteRun.Join(Secrets.MaskArgs(args.ToArray()))}");
                 try
                 {
-                    finished = Follow(computer, service, Path.Combine(shareRemote, RemoteRun.OutputFile), before, log);
+                    finished = Follow(computer, service.Stopped, Path.Combine(shareRemote, RemoteRun.OutputFile), before, After, log);
                 }
                 finally
                 {
@@ -221,7 +294,9 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>Echoes the device's output until its run ends. False when the device stopped answering first.</summary>
-        private static bool Follow(string computer, RemoteServiceControl service, string output, IList<string> before, Logger log)
+        /// <param name="ended">Whether the device's run has ended; throws when the device can't be reached.</param>
+        /// <param name="before">The steps shown before the device's own; <paramref name="after"/> those after them.</param>
+        private static bool Follow(string computer, Func<bool> ended, string output, IList<string> before, IList<string> after, Logger log)
         {
             long offset = 0;
             var pending = new StringBuilder();
@@ -235,12 +310,12 @@ namespace WindowsUpgradeTool.Flows
                 }
                 try
                 {
-                    bool stopped = service.Stopped();
-                    offset = Echo(output, offset, pending, before, log);
+                    bool stopped = ended();
+                    offset = Echo(output, offset, pending, before, after, log);
                     lastContact = DateTime.UtcNow;
                     if (stopped)
                     {
-                        if (pending.Length > 0) Replay(pending.ToString(), before, log);
+                        if (pending.Length > 0) Replay(pending.ToString(), before, after, log);
                         return true;
                     }
                 }
@@ -254,7 +329,7 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>Logs the whole lines added since <paramref name="offset"/>; a partial last line waits for the rest.</summary>
-        private static long Echo(string output, long offset, StringBuilder pending, IList<string> before, Logger log)
+        private static long Echo(string output, long offset, StringBuilder pending, IList<string> before, IList<string> after, Logger log)
         {
             if (!File.Exists(output)) return offset;
             using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -270,15 +345,16 @@ namespace WindowsUpgradeTool.Flows
             int end = text.LastIndexOf('\n');
             if (end < 0) return offset;
             foreach (var line in text.Substring(0, end).Split('\n'))
-                if (line.TrimEnd('\r').Length > 0) Replay(line.TrimEnd('\r'), before, log);
+                if (line.TrimEnd('\r').Length > 0) Replay(line.TrimEnd('\r'), before, after, log);
             pending.Remove(0, end + 1);
             return offset;
         }
 
         private const string CollectStep = "Collect the logs";
+        private static readonly string[] After = { CollectStep };
 
         /// <summary>What the device reported, shown as if it happened here: its steps, bars, messages and checks.</summary>
-        private static void Replay(string line, IList<string> before, Logger log)
+        private static void Replay(string line, IList<string> before, IList<string> after, Logger log)
         {
             var e = RemoteEvents.Parse(line);
             if (e == null)
@@ -294,7 +370,7 @@ namespace WindowsUpgradeTool.Flows
                     else if (e.Level == nameof(MessageLevel.Success)) log.Success(e.Text);
                     else log.Info(e.Text);
                     break;
-                case RemoteEvents.Plan: log.Plan(before.Concat(e.Steps ?? new List<string>()).Concat(new[] { CollectStep }).ToList()); break;
+                case RemoteEvents.Plan: log.Plan(before.Concat(e.Steps ?? new List<string>()).Concat(after).ToList()); break;
                 case RemoteEvents.Step: log.Step(e.Text, e.Number ?? 0); break;
                 case RemoteEvents.Part: Ui.Part(e.Text); break;
                 case RemoteEvents.Progress: Ui.Progress(e.Text, e.Number); break;

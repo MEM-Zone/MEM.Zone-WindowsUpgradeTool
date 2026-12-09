@@ -110,6 +110,7 @@ namespace WindowsUpgradeTool
             using (new KeepAwake())
             try
             {
+                if (o.WatchRemote) return RemoteFlow.Watch(o, log);
                 if (o.Computer != null) return RemoteFlow.Run(o, log);
                 if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) PrereqFlow.RenewBitLockerAfterConversion(log);
                 switch (o.Command)
@@ -186,6 +187,8 @@ namespace WindowsUpgradeTool
             if (o.Command == Command.WriteIso) return Path.Combine(DirOrRoot(Path.GetFullPath(o.Iso).TrimEnd('\\')), "write-iso.log");
             if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool.log");
             Fs.EnsureSecureDir(Paths.WorkDir);
+            // Following this device's remote run: its tool writes this device's own log meanwhile.
+            if (o.WatchRemote && o.Computer == null) return Path.Combine(Paths.WorkDir, RemoteRun.Folder, "watch.log");
             // A run on another device logs beside its collected logs, not in this device's own log.
             if (o.Computer != null && RemoteRun.Computer(o.Computer) is string computer)
                 return Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer, "launcher.log");

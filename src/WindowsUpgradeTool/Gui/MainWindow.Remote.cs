@@ -7,6 +7,38 @@ namespace WindowsUpgradeTool.Gui
     internal partial class MainWindow
     {
         private string _remoteComputer;
+        /// <summary>The running command only follows a remote run: closing the window doesn't stop anything.</summary>
+        private bool _runWatching;
+        /// <summary>Stop was chosen while following this device's remote run: it isn't shown again until the window reopens.</summary>
+        private bool _watchHereStopped;
+
+        /// <summary>Follows a remote run on the selected device again, from its start: after this window was closed, say.</summary>
+        private void BtnDeviceWatch_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrEmpty(_detailComputer)) Start(new Options { Command = Command.Remote, WatchRemote = true, Computer = _detailComputer });
+        }
+
+        /// <summary>This device is being upgraded from another computer: its window shows the run as the launcher's does.</summary>
+        private void WatchLocalRun()
+        {
+            if (_busy || _watchHereStopped || !Platform.RemoteHost.LocalRunActive()) return;
+            if (System.IO.File.Exists(System.IO.Path.Combine(Platform.Paths.WorkDir, RemoteRun.Folder, RemoteRun.ExitFile))) return;
+            Start(new Options { Command = Command.Remote, WatchRemote = true });
+        }
+
+        /// <summary>"ADMIN01", from the remote run's from.txt; null when unknown.</summary>
+        private static string RemoteRunFrom()
+        {
+            try
+            {
+                var from = System.IO.File.ReadAllText(System.IO.Path.Combine(Platform.Paths.WorkDir, RemoteRun.Folder, RemoteRun.FromFile)).Trim();
+                return from.Length > 0 ? from : null;
+            }
+            catch (System.Exception ex) when (ex is System.IO.IOException || ex is System.UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
         private string _remoteAccount;
 
         /// <summary>

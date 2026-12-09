@@ -378,7 +378,8 @@ namespace WindowsUpgradeTool.Core
                           "The search box finds a computer by name.",
                           "Select a computer to see its story: how it ended, what happened, and its logs.",
                           "[Refresh] reads the results again.",
-                          "[Upgrade Remotely…] upgrades another computer from here. It has to be in the domain with file sharing on, and you an administrator on it. Its logs are copied to this computer."),
+                          "[Upgrade Remotely…] upgrades another computer from here. It has to be in the domain with file sharing on, and you an administrator on it. Its logs are copied to this computer.",
+                          "[Show Remote Run] on a computer shows its remote run's progress again, from the start, after this window was closed. Opening the tool on that computer shows it too."),
                     Tip("[Needs Attention] is where to start: failed upgrades and computers that can't upgrade yet."),
                 },
                 Tour = new[]

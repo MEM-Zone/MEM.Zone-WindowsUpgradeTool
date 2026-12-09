@@ -19,6 +19,9 @@ namespace WindowsUpgradeTool.Core
         public const string Folder = "Remote";
         public const string OutputFile = "run.log";
         public const string ExitFile = "exit.txt";
+        /// <summary>Which computer started the run, for the device's own window.</summary>
+        public const string FromFile = "from.txt";
+        public const string FromSwitch = "/From";
 
         private static readonly Regex HostName = new Regex(@"^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9-]{1,63})*$");
 
@@ -94,9 +97,21 @@ namespace WindowsUpgradeTool.Core
             return args;
         }
 
-        /// <summary>The service's start arguments without the service name, which the SCM may put first.</summary>
-        public static string[] StartArgs(string[] args) =>
-            args.Length > 0 && args[0].Equals(ServiceName, StringComparison.OrdinalIgnoreCase) ? args.Skip(1).ToArray() : args;
+        /// <summary>
+        /// The service's start arguments as the tool's command line: without the service name, which the SCM may put first,
+        /// and without /From and the launcher's name, which the launcher puts before the command.
+        /// </summary>
+        public static string[] StartArgs(string[] args, out string from)
+        {
+            var rest = args.Length > 0 && args[0].Equals(ServiceName, StringComparison.OrdinalIgnoreCase) ? args.Skip(1).ToArray() : args;
+            from = null;
+            if (rest.Length >= 2 && rest[0].Equals(FromSwitch, StringComparison.OrdinalIgnoreCase))
+            {
+                from = rest[1];
+                rest = rest.Skip(2).ToArray();
+            }
+            return rest;
+        }
 
         /// <summary>A command line that CommandLineToArgvW (and .NET's Main) splits back into <paramref name="args"/>.</summary>
         public static string Join(IEnumerable<string> args) => string.Join(" ", args.Select(Quote));
