@@ -37,37 +37,75 @@ namespace WindowsUpgradeTool.Platform
             new Thread(() => RunTool(deviceArgs)).Start();
         }
 
+        /// <summary>How long the tool's output may keep arriving after it exits; a process it started may hold the pipe open.</summary>
+        private static readonly TimeSpan Drain = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// The run's last word is always exit.txt, then the stop: without it the launcher can't tell how the run ended.
+        /// What goes wrong here is written to run.log as text.
+        /// </summary>
         private void RunTool(string[] args)
         {
             var dir = Path.GetDirectoryName(Paths.RunningExe);
             var output = Path.Combine(dir, RemoteRun.OutputFile);
-            int code;
-            using (var writer = new StreamWriter(new FileStream(output, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
-                       new UTF8Encoding(false)) { AutoFlush = true })
-            using (var tool = new Process())
+            int code = Core.ExitCode.Error;
+            try
             {
-                tool.StartInfo = new ProcessStartInfo(Paths.RunningExe, RemoteRun.Join(args))
+                using (var writer = new StreamWriter(new FileStream(output, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                           new UTF8Encoding(false)) { AutoFlush = true })
+                using (var tool = new Process())
+                using (var outDone = new ManualResetEvent(false))
+                using (var errDone = new ManualResetEvent(false))
                 {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = dir,
-                    // The tool writes its events as UTF-8 (EventSink); read in another code page, "»" came out as "¯".
-                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-                };
-                tool.StartInfo.EnvironmentVariables[RemoteEvents.Variable] = "1";
-                var gate = new object();
-                DataReceivedEventHandler write = (s, e) =>
-                {
-                    if (e.Data == null) return;
-                    lock (gate) writer.WriteLine(e.Data);
-                };
-                tool.OutputDataReceived += write;
-                tool.ErrorDataReceived += write;
-                tool.Start();
-                tool.BeginOutputReadLine();
-                tool.BeginErrorReadLine();
-                tool.WaitForExit();
-                code = tool.ExitCode;
+                    try
+                    {
+                        tool.StartInfo = new ProcessStartInfo(Paths.RunningExe, RemoteRun.Join(args))
+                        {
+                            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = dir,
+                            // The tool writes its events as UTF-8 (EventSink); read in another code page, "»" came out as "¯".
+                            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                        };
+                        tool.StartInfo.EnvironmentVariables[RemoteEvents.Variable] = "1";
+                        var gate = new object();
+                        DataReceivedEventHandler Writer(ManualResetEvent done) => (s, e) =>
+                        {
+                            if (e.Data == null)
+                            {
+                                done.Set();
+                                return;
+                            }
+                            // A full disk mustn't take the service down with the tool still running.
+                            try { lock (gate) writer.WriteLine(e.Data); }
+                            catch (IOException) { }
+                        };
+                        tool.OutputDataReceived += Writer(outDone);
+                        tool.ErrorDataReceived += Writer(errDone);
+                        tool.Start();
+                        tool.BeginOutputReadLine();
+                        tool.BeginErrorReadLine();
+                        // Not WaitForExit(): it also waits for the pipes, which Setup's processes inherit and may hold for long.
+                        tool.WaitForExit(int.MaxValue);
+                        WaitHandle.WaitAll(new WaitHandle[] { outDone, errDone }, Drain);
+                        code = tool.ExitCode;
+                    }
+                    catch (Exception ex) when (ex is Win32Exception || ex is IOException || ex is InvalidOperationException || ex is UnauthorizedAccessException)
+                    {
+                        writer.WriteLine("The tool couldn't run: " + ex);
+                    }
+                }
             }
-            File.WriteAllText(Path.Combine(dir, RemoteRun.ExitFile), code.ToString(CultureInfo.InvariantCulture));
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // run.log itself couldn't be written; exit.txt still says how it ended.
+            }
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, RemoteRun.ExitFile), code.ToString(CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // The launcher reports a run that ended without an exit code.
+            }
             Stop();
         }
     }
@@ -141,9 +179,10 @@ namespace WindowsUpgradeTool.Platform
         }
 
         /// <summary>Free bytes on the volume of a path on another computer (its admin share).</summary>
-        public static long FreeBytes(string uncPath)
+        public static long FreeBytes(string computer, string uncPath)
         {
-            if (!GetDiskFreeSpaceEx(uncPath, out var free, out _, out _)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            // A UNC path must end in a backslash here.
+            if (!GetDiskFreeSpaceEx(uncPath.TrimEnd('\\') + "\\", out var free, out _, out _)) throw Unreachable(computer, Marshal.GetLastWin32Error());
             return (long)free;
         }
 
@@ -173,113 +212,42 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
-        /// <summary>Registers the service (or points the stopped one from an earlier run at this copy) and starts it.</summary>
-        public static void Start(string computer, string binaryPath, IList<string> args)
+        /// <summary>
+        /// Registers the service (or points the stopped one from an earlier run at this copy) and starts it. The connection
+        /// stays open for the run: with only port 445 open, each new one waits 21 seconds for RPC over TCP to time out.
+        /// </summary>
+        public static RemoteServiceControl Start(string computer, string binaryPath, IList<string> args)
         {
-            var scm = OpenManager(computer, ScManagerConnect | ScManagerCreateService);
+            var control = new RemoteServiceControl(computer);
             try
             {
-                var service = OpenService(scm, RemoteRun.ServiceName, ServiceAllAccess);
-                if (service == IntPtr.Zero)
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    if (error != ErrorServiceDoesNotExist) throw Unreachable(computer, error);
-                    service = CreateService(scm, RemoteRun.ServiceName, "Windows Upgrade Tool (remote run)", ServiceAllAccess, ServiceWin32OwnProcess,
-                        ServiceDemandStart, ServiceErrorNormal, binaryPath, null, IntPtr.Zero, null, null, null);
-                    if (service == IntPtr.Zero) throw Unreachable(computer, Marshal.GetLastWin32Error());
-                }
-                try
-                {
-                    if (State(computer, service) != ServiceStopped)
-                        throw new ToolException($"A remote run is already going on {computer}. Wait for it to finish.");
-                    if (!ChangeServiceConfig(service, ServiceNoChange, ServiceDemandStart, ServiceNoChange, binaryPath, null, IntPtr.Zero, null, null, null, null))
-                        throw Unreachable(computer, Marshal.GetLastWin32Error());
-                    // The SCM passes the name first, as a service's own start would.
-                    var argv = new[] { RemoteRun.ServiceName }.Concat(args).ToArray();
-                    if (!StartService(service, argv.Length, argv)) throw Unreachable(computer, Marshal.GetLastWin32Error());
-                }
-                finally
-                {
-                    CloseServiceHandle(service);
-                }
+                control.Start(binaryPath, args);
+                return control;
             }
-            finally
+            catch
             {
-                CloseServiceHandle(scm);
+                // A service created but not started goes again; nothing of the run stays registered.
+                control.TryRemove(null);
+                control.Dispose();
+                throw;
             }
         }
 
-        /// <summary>Whether the run's service has stopped; throws when the device can't be reached.</summary>
-        public static bool Stopped(string computer)
-        {
-            var scm = OpenManager(computer, ScManagerConnect);
-            try
-            {
-                var service = OpenService(scm, RemoteRun.ServiceName, ServiceQueryStatus);
-                if (service == IntPtr.Zero)
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    if (error == ErrorServiceDoesNotExist) return true;
-                    throw Unreachable(computer, error);
-                }
-                try
-                {
-                    return State(computer, service) == ServiceStopped;
-                }
-                finally
-                {
-                    CloseServiceHandle(service);
-                }
-            }
-            finally
-            {
-                CloseServiceHandle(scm);
-            }
-        }
-
-        /// <summary>Unregisters the stopped service; nothing of the run stays registered on the device.</summary>
-        public static void Remove(string computer)
-        {
-            var scm = OpenManager(computer, ScManagerConnect);
-            try
-            {
-                var service = OpenService(scm, RemoteRun.ServiceName, Delete);
-                if (service == IntPtr.Zero)
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    if (error == ErrorServiceDoesNotExist) return;
-                    throw Unreachable(computer, error);
-                }
-                try
-                {
-                    if (!DeleteService(service)) throw Unreachable(computer, Marshal.GetLastWin32Error());
-                }
-                finally
-                {
-                    CloseServiceHandle(service);
-                }
-            }
-            finally
-            {
-                CloseServiceHandle(scm);
-            }
-        }
-
-        private static IntPtr OpenManager(string computer, uint access)
+        internal static IntPtr OpenManager(string computer, uint access)
         {
             var scm = OpenSCManager(computer, null, access);
             if (scm == IntPtr.Zero) throw Unreachable(computer, Marshal.GetLastWin32Error());
             return scm;
         }
 
-        private static uint State(string computer, IntPtr service)
+        internal static uint State(string computer, IntPtr service)
         {
             if (!QueryServiceStatus(service, out var status)) throw Unreachable(computer, Marshal.GetLastWin32Error());
             return status.CurrentState;
         }
 
         /// <summary>The usual reasons in words; the code stays for the rest.</summary>
-        private static ToolException Unreachable(string computer, int error)
+        internal static ToolException Unreachable(string computer, int error)
         {
             var win32 = new Win32Exception(error);
             switch (error)
@@ -293,19 +261,21 @@ namespace WindowsUpgradeTool.Platform
                     return new ToolException($"{computer} can't be reached: check it's on and its firewall allows File and Printer Sharing (445).", win32);
                 case 2310:
                     return new ToolException($"{computer} has no ADMIN$ share: its administrative shares are turned off (AutoShareWks).", win32);
+                case 1072:
+                    return new ToolException($"The last remote run on {computer} is still ending. Try again in a minute.", win32);
                 default:
                     return new ToolException($"{computer}: {win32.Message} ({error}).", win32);
             }
         }
 
-        private const uint ScManagerConnect = 0x0001, ScManagerCreateService = 0x0002;
-        private const uint ServiceQueryStatus = 0x0004, ServiceAllAccess = 0xF01FF, Delete = 0x10000;
-        private const uint ServiceWin32OwnProcess = 0x10, ServiceDemandStart = 3, ServiceErrorNormal = 1, ServiceNoChange = 0xFFFFFFFF;
-        private const uint ServiceStopped = 1;
-        private const int ErrorServiceDoesNotExist = 1060;
+        internal const uint ScManagerConnect = 0x0001, ScManagerCreateService = 0x0002;
+        internal const uint ServiceAllAccess = 0xF01FF;
+        internal const uint ServiceWin32OwnProcess = 0x10, ServiceDemandStart = 3, ServiceErrorNormal = 1, ServiceNoChange = 0xFFFFFFFF;
+        internal const uint ServiceStopped = 1;
+        internal const int ErrorServiceDoesNotExist = 1060;
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct ServiceStatus
+        internal struct ServiceStatus
         {
             public uint ServiceType;
             public uint CurrentState;
@@ -336,30 +306,92 @@ namespace WindowsUpgradeTool.Platform
         private static extern int NetApiBufferFree(IntPtr buffer);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr OpenSCManager(string machineName, string databaseName, uint access);
+        internal static extern IntPtr OpenSCManager(string machineName, string databaseName, uint access);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr OpenService(IntPtr manager, string serviceName, uint access);
+        internal static extern IntPtr OpenService(IntPtr manager, string serviceName, uint access);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr CreateService(IntPtr manager, string serviceName, string displayName, uint access, uint serviceType,
+        internal static extern IntPtr CreateService(IntPtr manager, string serviceName, string displayName, uint access, uint serviceType,
             uint startType, uint errorControl, string binaryPathName, string loadOrderGroup, IntPtr tagId, string dependencies,
             string serviceStartName, string password);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool ChangeServiceConfig(IntPtr service, uint serviceType, uint startType, uint errorControl, string binaryPathName,
+        internal static extern bool ChangeServiceConfig(IntPtr service, uint serviceType, uint startType, uint errorControl, string binaryPathName,
             string loadOrderGroup, IntPtr tagId, string dependencies, string serviceStartName, string password, string displayName);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool StartService(IntPtr service, int argCount, string[] args);
+        internal static extern bool StartService(IntPtr service, int argCount, string[] args);
 
         [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool QueryServiceStatus(IntPtr service, out ServiceStatus status);
+        internal static extern bool QueryServiceStatus(IntPtr service, out ServiceStatus status);
 
         [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool DeleteService(IntPtr service);
+        internal static extern bool DeleteService(IntPtr service);
 
         [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool CloseServiceHandle(IntPtr handle);
+        internal static extern bool CloseServiceHandle(IntPtr handle);
+    }
+
+    /// <summary>The run's service on the device, through one SCM connection kept for the whole run.</summary>
+    internal sealed class RemoteServiceControl : IDisposable
+    {
+        private readonly string _computer;
+        private IntPtr _scm, _service;
+
+        public RemoteServiceControl(string computer)
+        {
+            _computer = computer;
+            _scm = RemoteHost.OpenManager(computer, RemoteHost.ScManagerConnect | RemoteHost.ScManagerCreateService);
+        }
+
+        public void Start(string binaryPath, IList<string> args)
+        {
+            _service = RemoteHost.OpenService(_scm, RemoteRun.ServiceName, RemoteHost.ServiceAllAccess);
+            if (_service == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error != RemoteHost.ErrorServiceDoesNotExist) throw RemoteHost.Unreachable(_computer, error);
+                _service = RemoteHost.CreateService(_scm, RemoteRun.ServiceName, "Windows Upgrade Tool (remote run)", RemoteHost.ServiceAllAccess,
+                    RemoteHost.ServiceWin32OwnProcess, RemoteHost.ServiceDemandStart, RemoteHost.ServiceErrorNormal, binaryPath, null, IntPtr.Zero, null, null, null);
+                if (_service == IntPtr.Zero) throw RemoteHost.Unreachable(_computer, Marshal.GetLastWin32Error());
+            }
+            else
+            {
+                if (RemoteHost.State(_computer, _service) != RemoteHost.ServiceStopped)
+                    throw new ToolException($"A remote run is already going on {_computer}. Wait for it to finish.");
+                if (!RemoteHost.ChangeServiceConfig(_service, RemoteHost.ServiceNoChange, RemoteHost.ServiceDemandStart, RemoteHost.ServiceNoChange, binaryPath,
+                        null, IntPtr.Zero, null, null, null, null))
+                    throw RemoteHost.Unreachable(_computer, Marshal.GetLastWin32Error());
+            }
+            // The SCM passes the name first, as a service's own start would.
+            var argv = new[] { RemoteRun.ServiceName }.Concat(args).ToArray();
+            if (!RemoteHost.StartService(_service, argv.Length, argv)) throw RemoteHost.Unreachable(_computer, Marshal.GetLastWin32Error());
+        }
+
+        /// <summary>Whether the run's service has stopped; throws when the device can't be reached.</summary>
+        public bool Stopped() => RemoteHost.State(_computer, _service) == RemoteHost.ServiceStopped;
+
+        /// <summary>
+        /// Unregisters the service: at once when it has stopped, else as soon as it stops. Only warns when the device is
+        /// gone (restarting): the next run reuses the registration.
+        /// </summary>
+        public void TryRemove(Logger log)
+        {
+            if (_service == IntPtr.Zero) return;
+            if (!RemoteHost.DeleteService(_service))
+            {
+                int error = Marshal.GetLastWin32Error();
+                // 1072: already marked for deletion.
+                if (error != 1072) log?.Warn($"The remote run's service stays registered on {_computer}: {new Win32Exception(error).Message}");
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_service != IntPtr.Zero) RemoteHost.CloseServiceHandle(_service);
+            if (_scm != IntPtr.Zero) RemoteHost.CloseServiceHandle(_scm);
+            _service = _scm = IntPtr.Zero;
+        }
     }
 }

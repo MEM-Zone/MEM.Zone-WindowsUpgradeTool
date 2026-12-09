@@ -503,7 +503,9 @@ namespace WindowsUpgradeTool.Gui
                 case Command.BootStick: return "The stick may be half written: make it again before using it.";
                 case Command.Stick: return "The copy on the stick may be incomplete: copy it again before using it.";
                 case Command.Share: return "The folder may be half copied or not shared yet: create the share again.";
-                case Command.Remote: return "Only following it here stopped: the upgrade goes on on the device, and its logs stay there.";
+                case Command.Remote: return Flows.RemoteFlow.Started
+                    ? "Only following it here stopped: the run goes on on the device, and its logs stay there."
+                    : "Nothing was started on the device.";
                 default: return "See the details for what was done before it stopped.";
             }
         }
@@ -527,9 +529,14 @@ namespace WindowsUpgradeTool.Gui
                     {
                         glyph = "GlyphPassed"; title = "The device is restarting"; detail = _lastProblem ?? "";
                     }
+                    else if (command == Command.Remote && Flows.RemoteFlow.Staged)
+                    {
+                        glyph = "GlyphPassed"; title = Done(command);
+                        detail = "Setup is ready. The device restarts as it's set to, finishes by itself and reports to the results share.";
+                    }
                     else if (command == Command.Remote)
                     {
-                        glyph = "GlyphAction"; title = "The device needs a restart"; detail = "Restart it, then start the upgrade again if it hasn't started.";
+                        glyph = "GlyphAction"; title = "The device needs a restart"; detail = "Its repairs need a restart first. Restart it, then start the upgrade again.";
                     }
                     else
                     {

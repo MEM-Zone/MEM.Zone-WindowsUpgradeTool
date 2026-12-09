@@ -24,11 +24,14 @@ namespace WindowsUpgradeTool.Platform
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
             }
 
+            // Created or not, its owner is checked and its rules set: someone may have made it between the check and the create.
             if (!Directory.Exists(path))
             {
-                security.SetOwner(admins);
-                Directory.CreateDirectory(path, security);
-                return;
+                var created = new DirectorySecurity();
+                created.SetAccessRuleProtection(true, false);
+                foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) created.AddAccessRule(rule);
+                created.SetOwner(admins);
+                Directory.CreateDirectory(path, created);
             }
             var owner = Directory.GetAccessControl(path, AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
             if (!owner.Equals(system) && !owner.Equals(admins))
@@ -63,7 +66,10 @@ namespace WindowsUpgradeTool.Platform
             }
             finally
             {
-                if (!moved) DeleteFileIfExists(partial);
+                // Best effort: a dropped network mustn't replace the copy's own error with the cleanup's.
+                if (!moved)
+                    try { DeleteFileIfExists(partial); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
             }
         }
 

@@ -22,10 +22,14 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>The last run lost the device before it ended (most likely restarting for the upgrade), for the window's words.</summary>
         internal static bool LostContact { get; private set; }
+        /// <summary>The device's run started: a stop here only stops following it.</summary>
+        internal static bool Started { get; private set; }
+        /// <summary>The device's upgrade is staged and waits for its restart (its 3010 isn't the repair's).</summary>
+        internal static bool Staged { get; private set; }
 
         public static int Run(Options o, Logger log)
         {
-            LostContact = false;
+            LostContact = Started = Staged = false;
             // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
             if (!SystemProbe.IsAdmin())
             {
@@ -54,7 +58,7 @@ namespace WindowsUpgradeTool.Flows
             log.Plan(before.Concat(new[] { "Run on the device", CollectStep }).ToList());
 
             log.Step("Reach the device");
-            var reportsTo = o.ResultShare ?? ResultShare(o.Iso);
+            var reportsTo = o.ResultShare ?? ResultShare(o.Iso, log);
             if (reportsTo != null) log.Info($"The device reports its results to {reportsTo}.");
             else log.Warn("No results share set: after its restarts, the device keeps its results itself (in ProgramData\\WindowsUpgradeTool).");
             var windows = RemoteHost.WindowsFolder(computer);
@@ -64,48 +68,65 @@ namespace WindowsUpgradeTool.Flows
             var shareWork = $@"\\{computer}\{drive}$\ProgramData\WindowsUpgradeTool";
             var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
             log.Info($"{computer}: Windows in {windows}; the tool goes to {Path.Combine(deviceWork, RemoteRun.Folder)}.");
-            // The service runs the exe there as SYSTEM: only SYSTEM and Administrators may write it, as on this computer.
-            Fs.EnsureSecureDir(shareWork);
-            Fs.EnsureSecureDir(shareRemote);
-            Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
+            string deviceIso = null;
             try
             {
+                // The service runs the exe there as SYSTEM: only SYSTEM and Administrators may write it, as on this computer.
+                Fs.EnsureSecureDir(shareWork);
+                Fs.EnsureSecureDir(shareRemote);
+                // An earlier run's output would show as this one's.
+                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
+                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.OutputFile));
                 File.Copy(Paths.RunningExe, Path.Combine(shareRemote, "WindowsUpgradeTool.exe"), true);
+                if (copyIso)
+                {
+                    log.Step("Copy the ISO to the device");
+                    deviceIso = CopyIso(o.Iso, computer, Path.Combine(shareWork, "Media"), Path.Combine(deviceWork, "Media"), log);
+                }
             }
-            catch (IOException ex)
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32)
             {
-                throw new ToolException($"The tool on {computer} is in use: a remote run is still going there. ({ex.Message})", ex);
+                throw new ToolException($"The tool on {computer} is in use: a remote run is still going there.", ex);
             }
-
-            string deviceIso = null;
-            if (copyIso)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                log.Step("Copy the ISO to the device");
-                deviceIso = CopyIso(o.Iso, computer, Path.Combine(shareWork, "Media"), Path.Combine(deviceWork, "Media"), log);
+                throw new ToolException($"{computer}: {ex.Message}", ex);
             }
 
             log.Step("Run on the device");
             var args = RemoteRun.DeviceArgs(o, deviceIso);
             var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, "WindowsUpgradeTool.exe")) + " " + RemoteRun.ServiceVerb;
-            RemoteHost.Start(computer, binary, args);
-            log.Info($"Started on {computer}: WindowsUpgradeTool {RemoteRun.Join(Secrets.MaskArgs(args.ToArray()))}");
-            bool finished = Follow(computer, Path.Combine(shareRemote, RemoteRun.OutputFile), before, log);
-
-            log.Step(CollectStep);
-            var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
-            LostContact = !finished;
-            int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
-            if (finished)
+            bool finished;
+            using (var service = RemoteHost.Start(computer, binary, args))
             {
-                // The device's result is the run's; what's left is housekeeping, so it only warns.
+                Started = true;
+                log.Info($"Started on {computer}: WindowsUpgradeTool {RemoteRun.Join(Secrets.MaskArgs(args.ToArray()))}");
                 try
                 {
-                    Collect(shareWork, local, log);
-                    RemoteHost.Remove(computer);
+                    finished = Follow(computer, service, Path.Combine(shareRemote, RemoteRun.OutputFile), before, log);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+                finally
                 {
-                    log.Warn("Couldn't finish collecting from the device: " + ex.Message);
+                    // First, before the logs: the device may restart seconds after its run ends. A service still running goes
+                    // as soon as it stops.
+                    service.TryRemove(log);
+                }
+            }
+
+            log.Step(CollectStep);
+            LostContact = !finished;
+            int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
+            Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
+            if (finished)
+            {
+                // The device's result is the run's; collecting is housekeeping, so it only warns.
+                try
+                {
+                    Collect(shareWork, Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer), log);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn("Couldn't copy all the device's logs: " + ex.Message);
                 }
             }
             return code;
@@ -129,8 +150,10 @@ namespace WindowsUpgradeTool.Flows
             {
                 log.Info(existing.Exists ? $"{computer} has another {source.Name}; replacing it." : $"The ISO isn't on {computer} yet.");
                 Directory.CreateDirectory(shareMedia);
-                long needed = source.Length + 2 * Thresholds.GiB - (existing.Exists ? existing.Length : 0);
-                var free = RemoteHost.FreeBytes(shareMedia);
+                // Gone first: the copy is written whole before it replaces the file, so both would need the room.
+                if (existing.Exists) existing.Delete();
+                long needed = source.Length + 2 * Thresholds.GiB;
+                var free = RemoteHost.FreeBytes(computer, shareMedia);
                 if (free < needed)
                     throw new ToolException($"{computer} has {Text.Gb(free)} free; the ISO needs {Text.Gb(needed)}. Free up space there first.");
                 log.Info($"Copying {source.Name} ({Text.Gb(source.Length)}) to {computer}…");
@@ -165,17 +188,39 @@ namespace WindowsUpgradeTool.Flows
             return File.ReadAllLines(verified).Any(l => string.Equals(l, line, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>The result share the ISO's manifest names, or null without one.</summary>
-        private static string ResultShare(string iso)
+        /// <summary>The result share the ISO's manifest names, or null without one (or when it can't be read).</summary>
+        private static string ResultShare(string iso, Logger log)
         {
-            var manifest = MediaAccess.Beside(iso, PackageIndex.ManifestSuffix);
-            if (!File.Exists(manifest)) return null;
-            var share = Json.ReadFile<MediaManifest>(manifest).ResultShare;
-            return string.IsNullOrWhiteSpace(share) ? null : share;
+            try
+            {
+                var manifest = MediaAccess.Beside(iso, PackageIndex.ManifestSuffix);
+                if (!File.Exists(manifest)) return null;
+                var share = Json.ReadFile<MediaManifest>(manifest).ResultShare;
+                return string.IsNullOrWhiteSpace(share) ? null : share;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Detail("Couldn't read the ISO's manifest: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>The device's upgrade is prepared and waits for its restart: its state.json says so.</summary>
+        private static bool UpgradeStaged(string shareWork)
+        {
+            try
+            {
+                var state = Path.Combine(shareWork, Path.GetFileName(Paths.State));
+                return File.Exists(state) && !Json.ReadFile<FinishState>(state).Terminal;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                return false;
+            }
         }
 
         /// <summary>Echoes the device's output until its run ends. False when the device stopped answering first.</summary>
-        private static bool Follow(string computer, string output, IList<string> before, Logger log)
+        private static bool Follow(string computer, RemoteServiceControl service, string output, IList<string> before, Logger log)
         {
             long offset = 0;
             var pending = new StringBuilder();
@@ -189,7 +234,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 try
                 {
-                    bool stopped = RemoteHost.Stopped(computer);
+                    bool stopped = service.Stopped();
                     offset = Echo(output, offset, pending, before, log);
                     lastContact = DateTime.UtcNow;
                     if (stopped)

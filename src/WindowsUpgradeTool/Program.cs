@@ -186,6 +186,9 @@ namespace WindowsUpgradeTool
             if (o.Command == Command.WriteIso) return Path.Combine(DirOrRoot(Path.GetFullPath(o.Iso).TrimEnd('\\')), "write-iso.log");
             if (!SystemProbe.IsAdmin()) return Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool.log");
             Fs.EnsureSecureDir(Paths.WorkDir);
+            // A run on another device logs beside its collected logs, not in this device's own log.
+            if (o.Computer != null && RemoteRun.Computer(o.Computer) is string computer)
+                return Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer, "launcher.log");
             return Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
         }
 
