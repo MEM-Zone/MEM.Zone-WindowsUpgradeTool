@@ -329,7 +329,8 @@ namespace WindowsUpgradeTool.Gui
             PrepareWin11(Win11Fixes((_checks ?? new List<CheckResult>()).Where(c => c.Severity == Severity.Stop)));
 
         private static bool IsDeviceCommand(Command c) =>
-            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.Repair || c == Command.PrepareWin11;
+            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.Repair || c == Command.PrepareWin11
+            || c == Command.Remote;
 
         /// <summary>
         /// The main card returns. A check, scan, upgrade or firmware change that ended as expected says so there and in
@@ -363,7 +364,8 @@ namespace WindowsUpgradeTool.Gui
             bool expected = (exitCode == Core.ExitCode.Blocked && stopsShown)
                             || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null && upgradeShown);
             // The countdown keeps the card: it says when the device restarts.
-            if (expected && command != Command.Cleanup && !_restartTimer.IsEnabled) RunCard.Visibility = Visibility.Collapsed;
+            // A run on another device keeps its card: nothing on this page says how it went.
+            if (expected && command != Command.Cleanup && command != Command.Remote && !_restartTimer.IsEnabled) RunCard.Visibility = Visibility.Collapsed;
             RenderHero();
         }
 

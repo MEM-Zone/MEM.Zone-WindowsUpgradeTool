@@ -367,7 +367,7 @@
 
             <!-- While a device command runs: its steps, with the same circles as Build ISO's -->
             <StackPanel x:Name="PnlDeviceSteps" Visibility="Collapsed">
-              <TextBlock Text="Steps" Style="{StaticResource SectionHeader}"/>
+              <TextBlock x:Name="TxtStepsHeader" Text="Running on this device" Style="{StaticResource SectionHeader}"/>
               <Border Style="{StaticResource Group}">
                 <ItemsControl x:Name="LstDeviceSteps" Margin="0,-1,0,0">
                   <ItemsControl.ItemTemplate>

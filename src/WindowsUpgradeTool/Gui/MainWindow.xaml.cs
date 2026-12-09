@@ -398,7 +398,16 @@ namespace WindowsUpgradeTool.Gui
             _runIgnoredChecks = o.IgnoreFailedChecks;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
-            if (IsDeviceCommand(shown)) ClearRestart();
+            if (IsDeviceCommand(shown) && o.Computer == null) ClearRestart();
+            // The same progress screen for a run here or on another device; the page header says which (LoadDevice puts it back).
+            TxtStepsHeader.Text = o.Computer != null ? "Running on " + RemoteRun.Computer(o.Computer) : "Running on this device";
+            if (o.Computer != null)
+            {
+                TxtDeviceName.Text = RemoteRun.Computer(o.Computer);
+                TxtDeviceOs.Text = "Running remotely from " + Environment.MachineName;
+                TxtFree.Text = "";
+                ShowPage(Page.Device);
+            }
             _checksArrived = false;
             _plan = null;
             _stepIndex = -1;

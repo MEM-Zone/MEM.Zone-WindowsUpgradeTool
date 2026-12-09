@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using WindowsUpgradeTool.Core;
 
@@ -55,6 +56,20 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!RemoteRun.SplitAccount(@"CORP\", out _, out _), "no user");
             Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "PC01", "/User", "itadmin" }).Error != null, "format");
             Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/User", @"CORP\itadmin" }).Error != null, "only with /Computer");
+        }
+
+        public static void RemoteEventsRoundTrip()
+        {
+            var line = RemoteEvents.Line(new RemoteEvent { Kind = RemoteEvents.Step, Text = "Check the disk » C:\nnext", Number = 3 });
+            Assert.True(line.StartsWith(RemoteEvents.Prefix) && !line.Contains("\n"), "one line: " + line);
+            var back = RemoteEvents.Parse(line);
+            Assert.Equal("Check the disk » C:\nnext", back.Text, "text with a newline and a non-ASCII mark");
+            Assert.Equal(3, back.Number.Value);
+            var plan = RemoteEvents.Parse(RemoteEvents.Line(new RemoteEvent { Kind = RemoteEvents.Plan, Steps = new List<string> { "Open the media", "Check the device" } }));
+            Assert.Equal("Open the media,Check the device", string.Join(",", plan.Steps));
+            Assert.Equal(0, RemoteEvents.Parse(RemoteEvents.Line(new RemoteEvent { Kind = RemoteEvents.Progress, Text = "SHA-256", Number = 0 })).Number.Value, "0% isn't dropped");
+            Assert.Equal(null, RemoteEvents.Parse("Unhandled exception: boom"), "plain text stays text");
+            Assert.Equal(null, RemoteEvents.Parse(RemoteEvents.Prefix + "{\"k\":\"s\",\"t\":\"cut sh"), "a line cut short");
         }
 
         public static void RemoteRunQuotesLikeWindows()

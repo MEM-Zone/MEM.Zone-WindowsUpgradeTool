@@ -49,7 +49,10 @@ namespace WindowsUpgradeTool.Platform
                 tool.StartInfo = new ProcessStartInfo(Paths.RunningExe, RemoteRun.Join(args))
                 {
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = dir,
+                    // The tool writes its events as UTF-8 (EventSink); read in another code page, "»" came out as "¯".
+                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
                 };
+                tool.StartInfo.EnvironmentVariables[RemoteEvents.Variable] = "1";
                 var gate = new object();
                 DataReceivedEventHandler write = (s, e) =>
                 {
@@ -66,6 +69,58 @@ namespace WindowsUpgradeTool.Platform
             }
             File.WriteAllText(Path.Combine(dir, RemoteRun.ExitFile), code.ToString(CultureInfo.InvariantCulture));
             Stop();
+        }
+    }
+
+    /// <summary>
+    /// The device's side of a remote run: what the run reports goes out as RemoteEvents lines, which the launcher's window
+    /// shows with the same steps, circles and bars as a run of its own. Nobody is at the device to answer anything.
+    /// </summary>
+    internal sealed class EventSink : IUiSink
+    {
+        private readonly object _gate = new object();
+        private readonly TextWriter _out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        private string _label;
+        private int? _percent;
+
+        public bool Interactive => false;
+        public void Message(MessageLevel level, string text) => Send(new RemoteEvent { Kind = RemoteEvents.Message, Level = level.ToString(), Text = text });
+        public void Step(string name, int parts) => Send(new RemoteEvent { Kind = RemoteEvents.Step, Text = name, Number = parts == 0 ? (int?)null : parts });
+        public void Part(string what) => Send(new RemoteEvent { Kind = RemoteEvents.Part, Text = what });
+        public void Activity(DateTime? lastActiveUtc) { }
+
+        /// <summary>Only changes: hashing an ISO reports thousands of times.</summary>
+        public void Progress(string label, int? percent)
+        {
+            lock (_gate)
+            {
+                if (label == _label && percent == _percent) return;
+                _label = label;
+                _percent = percent;
+            }
+            Send(new RemoteEvent { Kind = RemoteEvents.Progress, Text = label, Number = percent });
+        }
+
+        public void EndProgress()
+        {
+            lock (_gate) _label = null;
+            Send(new RemoteEvent { Kind = RemoteEvents.EndProgress });
+        }
+
+        public bool Confirm(string question, string details) => false;
+        public string ReadSecret(string prompt) => throw new ToolException("Nobody can type at the device in a remote run: give it when starting the run.");
+        public void Plan(IList<string> steps) => Send(new RemoteEvent { Kind = RemoteEvents.Plan, Steps = steps.ToList() });
+
+        public void Checks(IList<CheckResult> checks) => Send(new RemoteEvent
+        {
+            Kind = RemoteEvents.Checks,
+            Checks = checks.Select(c => new ReadinessCheck { Id = c.Id, Severity = c.Severity.ToString(), Title = c.Title, Detail = c.Detail }).ToList(),
+        });
+
+        private void Send(RemoteEvent e)
+        {
+            var line = RemoteEvents.Line(e);
+            lock (_gate) _out.WriteLine(line);
         }
     }
 

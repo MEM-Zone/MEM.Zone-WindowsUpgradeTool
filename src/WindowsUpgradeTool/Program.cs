@@ -21,6 +21,8 @@ namespace WindowsUpgradeTool
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             // Started by the SCM for a remote run: no window, no log of its own (the tool it starts writes both).
             if (args.Length == 1 && args[0] == RemoteRun.ServiceVerb) return RemoteService.Run();
+            // The tool the remote service started: its window is the launcher's, which reads these events.
+            if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1") Ui.Sink = new EventSink();
             var o = CommandLine.Parse(args);
             bool window = args.Length == 0 ? Environment.UserInteractive : o.Error == null && UsesWindow(o);
             if (window) return RunWindow(args.Length == 0 ? null : o);

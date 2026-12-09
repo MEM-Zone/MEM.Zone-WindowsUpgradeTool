@@ -49,9 +49,9 @@ namespace WindowsUpgradeTool.Flows
         {
             var computer = RemoteRun.Computer(o.Computer);
             bool copyIso = !RemoteRun.IsShare(o.Iso);
-            log.Plan(copyIso
-                ? new[] { "Reach the device", "Copy the ISO to the device", "Run on the device", "Collect the logs" }
-                : new[] { "Reach the device", "Run on the device", "Collect the logs" });
+            // The device's own steps take "Run on the device"'s place once its plan arrives.
+            var before = copyIso ? new[] { "Reach the device", "Copy the ISO to the device" } : new[] { "Reach the device" };
+            log.Plan(before.Concat(new[] { "Run on the device", CollectStep }).ToList());
 
             log.Step("Reach the device");
             var reportsTo = o.ResultShare ?? ResultShare(o.Iso);
@@ -89,9 +89,9 @@ namespace WindowsUpgradeTool.Flows
             var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, "WindowsUpgradeTool.exe")) + " " + RemoteRun.ServiceVerb;
             RemoteHost.Start(computer, binary, args);
             log.Info($"Started on {computer}: WindowsUpgradeTool {RemoteRun.Join(Secrets.MaskArgs(args.ToArray()))}");
-            bool finished = Follow(computer, Path.Combine(shareRemote, RemoteRun.OutputFile), o.Command, log);
+            bool finished = Follow(computer, Path.Combine(shareRemote, RemoteRun.OutputFile), before, log);
 
-            log.Step("Collect the logs");
+            log.Step(CollectStep);
             var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
             LostContact = !finished;
             int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
@@ -175,7 +175,7 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>Echoes the device's output until its run ends. False when the device stopped answering first.</summary>
-        private static bool Follow(string computer, string output, Command command, Logger log)
+        private static bool Follow(string computer, string output, IList<string> before, Logger log)
         {
             long offset = 0;
             var pending = new StringBuilder();
@@ -190,11 +190,11 @@ namespace WindowsUpgradeTool.Flows
                 try
                 {
                     bool stopped = RemoteHost.Stopped(computer);
-                    offset = Echo(output, offset, pending, log);
+                    offset = Echo(output, offset, pending, before, log);
                     lastContact = DateTime.UtcNow;
                     if (stopped)
                     {
-                        if (pending.Length > 0) log.Info(pending.ToString());
+                        if (pending.Length > 0) Replay(pending.ToString(), before, log);
                         return true;
                     }
                 }
@@ -208,7 +208,7 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>Logs the whole lines added since <paramref name="offset"/>; a partial last line waits for the rest.</summary>
-        private static long Echo(string output, long offset, StringBuilder pending, Logger log)
+        private static long Echo(string output, long offset, StringBuilder pending, IList<string> before, Logger log)
         {
             if (!File.Exists(output)) return offset;
             using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -224,9 +224,41 @@ namespace WindowsUpgradeTool.Flows
             int end = text.LastIndexOf('\n');
             if (end < 0) return offset;
             foreach (var line in text.Substring(0, end).Split('\n'))
-                if (line.TrimEnd('\r').Length > 0) log.Info(line.TrimEnd('\r'));
+                if (line.TrimEnd('\r').Length > 0) Replay(line.TrimEnd('\r'), before, log);
             pending.Remove(0, end + 1);
             return offset;
+        }
+
+        private const string CollectStep = "Collect the logs";
+
+        /// <summary>What the device reported, shown as if it happened here: its steps, bars, messages and checks.</summary>
+        private static void Replay(string line, IList<string> before, Logger log)
+        {
+            var e = RemoteEvents.Parse(line);
+            if (e == null)
+            {
+                log.Info(line);
+                return;
+            }
+            switch (e.Kind)
+            {
+                case RemoteEvents.Message:
+                    if (e.Level == nameof(MessageLevel.Error)) log.Error(e.Text);
+                    else if (e.Level == nameof(MessageLevel.Warning)) log.Warn(e.Text);
+                    else if (e.Level == nameof(MessageLevel.Success)) log.Success(e.Text);
+                    else log.Info(e.Text);
+                    break;
+                case RemoteEvents.Plan: log.Plan(before.Concat(e.Steps ?? new List<string>()).Concat(new[] { CollectStep }).ToList()); break;
+                case RemoteEvents.Step: log.Step(e.Text, e.Number ?? 0); break;
+                case RemoteEvents.Part: Ui.Part(e.Text); break;
+                case RemoteEvents.Progress: Ui.Progress(e.Text, e.Number); break;
+                case RemoteEvents.EndProgress: Ui.EndProgress(); break;
+                case RemoteEvents.Checks:
+                    // As lines: the window's readiness list is this computer's.
+                    foreach (var c in e.Checks ?? new List<ReadinessCheck>())
+                        log.Info($"[{c.Severity}] {c.Title}{(string.IsNullOrEmpty(c.Detail) ? "" : " — " + c.Detail)}");
+                    break;
+            }
         }
 
         private static int ExitOf(string shareRemote, Logger log)
