@@ -183,8 +183,9 @@ Usage:
                   needs ends the run (3010): run the upgrade again after it. The long scans run once a day at most.
   /Computer       check, scan, upgrade: run on that device instead, unattended as SYSTEM, and follow it here. It needs a
                   domain-joined device with its admin shares (ADMIN$, C$), File and Printer Sharing (445), this account an
-                  administrator there, and an elevated prompt here. /ISO (and
-                  /ReflectDrivers) must be a \\server\share path the device's computer account can read. Its logs are copied
+                  administrator there, and an elevated prompt here. An ISO on this computer is copied to the device first
+                  (not again while the same one is there); one on a \\server\share is read by the device's computer account,
+                  as is /ReflectDrivers, which must be on a share. Its logs are copied
                   to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>; results after its restarts go to the
                   ISO's result share.
   /User           /Computer: connect to the device as this account (DOMAIN\user or user@domain); its password is asked

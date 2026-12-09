@@ -8,7 +8,8 @@ namespace WindowsUpgradeTool.Core
 {
     /// <summary>
     /// check, scan and upgrade on another device (/Computer): the tool is copied there over its admin share and run as SYSTEM
-    /// by a one-shot service, as PsExec does. The device reads the media from a share as its computer account.
+    /// by a one-shot service, as PsExec does. Media on a share is read by the device as its computer account; an ISO on this
+    /// computer is copied to the device first, with its manifest and ESU keys.
     /// </summary>
     public static class RemoteRun
     {
@@ -38,8 +39,9 @@ namespace WindowsUpgradeTool.Core
             var shortName = name.Split('.')[0];
             if (shortName.Equals("localhost", StringComparison.OrdinalIgnoreCase) || shortName.Equals(thisComputer, StringComparison.OrdinalIgnoreCase))
                 return "/Computer names this computer: leave it out to run here.";
-            if (!IsShare(o.Iso))
-                return "The device reads the media from a share: pass its \\\\server\\share path to /ISO (a drive letter means nothing on the device).";
+            if (string.IsNullOrWhiteSpace(o.Iso)) return "Choose the ISO.";
+            if (!IsShare(o.Iso) && !o.Iso.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
+                return "A media folder has to be on a share for the device to read it. Use an ISO, which is copied to the device.";
             if (o.ReflectDrivers != null && !IsShare(o.ReflectDrivers))
                 return "The device reads /ReflectDrivers from a share: pass its \\\\server\\share path.";
             if (o.RemoteUser != null && !SplitAccount(o.RemoteUser, out _, out _))
@@ -68,14 +70,15 @@ namespace WindowsUpgradeTool.Core
             return false;
         }
 
-        private static bool IsShare(string path) =>
+        public static bool IsShare(string path) =>
             path != null && path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)
             && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
 
         /// <summary>The command the device runs: unattended, no window, everything else as given here.</summary>
-        public static List<string> DeviceArgs(Options o)
+        /// <param name="deviceIso">Where the device finds the ISO when it was copied there; else /ISO as given.</param>
+        public static List<string> DeviceArgs(Options o, string deviceIso = null)
         {
-            var args = new List<string> { o.Command.ToString().ToLowerInvariant(), "/ISO", o.Iso };
+            var args = new List<string> { o.Command.ToString().ToLowerInvariant(), "/ISO", deviceIso ?? o.Iso };
             if (o.Target != null) args.AddRange(new[] { "/Target", o.Target.Value.ToString() });
             if (!string.IsNullOrEmpty(o.ProKey)) args.AddRange(new[] { "/ProKey", o.ProKey });
             if (!string.IsNullOrEmpty(o.TempDrive)) args.AddRange(new[] { "/TempDrive", o.TempDrive });

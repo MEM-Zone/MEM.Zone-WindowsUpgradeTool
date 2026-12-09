@@ -13,7 +13,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("PC01", RemoteRun.Computer(@"\\PC01"), "UNC-style name");
             Assert.Equal("pc01.corp.example", RemoteRun.Computer("pc01.corp.example"), "DNS name");
             Assert.Equal(null, RemoteRun.Computer("PC 01"), "no spaces");
-            Assert.True(Parse("upgrade", "/ISO", @"D:\w10.iso", "/Computer", "PC01").Error.Contains("share"), "a drive letter means nothing there");
+            Assert.Equal(null, Parse("upgrade", "/ISO", @"D:\w10.iso", "/Computer", "PC01").Error, "a local ISO is copied there");
+            Assert.True(Parse("upgrade", "/ISO", @"D:\media", "/Computer", "PC01").Error.Contains("share"), "a local folder isn't");
             Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "localhost").Error != null, "not this computer");
             Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", Environment.MachineName).Error != null, "not this computer by name");
             Assert.True(Parse("repair", "/Computer", "PC01").Error != null, "check, scan and upgrade only");
@@ -29,6 +30,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(@"upgrade /ISO \\srv\deploy\w11.iso /Target Win11 /ProKey QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT /SkipChecks /IgnoreFailedChecks /NoRestart /Yes /Silent",
                 string.Join(" ", args));
             Assert.True(!args.Contains("/Computer"), "the device runs it itself");
+            Assert.Equal(@"C:\ProgramData\WindowsUpgradeTool\Media\w11.iso", RemoteRun.DeviceArgs(o, @"C:\ProgramData\WindowsUpgradeTool\Media\w11.iso")[2],
+                "a copied ISO is read where it was put");
             var parsed = CommandLine.Parse(args.ToArray());
             Assert.Equal(null, parsed.Error, "the device parses it");
             Assert.Equal(null, parsed.Computer, "no loop");

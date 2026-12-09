@@ -85,6 +85,16 @@ namespace WindowsUpgradeTool.Platform
             using (token) return WindowsIdentity.RunImpersonated(token, work);
         }
 
+        /// <summary>Free bytes on the volume of a path on another computer (its admin share).</summary>
+        public static long FreeBytes(string uncPath)
+        {
+            if (!GetDiskFreeSpaceEx(uncPath, out var free, out _, out _)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return (long)free;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool GetDiskFreeSpaceEx(string directory, out ulong freeBytesAvailable, out ulong totalBytes, out ulong totalFreeBytes);
+
         private const int Logon32LogonNewCredentials = 9, Logon32ProviderWinnt50 = 3;
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

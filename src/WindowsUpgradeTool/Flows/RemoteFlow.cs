@@ -47,7 +47,10 @@ namespace WindowsUpgradeTool.Flows
         private static int RunAs(Options o, Logger log)
         {
             var computer = RemoteRun.Computer(o.Computer);
-            log.Plan(new[] { "Reach the device", "Run on the device", "Collect the logs" });
+            bool copyIso = !RemoteRun.IsShare(o.Iso);
+            log.Plan(copyIso
+                ? new[] { "Reach the device", "Copy the ISO to the device", "Run on the device", "Collect the logs" }
+                : new[] { "Reach the device", "Run on the device", "Collect the logs" });
 
             log.Step("Reach the device");
             if (ResultShare(o.Iso) == null)
@@ -72,8 +75,15 @@ namespace WindowsUpgradeTool.Flows
                 throw new ToolException($"The tool on {computer} is in use: a remote run is still going there. ({ex.Message})", ex);
             }
 
+            string deviceIso = null;
+            if (copyIso)
+            {
+                log.Step("Copy the ISO to the device");
+                deviceIso = CopyIso(o.Iso, computer, Path.Combine(shareWork, "Media"), Path.Combine(deviceWork, "Media"), log);
+            }
+
             log.Step("Run on the device");
-            var args = RemoteRun.DeviceArgs(o);
+            var args = RemoteRun.DeviceArgs(o, deviceIso);
             var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, "WindowsUpgradeTool.exe")) + " " + RemoteRun.ServiceVerb;
             RemoteHost.Start(computer, binary, args);
             log.Info($"Started on {computer}: WindowsUpgradeTool {RemoteRun.Join(Secrets.MaskArgs(args.ToArray()))}");
@@ -97,6 +107,41 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
             return code;
+        }
+
+        /// <summary>
+        /// The ISO with its manifest and ESU keys into the device's Media folder, where the device keeps its own copy of a share
+        /// ISO: the finished upgrade or cleanup there removes it. Already there with the same size and date, it isn't copied again;
+        /// the device's run checks its SHA-256 against the manifest. Returns the ISO's path as the device sees it.
+        /// </summary>
+        private static string CopyIso(string iso, string computer, string shareMedia, string deviceMedia, Logger log)
+        {
+            var source = new FileInfo(iso);
+            if (!source.Exists) throw new ToolException($"{iso} isn't there.");
+            var target = Path.Combine(shareMedia, source.Name);
+            var existing = new FileInfo(target);
+            if (existing.Exists && existing.Length == source.Length && existing.LastWriteTimeUtc == source.LastWriteTimeUtc)
+                log.Info($"The ISO is already on {computer}; not copying it again.");
+            else
+            {
+                Directory.CreateDirectory(shareMedia);
+                long needed = source.Length + 2 * Thresholds.GiB - (existing.Exists ? existing.Length : 0);
+                var free = RemoteHost.FreeBytes(shareMedia);
+                if (free < needed)
+                    throw new ToolException($"{computer} has {Text.Gb(free)} free; the ISO needs {Text.Gb(needed)}. Free up space there first.");
+                log.Info($"Copying {source.Name} ({Text.Gb(source.Length)}) to {computer}…");
+                Fs.CopyFile(iso, target, pct => Ui.Progress("Copying the ISO to " + computer, pct));
+                Ui.EndProgress();
+            }
+            // What the device reads beside the ISO: its hash and result share, and the ESU keys. Missing ones stay missing.
+            foreach (var suffix in new[] { PackageIndex.ManifestSuffix, PackageIndex.EsuSuffix })
+            {
+                var beside = MediaAccess.Beside(iso, suffix);
+                var copy = Path.Combine(shareMedia, source.Name + suffix);
+                if (File.Exists(beside)) File.Copy(beside, copy, true);
+                else Fs.DeleteFileIfExists(copy);
+            }
+            return Path.Combine(deviceMedia, source.Name);
         }
 
         /// <summary>The result share the ISO's manifest names, or null without one.</summary>

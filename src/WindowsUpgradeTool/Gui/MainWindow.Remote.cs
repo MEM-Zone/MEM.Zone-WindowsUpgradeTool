@@ -15,15 +15,11 @@ namespace WindowsUpgradeTool.Gui
         /// </summary>
         private void BtnRemote_Click(object sender, RoutedEventArgs e)
         {
-            string ShareMedia(bool win11)
-            {
-                var media = win11 ? _mediaWin11 : _mediaWin10;
-                return media != null && media.StartsWith(@"\\", System.StringComparison.Ordinal) ? media : "";
-            }
+            string MediaFor(bool win11) => (win11 ? _mediaWin11 : _mediaWin10) ?? "";
             var computer = new TextBox { Width = 260, Text = _remoteComputer ?? "" };
             var target = new ComboBox { Width = 260, ItemsSource = new[] { "Windows 10 22H2", "Windows 11 26H2" }, SelectedIndex = _win11 ? 1 : 0 };
-            var media = new TextBox { Width = 260, Text = ShareMedia(_win11) };
-            target.SelectionChanged += (s, a) => media.Text = ShareMedia(target.SelectedIndex == 1);
+            var media = new TextBox { Width = 260, Text = MediaFor(_win11) };
+            target.SelectionChanged += (s, a) => media.Text = MediaFor(target.SelectedIndex == 1);
             var key = new PasswordBox { Width = 260 };
             var account = new TextBox { Width = 260, Text = _remoteAccount ?? "" };
             var password = new PasswordBox { Width = 260 };
@@ -34,7 +30,7 @@ namespace WindowsUpgradeTool.Gui
             var fields = new StackPanel();
             fields.Children.Add(SheetWindow.Field("Computer", computer, true));
             fields.Children.Add(SheetWindow.Field("Windows", target, false));
-            fields.Children.Add(SheetWindow.Field("ISO on a share", media, false));
+            fields.Children.Add(SheetWindow.Field("ISO", media, false));
             fields.Children.Add(SheetWindow.Field("Pro key (Home only)", key, false));
             var signIn = new StackPanel();
             signIn.Children.Add(SheetWindow.Field("Connect as", account, true));
@@ -51,7 +47,8 @@ namespace WindowsUpgradeTool.Gui
             body.Children.Add(new Border { Height = 12 });
             body.Children.Add(SheetWindow.Group(choices));
             body.Children.Add(SheetWindow.Note("The device has to be in the domain with file sharing on, and you an administrator on it. " +
-                                               "Nobody is asked anything there; its logs are copied here when it's done."));
+                                               "Nobody is asked anything there; its logs are copied here when it's done. " +
+                                               "An ISO on this computer is copied to the device first (once); one on a share is read there."));
 
             Options run = null;
             string Validate()
@@ -72,7 +69,7 @@ namespace WindowsUpgradeTool.Gui
                 };
                 if (run.RemoteUser != null && run.RemotePassword.Length == 0) return "Enter the password for " + run.RemoteUser + ".";
                 if (run.Computer.Length == 0) return "Enter the device's name.";
-                if (run.Iso.Length == 0) return "Enter the ISO's \\\\server\\share path.";
+                if (run.Iso.Length == 0) return "Choose the ISO on This Device first, or enter its path.";
                 return CommandLine.Validate(run);
             }
             if (!SheetWindow.Ask(this, "Upgrade another device", null, "Start", body: body, validate: Validate)) return;
