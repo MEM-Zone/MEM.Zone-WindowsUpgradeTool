@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace WindowsUpgradeTool.Core
+{
+    /// <summary>
+    /// check, scan and upgrade on another device (/Computer): the tool is copied there over its admin share and run as SYSTEM
+    /// by a one-shot service, as PsExec does. The device reads the media from a share as its computer account.
+    /// </summary>
+    public static class RemoteRun
+    {
+        public const string ServiceName = "WindowsUpgradeToolRemote";
+        public const string ServiceVerb = "remote-service";
+        /// <summary>Under the device's ProgramData\WindowsUpgradeTool: the tool's copy, its console output and exit code.</summary>
+        public const string Folder = "Remote";
+        public const string OutputFile = "run.log";
+        public const string ExitFile = "exit.txt";
+
+        private static readonly Regex HostName = new Regex(@"^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9-]{1,63})*$");
+
+        /// <summary>The name as given, without leading backslashes; null when it isn't a computer name.</summary>
+        public static string Computer(string value)
+        {
+            var name = (value ?? "").Trim().TrimStart('\\');
+            return HostName.IsMatch(name) ? name : null;
+        }
+
+        /// <summary>Why the run can't go to the device, or null.</summary>
+        public static string Problem(Options o, string thisComputer)
+        {
+            if (o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade)
+                return "/Computer applies to check, scan and upgrade.";
+            var name = Computer(o.Computer);
+            if (name == null) return $"'{o.Computer}' isn't a computer name.";
+            var shortName = name.Split('.')[0];
+            if (shortName.Equals("localhost", StringComparison.OrdinalIgnoreCase) || shortName.Equals(thisComputer, StringComparison.OrdinalIgnoreCase))
+                return "/Computer names this computer: leave it out to run here.";
+            if (!IsShare(o.Iso))
+                return "The device reads the media from a share: pass its \\\\server\\share path to /ISO (a drive letter means nothing on the device).";
+            if (o.ReflectDrivers != null && !IsShare(o.ReflectDrivers))
+                return "The device reads /ReflectDrivers from a share: pass its \\\\server\\share path.";
+            return null;
+        }
+
+        private static bool IsShare(string path) =>
+            path != null && path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)
+            && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
+
+        /// <summary>The command the device runs: unattended, no window, everything else as given here.</summary>
+        public static List<string> DeviceArgs(Options o)
+        {
+            var args = new List<string> { o.Command.ToString().ToLowerInvariant(), "/ISO", o.Iso };
+            if (o.Target != null) args.AddRange(new[] { "/Target", o.Target.Value.ToString() });
+            if (!string.IsNullOrEmpty(o.ProKey)) args.AddRange(new[] { "/ProKey", o.ProKey });
+            if (!string.IsNullOrEmpty(o.TempDrive)) args.AddRange(new[] { "/TempDrive", o.TempDrive });
+            if (!string.IsNullOrEmpty(o.ReflectDrivers)) args.AddRange(new[] { "/ReflectDrivers", o.ReflectDrivers });
+            if (o.IgnoreWarnings) args.Add("/IgnoreWarnings");
+            if (o.SkipChecks) args.Add("/SkipChecks");
+            if (o.ForceCheck) args.Add("/ForceCheck");
+            if (o.IgnoreFailedChecks) args.Add("/IgnoreFailedChecks");
+            if (o.SkipRepair) args.Add("/SkipRepair");
+            if (o.NoRestart) args.Add("/NoRestart");
+            args.AddRange(new[] { "/Yes", "/Silent" });
+            return args;
+        }
+
+        /// <summary>The service's start arguments without the service name, which the SCM may put first.</summary>
+        public static string[] StartArgs(string[] args) =>
+            args.Length > 0 && args[0].Equals(ServiceName, StringComparison.OrdinalIgnoreCase) ? args.Skip(1).ToArray() : args;
+
+        /// <summary>A command line that CommandLineToArgvW (and .NET's Main) splits back into <paramref name="args"/>.</summary>
+        public static string Join(IEnumerable<string> args) => string.Join(" ", args.Select(Quote));
+
+        public static string Quote(string arg)
+        {
+            if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '\n', '\v', '"' }) < 0) return arg;
+            var sb = new StringBuilder("\"");
+            int slashes = 0;
+            foreach (var c in arg)
+            {
+                if (c == '\\') { slashes++; continue; }
+                // Backslashes before a quote are doubled, and the quote escaped.
+                sb.Append('\\', c == '"' ? slashes * 2 + 1 : slashes);
+                slashes = 0;
+                sb.Append(c);
+            }
+            // Before the closing quote, backslashes are doubled.
+            sb.Append('\\', slashes * 2);
+            return sb.Append('"').ToString();
+        }
+    }
+}

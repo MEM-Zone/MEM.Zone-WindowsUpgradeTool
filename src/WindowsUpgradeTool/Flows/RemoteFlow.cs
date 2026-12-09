@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading;
+using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Platform;
+
+namespace WindowsUpgradeTool.Flows
+{
+    /// <summary>
+    /// check, scan or upgrade on another device (/Computer): copies the tool to its ProgramData over the admin share, starts
+    /// it there as SYSTEM through a one-shot service, shows its output here as it comes, and copies its logs to this computer.
+    /// </summary>
+    internal static class RemoteFlow
+    {
+        private static readonly TimeSpan Poll = TimeSpan.FromSeconds(2);
+        /// <summary>No answer for this long while an upgrade runs: the device is restarting for it.</summary>
+        private static readonly TimeSpan GiveUp = TimeSpan.FromMinutes(3);
+
+        public static int Run(Options o, Logger log)
+        {
+            var computer = RemoteRun.Computer(o.Computer);
+            log.Plan(new[] { "Reach the device", "Run on the device", "Collect the logs" });
+
+            log.Step("Reach the device");
+            var windows = RemoteHost.WindowsFolder(computer);
+            var drive = windows.Substring(0, 1);
+            // ProgramData\WindowsUpgradeTool on the device, as the device and as this computer see it.
+            var deviceWork = $@"{drive}:\ProgramData\WindowsUpgradeTool";
+            var shareWork = $@"\\{computer}\{drive}$\ProgramData\WindowsUpgradeTool";
+            var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
+            log.Info($"{computer}: Windows in {windows}; the tool goes to {Path.Combine(deviceWork, RemoteRun.Folder)}.");
+            Directory.CreateDirectory(shareRemote);
+            Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
+            try
+            {
+                File.Copy(Paths.RunningExe, Path.Combine(shareRemote, "WindowsUpgradeTool.exe"), true);
+            }
+            catch (IOException ex)
+            {
+                throw new ToolException($"The tool on {computer} is in use: a remote run is still going there. ({ex.Message})", ex);
+            }
+
+            log.Step("Run on the device");
+            var args = RemoteRun.DeviceArgs(o);
+            var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, "WindowsUpgradeTool.exe")) + " " + RemoteRun.ServiceVerb;
+            RemoteHost.Start(computer, binary, args);
+            log.Info($"Started on {computer}: WindowsUpgradeTool {RemoteRun.Join(Secrets.MaskArgs(args.ToArray()))}");
+            bool finished = Follow(computer, Path.Combine(shareRemote, RemoteRun.OutputFile), o.Command, log);
+
+            log.Step("Collect the logs");
+            var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
+            int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
+            if (finished)
+            {
+                Collect(shareWork, local, log);
+                RemoteHost.Remove(computer);
+            }
+            return code;
+        }
+
+        /// <summary>Echoes the device's output until its run ends. False when the device stopped answering first.</summary>
+        private static bool Follow(string computer, string output, Command command, Logger log)
+        {
+            long offset = 0;
+            var pending = new StringBuilder();
+            var lastContact = DateTime.UtcNow;
+            while (true)
+            {
+                if (Cancellation.Requested)
+                {
+                    log.Warn($"Stopped following {computer}; the run goes on there. Its logs stay in its ProgramData\\WindowsUpgradeTool.");
+                    throw new OperationCanceledException();
+                }
+                try
+                {
+                    bool stopped = RemoteHost.Stopped(computer);
+                    offset = Echo(output, offset, pending, log);
+                    lastContact = DateTime.UtcNow;
+                    if (stopped)
+                    {
+                        if (pending.Length > 0) log.Info(pending.ToString());
+                        return true;
+                    }
+                }
+                catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Detail($"{computer}: {ex.Message}");
+                    if (DateTime.UtcNow - lastContact > GiveUp) return false;
+                }
+                Thread.Sleep(Poll);
+            }
+        }
+
+        /// <summary>Logs the whole lines added since <paramref name="offset"/>; a partial last line waits for the rest.</summary>
+        private static long Echo(string output, long offset, StringBuilder pending, Logger log)
+        {
+            if (!File.Exists(output)) return offset;
+            using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (stream.Length <= offset) return stream.Length < offset ? 0 : offset;
+                stream.Seek(offset, SeekOrigin.Begin);
+                var bytes = new byte[stream.Length - offset];
+                int read = stream.Read(bytes, 0, bytes.Length);
+                pending.Append(Encoding.UTF8.GetString(bytes, 0, read));
+                offset += read;
+            }
+            var text = pending.ToString();
+            int end = text.LastIndexOf('\n');
+            if (end < 0) return offset;
+            foreach (var line in text.Substring(0, end).Split('\n'))
+                if (line.TrimEnd('\r').Length > 0) log.Info(line.TrimEnd('\r'));
+            pending.Remove(0, end + 1);
+            return offset;
+        }
+
+        private static int ExitOf(string shareRemote, Logger log)
+        {
+            var file = Path.Combine(shareRemote, RemoteRun.ExitFile);
+            if (File.Exists(file) && int.TryParse(File.ReadAllText(file).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var code))
+            {
+                log.Info($"The device's run ended with {code}.");
+                return code;
+            }
+            log.Error($"The tool on the device stopped without an exit code; see {RemoteRun.OutputFile} in the collected logs.");
+            return ExitCode.Error;
+        }
+
+        private static int Lost(Command command, Logger log)
+        {
+            if (command == Command.Upgrade)
+            {
+                log.Warn("The device stopped answering: it's most likely restarting for the upgrade, which goes on there. " +
+                         "Its result reaches the ISO's result share after its restarts; run the upgrade's check again to collect its logs.");
+                return ExitCode.RestartRequired;
+            }
+            log.Error("The device stopped answering before its run ended. Its logs stay in its ProgramData\\WindowsUpgradeTool.");
+            return ExitCode.Error;
+        }
+
+        /// <summary>The device's logs, results and console output, flat in this computer's Remote\&lt;name&gt; folder.</summary>
+        private static void Collect(string shareWork, string local, Logger log)
+        {
+            Directory.CreateDirectory(local);
+            var logs = Path.Combine(shareWork, "Logs");
+            if (Directory.Exists(logs))
+                foreach (var file in Directory.GetFiles(logs, "*", SearchOption.AllDirectories))
+                    File.Copy(file, Path.Combine(local, LogNames.Flat(file.Substring(logs.Length + 1))), true);
+            // Without a result share in the ISO's manifest, the device's tool writes Results beside itself.
+            var results = Path.Combine(shareWork, RemoteRun.Folder, "Results");
+            if (Directory.Exists(results))
+                foreach (var file in Directory.GetFiles(results, "*", SearchOption.AllDirectories))
+                    File.Copy(file, Path.Combine(local, Path.GetFileName(file)), true);
+            foreach (var name in new[] { "readiness.json", "result.json", Path.Combine(RemoteRun.Folder, RemoteRun.OutputFile) })
+            {
+                var file = Path.Combine(shareWork, name);
+                if (File.Exists(file)) File.Copy(file, Path.Combine(local, Path.GetFileName(file)), true);
+            }
+            log.Success("Logs copied to " + local);
+        }
+    }
+}

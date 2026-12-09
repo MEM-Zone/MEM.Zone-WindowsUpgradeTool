@@ -1,0 +1,50 @@
+using System;
+using System.Linq;
+using WindowsUpgradeTool.Core;
+
+namespace WindowsUpgradeTool.Tests
+{
+    public static partial class Tests
+    {
+        public static void RemoteRunNeedsAShareAndAnotherComputer()
+        {
+            Options Parse(params string[] args) => CommandLine.Parse(args);
+            Assert.Equal(null, Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "PC01").Error, "share and device");
+            Assert.Equal("PC01", RemoteRun.Computer(@"\\PC01"), "UNC-style name");
+            Assert.Equal("pc01.corp.example", RemoteRun.Computer("pc01.corp.example"), "DNS name");
+            Assert.Equal(null, RemoteRun.Computer("PC 01"), "no spaces");
+            Assert.True(Parse("upgrade", "/ISO", @"D:\w10.iso", "/Computer", "PC01").Error.Contains("share"), "a drive letter means nothing there");
+            Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "localhost").Error != null, "not this computer");
+            Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", Environment.MachineName).Error != null, "not this computer by name");
+            Assert.True(Parse("repair", "/Computer", "PC01").Error != null, "check, scan and upgrade only");
+            Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/ReflectDrivers", @"C:\drivers", "/Computer", "PC01").Error != null,
+                "drivers from a share too");
+        }
+
+        public static void RemoteRunPassesTheOptionsUnattended()
+        {
+            var o = CommandLine.Parse(new[] { "upgrade", "/ISO", @"\\srv\deploy\w11.iso", "/Target", "Win11", "/ProKey", "QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT",
+                "/SkipChecks", "/IgnoreFailedChecks", "/NoRestart", "/Computer", "PC01" });
+            var args = RemoteRun.DeviceArgs(o);
+            Assert.Equal(@"upgrade /ISO \\srv\deploy\w11.iso /Target Win11 /ProKey QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT /SkipChecks /IgnoreFailedChecks /NoRestart /Yes /Silent",
+                string.Join(" ", args));
+            Assert.True(!args.Contains("/Computer"), "the device runs it itself");
+            var parsed = CommandLine.Parse(args.ToArray());
+            Assert.Equal(null, parsed.Error, "the device parses it");
+            Assert.Equal(null, parsed.Computer, "no loop");
+            Assert.True(!RemoteRun.Join(Secrets.MaskArgs(args.ToArray())).Contains("WWWWW"), "the key stays out of the launcher's log");
+            Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { RemoteRun.ServiceName, "check" })), "the SCM's name goes");
+            Assert.Equal("check", string.Join(",", RemoteRun.StartArgs(new[] { "check" })), "already without it");
+        }
+
+        public static void RemoteRunQuotesLikeWindows()
+        {
+            Assert.Equal(@"\\srv\share\a.iso", RemoteRun.Quote(@"\\srv\share\a.iso"), "nothing to quote");
+            Assert.Equal("\"\"", RemoteRun.Quote(""), "empty");
+            Assert.Equal("\"a b\"", RemoteRun.Quote("a b"), "space");
+            Assert.Equal("\"C:\\Program Files\\\\\"", RemoteRun.Quote(@"C:\Program Files\"), "trailing backslash doubled");
+            Assert.Equal("\"say \\\"hi\\\"\"", RemoteRun.Quote("say \"hi\""), "quotes escaped");
+            Assert.Equal("\"a\\\\\\\"b\"", RemoteRun.Quote("a\\\"b"), "backslash before a quote");
+        }
+    }
+}

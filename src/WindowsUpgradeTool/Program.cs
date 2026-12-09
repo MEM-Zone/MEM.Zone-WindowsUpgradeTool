@@ -19,6 +19,8 @@ namespace WindowsUpgradeTool
         private static int Main(string[] args)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            // Started by the SCM for a remote run: no window, no log of its own (the tool it starts writes both).
+            if (args.Length == 1 && args[0] == RemoteRun.ServiceVerb) return RemoteService.Run();
             var o = CommandLine.Parse(args);
             bool window = args.Length == 0 ? Environment.UserInteractive : o.Error == null && UsesWindow(o);
             if (window) return RunWindow(args.Length == 0 ? null : o);
@@ -79,7 +81,7 @@ namespace WindowsUpgradeTool
         /// </summary>
         private static bool UsesWindow(Options o)
         {
-            if (o.Silent || !Environment.UserInteractive) return false;
+            if (o.Silent || !Environment.UserInteractive || o.Computer != null) return false;
             switch (o.Command)
             {
                 case Command.Check:
@@ -106,6 +108,7 @@ namespace WindowsUpgradeTool
             using (new KeepAwake())
             try
             {
+                if (o.Computer != null) return RemoteFlow.Run(o, log);
                 if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) PrereqFlow.RenewBitLockerAfterConversion(log);
                 switch (o.Command)
                 {
