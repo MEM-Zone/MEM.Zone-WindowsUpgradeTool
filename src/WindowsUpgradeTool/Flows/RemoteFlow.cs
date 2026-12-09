@@ -19,8 +19,12 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>No answer for this long while an upgrade runs: the device is restarting for it.</summary>
         private static readonly TimeSpan GiveUp = TimeSpan.FromMinutes(3);
 
+        /// <summary>The last run lost the device before it ended (most likely restarting for the upgrade), for the window's words.</summary>
+        internal static bool LostContact { get; private set; }
+
         public static int Run(Options o, Logger log)
         {
+            LostContact = false;
             // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
             if (!SystemProbe.IsAdmin())
             {
@@ -62,6 +66,7 @@ namespace WindowsUpgradeTool.Flows
 
             log.Step("Collect the logs");
             var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
+            LostContact = !finished;
             int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
             if (finished)
             {

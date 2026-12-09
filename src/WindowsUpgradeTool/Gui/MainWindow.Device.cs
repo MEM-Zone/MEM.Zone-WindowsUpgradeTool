@@ -21,6 +21,8 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The operator's target for this device: Windows 10 22H2 + ESU (the default) or Windows 11 26H2. Each keeps its own media.</summary>
         private bool _win11;
         private PrereqFix _pendingFix;
+        /// <summary>The running (or last) upgrade ignored failed checks.</summary>
+        private bool _runIgnoredChecks;
         /// <summary>Free Up Space started from a failed check: what failed is checked again when it's done.</summary>
         private List<string> _recheckAfterCleanup;
         private string _mediaWin10;
@@ -283,7 +285,7 @@ namespace WindowsUpgradeTool.Gui
             BtnUpgrade.Visibility = Show(before && _media != null && (other.Count > 0 || firmware == PrereqFix.None));
             BtnUpgrade.IsEnabled = !_busy && other.Count == 0;
             BtnPrepare.Visibility = Show(before && _media != null && other.Count == 0 && firmware != PrereqFix.None);
-            BtnIgnoreChecks.Visibility = Show(before && _media != null && other.Count > 0 && other.All(c => PreflightReport.Ignorable(c.Id)));
+            BtnIgnoreChecks.Visibility = Show(before && _media != null && stops.Count > 0 && stops.All(c => PreflightReport.Ignorable(c.Id)));
             BtnIgnoreChecks.IsEnabled = !_busy;
             BtnPrepare.IsEnabled = !_busy;
             BtnRestartNow.Visibility = Show(restart && !_restarting);
@@ -532,15 +534,18 @@ namespace WindowsUpgradeTool.Gui
             UpdateGate();
         }
 
-        /// <summary>The ids of the checks that failed or warned in the current result; null when there are none or it's stale.</summary>
+        /// <summary>
+        /// The ids of the checks that failed in the current result; null when none did or it's stale. Not warnings: most
+        /// (antivirus, KMS, Windows 11 capable) don't change, and re-reading them is nearly the whole check.
+        /// </summary>
         private List<string> FailedChecks()
         {
             if (_checks == null || _checksStale) return null;
-            var ids = _checks.Where(c => c.Severity == Severity.Stop || c.Severity == Severity.Warn).Select(c => c.Id).Distinct().ToList();
+            var ids = _checks.Where(c => c.Severity == Severity.Stop).Select(c => c.Id).Distinct().ToList();
             return ids.Count > 0 ? ids : null;
         }
 
-        /// <summary>Only what failed or warned is checked again; Check under device tools checks everything.</summary>
+        /// <summary>Only what failed is checked again; Check under device tools checks everything.</summary>
         private void BtnCheckOnly_Click(object sender, RoutedEventArgs e) => CheckFailedAgain(FailedChecks());
 
         private void CheckFailedAgain(List<string> failed)
@@ -551,7 +556,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnIgnoreChecks_Click(object sender, RoutedEventArgs e)
         {
-            var failed = _checks.Where(c => c.Severity == Severity.Stop).Select(c => CheckWords.For(c).Title).ToList();
+            var failed = _checks.Where(c => c.Severity == Severity.Stop && PreflightReport.Ignorable(c.Id)).Select(c => CheckWords.For(c).Title).ToList();
             if (!SheetWindow.Ask(this, "Upgrade anyway?",
                     "These checks failed: " + string.Join("; ", failed) + $". The upgrade may fail because of {(failed.Count == 1 ? "it" : "them")}.",
                     "Upgrade Anyway", SheetRole.Destructive, Glyph("GlyphWarning")))
@@ -588,7 +593,8 @@ namespace WindowsUpgradeTool.Gui
                 ChkSkipChecks.IsChecked = false;
             }
             // A stopped or blocked upgrade changed nothing: its check still describes the device. Checks from an earlier run do not.
-            _checksStale = !_checksArrived
+            // Ignored checks came back as warnings: the page mustn't read them as a pass.
+            _checksStale = !_checksArrived || _runIgnoredChecks
                            || (command == Command.Upgrade && exitCode != Core.ExitCode.Cancelled && exitCode != Core.ExitCode.Blocked);
             ShowScan(ReadReadiness());
             RenderSummary();
@@ -610,15 +616,18 @@ namespace WindowsUpgradeTool.Gui
         private void BtnUpgrade_Click(object sender, RoutedEventArgs e) => RunDevice(Command.Upgrade, null);
 
 
-        private void BtnFreeUpSpace_Click(object sender, RoutedEventArgs e) => FreeUpSpace();
+        private void BtnFreeUpSpace_Click(object sender, RoutedEventArgs e) => FreeUpSpace(null);
 
         /// <summary>Windows' own cleanup and a component store repair: long, and it removes files, so it asks first.</summary>
-        private void FreeUpSpace()
+        /// <param name="recheckAfter">From a failed check: these are checked again when it's done.</param>
+        private void FreeUpSpace(List<string> recheckAfter)
         {
-            if (SheetWindow.Ask(this, "Free up space on C:?",
+            if (!SheetWindow.Ask(this, "Free up space on C:?",
                     "Runs Disk Cleanup's safe set (temporary files, update leftovers, error reports), checks and repairs the Windows component store and cleans it up. It can take 30 minutes or more. The previous Windows, when one is kept, isn't touched.",
                     "Free Up Space", glyph: Glyph("GlyphInfo")))
-                Start(new Options { Command = Command.Cleanup });
+                return;
+            _recheckAfterCleanup = recheckAfter;
+            Start(new Options { Command = Command.Cleanup });
         }
 
         private void BtnRepair_Click(object sender, RoutedEventArgs e)
@@ -657,10 +666,7 @@ namespace WindowsUpgradeTool.Gui
         {
             switch ((sender as Button)?.Tag as CheckFix? ?? CheckFix.None)
             {
-                case CheckFix.FreeUpSpace:
-                    _recheckAfterCleanup = FailedChecks();
-                    FreeUpSpace();
-                    break;
+                case CheckFix.FreeUpSpace: FreeUpSpace(FailedChecks()); break;
                 case CheckFix.Restart: RestartNow(); break;
                 case CheckFix.CheckAgain: CheckFailedAgain(FailedChecks()); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;

@@ -395,6 +395,7 @@ namespace WindowsUpgradeTool.Gui
             // A run on another device is the window's own kind: this device's page and story stay as they are.
             var shown = o.Computer != null ? Command.Remote : o.Command;
             _runCommand = shown;
+            _runIgnoredChecks = o.IgnoreFailedChecks;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
             if (IsDeviceCommand(shown)) ClearRestart();
@@ -493,6 +494,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.BootStick: return "The stick may be half written: make it again before using it.";
                 case Command.Stick: return "The copy on the stick may be incomplete: copy it again before using it.";
                 case Command.Share: return "The folder may be half copied or not shared yet: create the share again.";
+                case Command.Remote: return "Only following it here stopped: the upgrade goes on on the device, and its logs stay there.";
                 default: return "See the details for what was done before it stopped.";
             }
         }
@@ -512,9 +514,13 @@ namespace WindowsUpgradeTool.Gui
                     {
                         glyph = "GlyphAction"; title = "Restart, then upgrade again"; detail = "The repairs before Setup need a restart; the upgrade hasn't started.";
                     }
-                    else if (command == Command.Remote)
+                    else if (command == Command.Remote && Flows.RemoteFlow.LostContact)
                     {
                         glyph = "GlyphPassed"; title = "The device is restarting"; detail = _lastProblem ?? "";
+                    }
+                    else if (command == Command.Remote)
+                    {
+                        glyph = "GlyphAction"; title = "The device needs a restart"; detail = "Restart it, then start the upgrade again if it hasn't started.";
                     }
                     else
                     {
