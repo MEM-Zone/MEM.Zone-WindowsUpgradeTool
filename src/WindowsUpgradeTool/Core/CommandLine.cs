@@ -192,7 +192,8 @@ Usage:
                   (not again while the same one is there); one on a \\server\share is read by the device's computer account,
                   as is /ReflectDrivers, which must be on a share. Its logs are copied
                   to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>; results after its restarts go to the
-                  ISO's result share.
+                  ISO's result share. When its upgrade is staged, it offers to restart the device now, with a 2-minute
+                  warning to whoever is signed in there; with /Yes the device restarts by its own policy.
   /User           /Computer: connect to the device as this account (DOMAIN\user or user@domain); its password is asked
                   for. Like runas /netonly: only the connection to the device uses it. It must be an administrator there.
   /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).

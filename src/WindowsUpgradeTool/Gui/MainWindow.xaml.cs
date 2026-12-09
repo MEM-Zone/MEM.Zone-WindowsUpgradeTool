@@ -1110,6 +1110,9 @@ namespace WindowsUpgradeTool.Gui
         bool IUiSink.Confirm(string question, string details) => Dispatcher.Invoke(() =>
             details == null && _runCommand == Command.Upgrade && question.StartsWith(UpgradeRestartQuestion, StringComparison.Ordinal)
                 ? OfferUpgradeRestart(question)
+            // A restart with what it means, as a message: the remote run's offer to restart its device.
+            : details != null && question.StartsWith("Restart", StringComparison.Ordinal)
+                ? SheetWindow.Ask(this, question, details, "Restart", glyph: Glyph("GlyphWarning"), cancel: "Not Now")
             : details == null
                 ? SheetWindow.Ask(this, question, null, question.StartsWith("Restart", StringComparison.Ordinal) ? "Restart" : "Continue",
                     glyph: Glyph(question.StartsWith("Restart", StringComparison.Ordinal) ? "GlyphWarning" : "GlyphInfo"), cancel: "Not Now")

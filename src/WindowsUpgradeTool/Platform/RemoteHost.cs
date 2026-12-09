@@ -186,6 +186,25 @@ namespace WindowsUpgradeTool.Platform
             using (token) return WindowsIdentity.RunImpersonated(token, work);
         }
 
+        /// <summary>
+        /// Restarts the device after <paramref name="seconds"/>, showing <paramref name="message"/> to whoever is signed in
+        /// there (InitiateSystemShutdownEx, as shutdown /m does). A restart already on its way counts as done.
+        /// </summary>
+        public static void Restart(string computer, int seconds, string message)
+        {
+            // Planned, operating system, upgrade.
+            const uint reason = 0x80000000 | 0x00020000 | 0x00000003;
+            if (InitiateSystemShutdownEx(computer, message, (uint)seconds, true, true, reason)) return;
+            int error = Marshal.GetLastWin32Error();
+            // 1115: a shutdown is in progress; 1190: one is already scheduled.
+            if (error == 1115 || error == 1190) return;
+            throw Unreachable(computer, error);
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool InitiateSystemShutdownEx(string machineName, string message, uint timeout, bool forceAppsClosed,
+            bool rebootAfterShutdown, uint reason);
+
         /// <summary>A remote run is going on this device: its service is running.</summary>
         public static bool LocalRunActive()
         {

@@ -122,6 +122,7 @@ namespace WindowsUpgradeTool.Flows
                     log.Warn("Couldn't copy all the device's logs: " + ex.Message);
                 }
             }
+            if (Staged && Ui.Interactive) OfferRestart(computer, log);
             return code;
         }
 
@@ -206,6 +207,8 @@ namespace WindowsUpgradeTool.Flows
                     log.Warn("Couldn't copy all the device's logs: " + ex.Message);
                 }
             }
+            // /Yes (or a script) leaves the restart to the device's own policy.
+            if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
             return code;
         }
 
@@ -389,6 +392,33 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
+        private const int RestartWarningSeconds = 120;
+
+        /// <summary>
+        /// The upgrade is staged there and waits for a restart, which the device's policy holds while someone is signed in:
+        /// the operator can restart it now, with a warning on the device first.
+        /// </summary>
+        private static void OfferRestart(string computer, Logger log)
+        {
+            if (!Ui.Confirm($"Restart {computer} now?",
+                    $"Setup is ready there. Whoever is signed in gets {RestartWarningSeconds / 60} minutes to save their work, then it restarts and the upgrade continues. " +
+                    "Otherwise it restarts by itself once nobody is signed in, or at its next restart."))
+            {
+                log.Info($"{computer} restarts by itself once nobody is signed in, or at its next restart.");
+                return;
+            }
+            try
+            {
+                RemoteHost.Restart(computer, RestartWarningSeconds,
+                    $"This PC restarts in {RestartWarningSeconds / 60} minutes to continue the Windows upgrade. Save your work now.");
+                log.Success($"{computer} restarts in {RestartWarningSeconds / 60} minutes to continue the upgrade; whoever is signed in there was warned.");
+            }
+            catch (ToolException ex)
+            {
+                log.Warn($"Couldn't restart {computer}: {ex.Message} It restarts by itself once nobody is signed in, or at its next restart.");
+            }
+        }
+
         private static int ExitOf(string shareRemote, Logger log)
         {
             var file = Path.Combine(shareRemote, RemoteRun.ExitFile);
@@ -413,24 +443,38 @@ namespace WindowsUpgradeTool.Flows
             return ExitCode.Error;
         }
 
-        /// <summary>The device's logs, results and console output, flat in this computer's Remote\&lt;name&gt; folder.</summary>
+        /// <summary>
+        /// The device's logs, results and console output, flat in this computer's Remote\&lt;name&gt; folder, with a bar: Setup's
+        /// logs make it hundreds of MB. A stop leaves the rest on the device.
+        /// </summary>
         private static void Collect(string shareWork, string local, Logger log)
         {
             Directory.CreateDirectory(local);
+            var copies = new List<KeyValuePair<FileInfo, string>>();
             var logs = Path.Combine(shareWork, "Logs");
             if (Directory.Exists(logs))
-                foreach (var file in Directory.GetFiles(logs, "*", SearchOption.AllDirectories))
-                    File.Copy(file, Path.Combine(local, LogNames.Flat(file.Substring(logs.Length + 1))), true);
+                foreach (var file in new DirectoryInfo(logs).GetFiles("*", SearchOption.AllDirectories))
+                    copies.Add(new KeyValuePair<FileInfo, string>(file, Path.Combine(local, LogNames.Flat(file.FullName.Substring(logs.Length + 1)))));
             // Without a result share in the ISO's manifest, the device's tool writes Results beside itself.
             var results = Path.Combine(shareWork, RemoteRun.Folder, "Results");
             if (Directory.Exists(results))
-                foreach (var file in Directory.GetFiles(results, "*", SearchOption.AllDirectories))
-                    File.Copy(file, Path.Combine(local, Path.GetFileName(file)), true);
+                foreach (var file in new DirectoryInfo(results).GetFiles("*", SearchOption.AllDirectories))
+                    copies.Add(new KeyValuePair<FileInfo, string>(file, Path.Combine(local, file.Name)));
             foreach (var name in new[] { "readiness.json", "result.json", Path.Combine(RemoteRun.Folder, RemoteRun.OutputFile) })
             {
-                var file = Path.Combine(shareWork, name);
-                if (File.Exists(file)) File.Copy(file, Path.Combine(local, Path.GetFileName(file)), true);
+                var file = new FileInfo(Path.Combine(shareWork, name));
+                if (file.Exists) copies.Add(new KeyValuePair<FileInfo, string>(file, Path.Combine(local, file.Name)));
             }
+            long total = Math.Max(1, copies.Sum(c => c.Key.Length)), done = 0;
+            log.Info($"Copying {copies.Count} log files ({total / 1048576.0:0.#} MB) from the device…");
+            foreach (var copy in copies)
+            {
+                Cancellation.ThrowIfRequested();
+                File.Copy(copy.Key.FullName, copy.Value, true);
+                done += copy.Key.Length;
+                Ui.Progress("Copying the device's logs", (int)(done * 100 / total));
+            }
+            Ui.EndProgress();
             log.Success("Logs copied to " + local);
         }
     }

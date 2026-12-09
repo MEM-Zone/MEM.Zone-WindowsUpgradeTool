@@ -100,7 +100,7 @@ namespace WindowsUpgradeTool.Gui
                     ResultShare = ResultsConfigured && RemoteRun.IsShare(ResultsRoot) ? ResultsRoot : null,
                     RemoteUser = account.Text.Trim().Length > 0 ? account.Text.Trim() : null,
                     RemotePassword = account.Text.Trim().Length > 0 ? password.Password : null,
-                    Yes = true,
+                    // Not /Yes: the device runs unattended anyway (DeviceArgs), and here the operator is asked about its restart.
                 };
                 if (run.RemoteUser != null && run.RemotePassword.Length == 0) return "Enter the password for " + run.RemoteUser + ".";
                 if (run.Computer.Length == 0) return "Enter the device's name.";
