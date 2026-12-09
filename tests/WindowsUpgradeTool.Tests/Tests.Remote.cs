@@ -72,6 +72,10 @@ namespace WindowsUpgradeTool.Tests
             var plan = RemoteEvents.Parse(RemoteEvents.Line(new RemoteEvent { Kind = RemoteEvents.Plan, Steps = new List<string> { "Open the media", "Check the device" } }));
             Assert.Equal("Open the media,Check the device", string.Join(",", plan.Steps));
             Assert.Equal(0, RemoteEvents.Parse(RemoteEvents.Line(new RemoteEvent { Kind = RemoteEvents.Progress, Text = "SHA-256", Number = 0 })).Number.Value, "0% isn't dropped");
+            var when = new DateTime(2026, 12, 9, 15, 43, 1, DateTimeKind.Utc);
+            var dated = RemoteEvents.Parse(RemoteEvents.Line(new RemoteEvent { Kind = RemoteEvents.Message, Text = "Running Setup", Utc = when.ToString("o") }));
+            Assert.Equal(when.ToLocalTime(), dated.Local.Value, "a replayed line keeps the device's time");
+            Assert.Equal(null, back.Local, "older events have no time");
             Assert.Equal(null, RemoteEvents.Parse("Unhandled exception: boom"), "plain text stays text");
             Assert.Equal(null, RemoteEvents.Parse(RemoteEvents.Prefix + "{\"k\":\"s\",\"t\":\"cut sh"), "a line cut short");
         }

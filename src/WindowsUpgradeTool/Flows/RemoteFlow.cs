@@ -362,24 +362,27 @@ namespace WindowsUpgradeTool.Flows
                 log.Info(line);
                 return;
             }
-            switch (e.Kind)
+            using (e.Local is DateTime at ? log.Dated(at) : null)
             {
-                case RemoteEvents.Message:
-                    if (e.Level == nameof(MessageLevel.Error)) log.Error(e.Text);
-                    else if (e.Level == nameof(MessageLevel.Warning)) log.Warn(e.Text);
-                    else if (e.Level == nameof(MessageLevel.Success)) log.Success(e.Text);
-                    else log.Info(e.Text);
-                    break;
-                case RemoteEvents.Plan: log.Plan(before.Concat(e.Steps ?? new List<string>()).Concat(after).ToList()); break;
-                case RemoteEvents.Step: log.Step(e.Text, e.Number ?? 0); break;
-                case RemoteEvents.Part: Ui.Part(e.Text); break;
-                case RemoteEvents.Progress: Ui.Progress(e.Text, e.Number); break;
-                case RemoteEvents.EndProgress: Ui.EndProgress(); break;
-                case RemoteEvents.Checks:
-                    // As lines: the window's readiness list is this computer's.
-                    foreach (var c in e.Checks ?? new List<ReadinessCheck>())
-                        log.Info($"[{c.Severity}] {c.Title}{(string.IsNullOrEmpty(c.Detail) ? "" : " — " + c.Detail)}");
-                    break;
+                switch (e.Kind)
+                {
+                    case RemoteEvents.Message:
+                        if (e.Level == nameof(MessageLevel.Error)) log.Error(e.Text);
+                        else if (e.Level == nameof(MessageLevel.Warning)) log.Warn(e.Text);
+                        else if (e.Level == nameof(MessageLevel.Success)) log.Success(e.Text);
+                        else log.Info(e.Text);
+                        break;
+                    case RemoteEvents.Plan: log.Plan(before.Concat(e.Steps ?? new List<string>()).Concat(after).ToList()); break;
+                    case RemoteEvents.Step: log.Step(e.Text, e.Number ?? 0); break;
+                    case RemoteEvents.Part: Ui.Part(e.Text); break;
+                    case RemoteEvents.Progress: Ui.Progress(e.Text, e.Number); break;
+                    case RemoteEvents.EndProgress: Ui.EndProgress(); break;
+                    case RemoteEvents.Checks:
+                        // As lines: the window's readiness list is this computer's.
+                        foreach (var c in e.Checks ?? new List<ReadinessCheck>())
+                            log.Info($"[{c.Severity}] {c.Title}{(string.IsNullOrEmpty(c.Detail) ? "" : " — " + c.Detail)}");
+                        break;
+                }
             }
         }
 

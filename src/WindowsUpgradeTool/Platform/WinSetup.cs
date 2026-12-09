@@ -12,6 +12,9 @@ namespace WindowsUpgradeTool.Platform
 {
     internal static class WinSetup
     {
+        /// <summary>A line at least this often while Setup runs, when its percentage doesn't move.</summary>
+        private static readonly TimeSpan SetupHeartbeat = TimeSpan.FromMinutes(10);
+
         public static SetupOutcome Run(string mediaRoot, string arguments, string maskedArguments, bool scanOnly, Logger log)
         {
             var setup = Path.Combine(mediaRoot, "setup.exe");
@@ -21,10 +24,28 @@ namespace WindowsUpgradeTool.Platform
             using (Cancellation.Block("Windows Setup is running and can't be stopped safely"))
             {
                 bool accountLogged = false;
+                var started = DateTime.UtcNow;
+                var lastLine = started;
+                int lastTenth = -1;
+                // The log, not only the bar, says how far Setup is: a log read later, or on another computer, shows it too.
                 void Tick()
                 {
                     var percent = ReadProgress();
-                    if (percent.HasValue) Ui.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
+                    if (percent.HasValue)
+                    {
+                        Ui.Progress(scanOnly ? "Scanning" : "Setup", percent.Value);
+                        if (percent.Value / 10 > lastTenth)
+                        {
+                            lastTenth = percent.Value / 10;
+                            log.Info($"Windows Setup: {percent.Value}%");
+                            lastLine = DateTime.UtcNow;
+                        }
+                    }
+                    if (DateTime.UtcNow - lastLine >= SetupHeartbeat)
+                    {
+                        log.Info($"Windows Setup is still running ({(int)(DateTime.UtcNow - started).TotalMinutes} minutes so far).");
+                        lastLine = DateTime.UtcNow;
+                    }
                     if (!accountLogged && SetupHostAccount() is string account)
                     {
                         log.Info("SetupHost.exe runs as " + account + ".");

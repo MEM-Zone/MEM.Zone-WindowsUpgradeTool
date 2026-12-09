@@ -394,6 +394,8 @@ namespace WindowsUpgradeTool.Gui
 
             SaveSettings();
             _logFile = log.File;
+            // Following this device's remote run: its own log, written live by the tool running it, is the one to read.
+            if (o.WatchRemote && o.Computer == null) _logFile = Path.Combine(Paths.Logs, "WindowsUpgradeTool.log");
             _runLog = log;
             _lastProblem = null;
             // A run on another device is the window's own kind: this device's page and story stay as they are.

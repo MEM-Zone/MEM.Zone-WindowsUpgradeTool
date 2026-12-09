@@ -16,6 +16,13 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Name = "n", Order = 4, EmitDefaultValue = false)] public int? Number { get; set; }
         [DataMember(Name = "s", Order = 5, EmitDefaultValue = false)] public List<string> Steps { get; set; }
         [DataMember(Name = "c", Order = 6, EmitDefaultValue = false)] public List<ReadinessCheck> Checks { get; set; }
+        /// <summary>When it happened on the device, UTC (round-trip format): replayed lines keep their own time.</summary>
+        [DataMember(Name = "u", Order = 7, EmitDefaultValue = false)] public string Utc { get; set; }
+
+        /// <summary>When it happened, in this computer's time; null for events without a time.</summary>
+        public System.DateTime? Local =>
+            System.DateTime.TryParse(Utc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var t)
+                ? t.ToLocalTime() : (System.DateTime?)null;
     }
 
     /// <summary>

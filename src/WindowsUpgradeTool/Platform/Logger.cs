@@ -8,6 +8,7 @@ namespace WindowsUpgradeTool.Platform
     {
         private readonly object _gate = new object();
         private readonly bool _echo;
+        private DateTime? _stamp;
 
         /// <param name="echo">False for the window's own checks: their lines go to the file only, never into a running command's messages.</param>
         public Logger(string file, bool echo = true)
@@ -18,6 +19,23 @@ namespace WindowsUpgradeTool.Platform
         }
 
         public string File { get; }
+
+        /// <summary>Lines written until it's disposed carry <paramref name="local"/>: a remote run's lines replayed later keep their own time.</summary>
+        public IDisposable Dated(DateTime local)
+        {
+            lock (_gate) _stamp = local;
+            return new Undated(this);
+        }
+
+        private sealed class Undated : IDisposable
+        {
+            private readonly Logger _log;
+            public Undated(Logger log) => _log = log;
+            public void Dispose()
+            {
+                lock (_log._gate) _log._stamp = null;
+            }
+        }
 
         public void Info(string message) => Write("INFO", message, MessageLevel.Info);
         public void Success(string message) => Write("INFO", message, MessageLevel.Success);
@@ -48,7 +66,7 @@ namespace WindowsUpgradeTool.Platform
             {
                 try
                 {
-                    System.IO.File.AppendAllText(File, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
+                    System.IO.File.AppendAllText(File, $"{_stamp ?? DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
                 }
                 catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException)
                 {

@@ -164,6 +164,7 @@ namespace WindowsUpgradeTool.Platform
 
         private void Send(RemoteEvent e)
         {
+            e.Utc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             var line = RemoteEvents.Line(e);
             lock (_gate) _out.WriteLine(line);
         }
