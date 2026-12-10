@@ -128,7 +128,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnBrandLogo_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Select a logo", Filter = "PNG image (*.png)|*.png", CheckFileExists = true };
+            var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Select a logo", Filter = "PNG image (*.png)|*.png", CheckFileExists = true, InitialDirectory = ExeDir };
             if (dialog.ShowDialog(this) != true) return;
             try
             {
