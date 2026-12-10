@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- 4.6 ships with every Windows 10 build, 1507 onward. -->
+    <TargetFramework>net46</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <AssemblyName>WindowsUpgradeTool</AssemblyName>
+    <RootNamespace>WindowsUpgradeTool</RootNamespace>
+    <!-- Semantic versioning: major for breaking changes (2.0.0: ESU keys moved beside the ISO), minor for features, patch for fixes. -->
+    <Version>3.40.0</Version>
+    <!-- The window and the log show the plain version, not the commit the SDK appends. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>MEM.Zone Windows Upgrade Tool</Product>
+    <!-- 64-bit on 64-bit Windows, so System32 and HKLM aren't redirected. -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\MEM.Zone.ico</ApplicationIcon>
+    <!-- Console subsystem on purpose: cmd and PowerShell wait for it and get the exit code. The window hides the console it was given. -->
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Release builds land in bin\WindowsUpgradeTool-v<Version>, the folder that's handed out. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <OutputPath>bin\$(AssemblyName)-v$(Version)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <!-- Only after a good build, so a failed one never leaves bin without a working version. -->
+  <Target Name="RemoveOldVersions" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <BinFolder>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), bin))</BinFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <OldVersion Include="$([System.IO.Directory]::GetDirectories($(BinFolder), '$(AssemblyName)-v*'))"
+                  Exclude="$([System.IO.Path]::Combine($(BinFolder), '$(AssemblyName)-v$(Version)'))" />
+    </ItemGroup>
+    <RemoveDir Directories="@(OldVersion)" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Xml.Linq" />
+    <!-- FolderBrowserDialog: WPF on .NET Framework has no folder picker. -->
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\MEM.Zone.ico" />
+  </ItemGroup>
+
+</Project>

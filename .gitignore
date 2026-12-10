@@ -2,3 +2,18 @@ bin/
 obj/
 *.user
 .vs/
+.DS_Store
+.claude/worktrees/
+
+# Never in git: ESU keys (scrambled MAKs beside a built ISO), Windows media, update packages, build and results folders.
+*.esu.dat
+esu.dat
+*.iso
+*.iso.manifest.json
+*.wim
+*.esd
+*.msu
+*.cab
+Results/
+updates/
+WindowsUpgradeTool-build/

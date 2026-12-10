@@ -1,0 +1,60 @@
+# Every push to main and every pull request: tests, both builds, and the Release folder to download.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      # Byte for byte as committed, as on the Mac it's written on: no CRLF conversion of code or captured Catalog pages.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # The tests also scan the files for key-shaped text; this catches files gitignore would have kept out but `git add -f` let in.
+      - name: No ESU keys, media or update packages committed
+        shell: pwsh
+        run: |
+          $found = git ls-files '*.esu.dat' 'esu.dat' '*.iso' '*.wim' '*.esd' '*.msu' '*.cab'
+          if ($found) {
+              $found | ForEach-Object { "::error file=$PSItem::Not allowed in the repository" }
+              exit 1
+          }
+
+      - name: Tests
+        run: dotnet run --project tests/WindowsUpgradeTool.Tests -c Release
+
+      - name: Build (Debug)
+        run: dotnet build src/WindowsUpgradeTool -c Debug
+
+      - name: Build (Release)
+        run: dotnet build src/WindowsUpgradeTool -c Release
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content src/WindowsUpgradeTool/WindowsUpgradeTool.csproj)).Project.PropertyGroup.Version | Where-Object { $PSItem } | Select-Object -First 1
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WindowsUpgradeTool-v${{ steps.version.outputs.version }}
+          path: src/WindowsUpgradeTool/bin/WindowsUpgradeTool-v${{ steps.version.outputs.version }}/
+          if-no-files-found: error
