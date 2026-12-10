@@ -24,6 +24,24 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("Success", FleetResults.Of("PC01", done, ready, progress, noContact: true).Status, "switched off after it finished");
         }
 
+        public static void AnUpgradedDeviceWaitingForActivationIsntUpgrading()
+        {
+            Assert.Equal("Windows activation pending: no activation server (KMS) was found in DNS. Tried again every hour.", FinishWaits.Words("Windows activation pending", "0x8007232B "));
+            Assert.Equal("Windows activation pending. Tried again every hour.", FinishWaits.Words("Windows activation pending", "0x80070005 Access denied"), "a code without words");
+            Assert.Equal("The newest cumulative update didn't install. Tried again every hour.", FinishWaits.Words("the newest cumulative update didn't install", null));
+            var waiting = new UpgradeResult { Outcome = "Partial", Detail = "Windows activation pending. Tried again every hour.", FinalBuild = "26300", FinishedUtc = "2026-12-10T09:49:39Z" };
+            var status = FleetResults.Of("PC01", null, null, waiting, noContact: true);
+            Assert.True(status.Status == "Partial" && status.Build == "26300", "upgraded, not finished; switched off at night, it isn't stuck in a restart");
+        }
+
+        public static void StepsShowInTheOrderTheyRan()
+        {
+            string Merge(string ran, string plan) => string.Join(" ", StepOrder.Merge(ran.Split(' '), plan?.Split(' ')));
+            Assert.Equal("Reach Copy Run Open Check Setup", Merge("Reach Copy Run Open", "Reach Copy Open Check Setup"), "the device's plan doesn't name the step before it");
+            Assert.Equal("Setup Collect Wait Activate", Merge("Setup Collect Wait Activate", "Wait"), "a step no plan named");
+            Assert.Equal("Reach Copy", Merge("Reach Copy", null), "no plan yet");
+        }
+
         public static void ADeviceThatStaysAwayIsOverdue()
         {
             var start = new System.DateTime(2026, 12, 10, 8, 0, 0, System.DateTimeKind.Utc);

@@ -56,10 +56,12 @@ namespace WindowsUpgradeTool.Platform
             {
                 // Only the device's own window's heading lacks it.
             }
+            // The restart after an upgrade's run belongs to that run: its output and exit code stay for whoever follows it.
+            bool restart = args.Length > 0 && args[0] == "finish";
             int code = Core.ExitCode.Error;
             try
             {
-                using (var writer = new StreamWriter(new FileStream(output, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                using (var writer = new StreamWriter(new FileStream(output, restart ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
                            new UTF8Encoding(false)) { AutoFlush = true })
                 using (var tool = new Process())
                 using (var outDone = new ManualResetEvent(false))
@@ -105,7 +107,7 @@ namespace WindowsUpgradeTool.Platform
             {
                 // run.log itself couldn't be written; exit.txt still says how it ended.
             }
-            try
+            if (!restart) try
             {
                 File.WriteAllText(Path.Combine(dir, RemoteRun.ExitFile), code.ToString(CultureInfo.InvariantCulture));
             }

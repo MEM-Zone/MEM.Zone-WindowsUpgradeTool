@@ -264,12 +264,19 @@ namespace WindowsUpgradeTool.Gui
                     Doing = d.Status == StatusText.NoContact ? NoContact(pending.Devices.FirstOrDefault(p => Same(p.Name ?? p.Computer.Split('.')[0], d.Computer))) : d.Detail,
                 }).ToList();
             foreach (var device in pending.Devices.Where(d => !rows.Any(r => Same(r.Computer, d.Name ?? d.Computer.Split('.')[0]))))
+            {
+                // Upgraded, and only its activation or an update is tried again: it isn't stuck when it's off.
+                var upgraded = _devices.FirstOrDefault(d => d.Status == "Partial" && Same(d.Computer, device.Name ?? device.Computer.Split('.')[0]));
+                bool lost = upgraded == null && pending.Overdue(device.Computer, DateTime.UtcNow);
                 rows.Add(new RemoteRunRow
                 {
-                    Computer = device.Computer, Glyph = Glyph(pending.Overdue(device.Computer, DateTime.UtcNow) ? "GlyphWarning" : "GlyphRunning"),
-                    Doing = pending.Overdue(device.Computer, DateTime.UtcNow) ? NoContact(device)
-                        : device.Account == null || _passwords.ContainsKey(device.Account) ? "Started " + Ago(Utc(device.StartedUtc)) : $"Started {Ago(Utc(device.StartedUtc))} as {device.Account}. Follow it to collect its results.",
+                    Computer = device.Computer, Glyph = Glyph(upgraded != null || lost ? "GlyphWarning" : "GlyphRunning"),
+                    Doing = upgraded != null ? "Upgraded. " + upgraded.Detail
+                        : lost ? NoContact(device)
+                        : device.Account == null || _passwords.ContainsKey(device.Account) ? "Started " + Ago(Utc(device.StartedUtc))
+                        : $"Started {Ago(Utc(device.StartedUtc))} as {device.Account}. Follow it to collect its results.",
                 });
+            }
             // A batch's own rows say more than its devices' last reports, until their upgrade only waits for the restart.
             var batch = _batch?.Read(b => b.Devices.Where(d => d.State != BatchState.Ready && d.State != BatchState.Done).Select(d => new RemoteRunRow
             {
@@ -291,7 +298,7 @@ namespace WindowsUpgradeTool.Gui
         private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
         private static string NoContact(PendingDevice device) =>
-            (device == null ? "No contact for over an hour" : $"No contact since {At(Utc(device.SeenUtc ?? device.StartedUtc))}") + ". Check the device: it may be stuck, turned off or waiting for input.";
+            (device == null ? "No contact for over an hour" : $"No contact since {At(Utc(device.SeenUtc ?? device.StartedUtc))}") + ". Check the device: it may be stuck, turned off, waiting for input, or blocking port 445.";
 
         private void BtnRemoteRow_Click(object sender, RoutedEventArgs e)
         {

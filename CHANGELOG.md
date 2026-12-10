@@ -16,11 +16,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The ISO is copied to remote devices with BITS, which continues after a network interruption.
+- An upgraded device that only waits for activation or an update is shown as upgraded, with the reason, instead of "Upgrade in progress".
+- A remote device restarts, and notifies its users, only after its logs are copied.
+- After a remote upgrade, the firewall rules for File and Printer Sharing that were enabled before are enabled again if Windows Setup turned them off. Otherwise the results couldn't be collected.
 
 ### Fixed
 
 - Upgrades with Windows Setup stopped with "Cannot access a closed file" a few seconds after Setup started. This affected 3.40.0 and 3.41.0.
 - A remote device whose checks fail is listed in Results, and the message names the problem.
+- Remote upgrade: the steps are listed in the order they ran.
 - An upgrade that Windows undid is listed as "Rolled back" even if Setup did not report it.
 
 ## [3.41.0] - 2026-12-10

@@ -124,7 +124,8 @@ namespace WindowsUpgradeTool.Core
             if (progress != null && progressAt > (resultAt ?? DateTime.MinValue) && progressAt > (readinessAt ?? DateTime.MinValue))
                 return new DeviceStatus
                 {
-                    Computer = computer, Status = noContact ? StatusText.NoContact : "InProgress", Detail = progress.Detail ?? "", Build = progress.FinalBuild ?? progress.SourceBuild ?? "",
+                    Computer = computer, // Waiting for its activation, say: no restart is under way that it could be stuck in.
+                    Status = progress.Outcome == "Partial" ? "Partial" : noContact ? StatusText.NoContact : "InProgress", Detail = progress.Detail ?? "", Build = progress.FinalBuild ?? progress.SourceBuild ?? "",
                     Lane = progress.Lane, UpdatedUtc = progressAt, Started = StartedFrom.Label(progress.StartedFrom),
                 };
             if (result != null && (readiness == null || (resultAt ?? DateTime.MinValue) >= (readinessAt ?? DateTime.MinValue)))

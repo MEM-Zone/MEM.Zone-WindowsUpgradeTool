@@ -34,12 +34,14 @@ namespace WindowsUpgradeTool.Flows
         internal static string Computer { get; private set; }
         /// <summary>Why the run couldn't start: the window's headline; null once the device was reached.</summary>
         internal static string NotReached { get; private set; }
+        /// <summary>The device is upgraded, but still waits for this (its activation, say); null otherwise.</summary>
+        internal static string Waiting { get; private set; }
 
         public static int Run(Options o, Logger log)
         {
             LostContact = Started = Staged = FollowingOnly = false;
             DeviceExitCode = null;
-            NotReached = null;
+            NotReached = Waiting = null;
             Computer = RemoteRun.Computer(o.Computer);
             // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
             if (!SystemProbe.IsAdmin())
@@ -68,7 +70,7 @@ namespace WindowsUpgradeTool.Flows
         {
             LostContact = Staged = FollowingOnly = Started = false;
             DeviceExitCode = null;
-            NotReached = null;
+            NotReached = Waiting = null;
             Computer = o.Computer != null ? RemoteRun.Computer(o.Computer) : Environment.MachineName;
             if (o.Computer == null) return WatchHere(log);
             if (!SystemProbe.IsAdmin())
@@ -130,7 +132,7 @@ namespace WindowsUpgradeTool.Flows
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
             if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             var copies = Places(resultShare);
-            if (finished) Gather(computer, shareWork, copies, log);
+            if (finished && Gather(computer, shareWork, copies, log)) ReleaseRestart(shareRemote);
             if (Staged && Ui.Interactive) OfferRestart(computer, log);
             // Staged, or already past its restart: on through the restarts to the end of its updates and activation.
             if (finished && Ui.Interactive && Underway(shareWork)) code = FollowFinish(computer, shareWork, copies, log);
@@ -142,7 +144,7 @@ namespace WindowsUpgradeTool.Flows
         {
             var computer = RemoteRun.Computer(o.Computer);
             bool copyIso = !RemoteRun.IsShare(o.Iso);
-            // The device's own steps take RemoteRun.RunStep's place once its plan arrives.
+            // The device's own steps follow "Run on the device" once its plan arrives.
             var before = copyIso ? new[] { RemoteRun.ReachStep, RemoteRun.CopyStep } : new[] { RemoteRun.ReachStep };
             log.Plan(before.Concat(new[] { RemoteRun.RunStep, CollectStep }).ToList());
 
@@ -218,16 +220,18 @@ namespace WindowsUpgradeTool.Flows
             // A failed run keeps the device's last step as the one that failed; its logs are still collected under it.
             if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
-            if (finished) Gather(computer, shareWork, copies, log);
+            bool copied = finished && Gather(computer, shareWork, copies, log);
+            if (copied) ReleaseRestart(shareRemote);
             if (finished && !Staged) Pending.Change(p => p.Remove(computer));
-            // /Yes (or a script) leaves the restart to the device's own policy.
+            // /Yes (or a script) leaves the restart to the device's own policy: at once, now that its logs are here.
+            if (Staged && copied && o.Yes && !o.NoRestart) RestartByPolicy(computer, binary, log);
             if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
             // The repairs before Setup asked for a restart: nothing is staged, the upgrade runs again after it.
             else if (finished && code == ExitCode.RestartRequired && !Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log, repairs: true);
             if (Staged && !o.Yes && Ui.Interactive)
             {
                 code = FollowFinish(computer, shareWork, copies, log);
-                Pending.Change(p => p.Remove(computer));
+                if (Waiting == null) Pending.Change(p => p.Remove(computer));
             }
             return code;
         }
@@ -308,7 +312,10 @@ namespace WindowsUpgradeTool.Flows
             if (state != null && !state.Terminal)
             {
                 Pending.Change(p => p.Seen(device.Computer, state.ComputerName, DateTime.UtcNow));
-                Results.PublishProgress(state, state.SetupCompleted ? "Installing updates and activating" : "Setup is ready; restarts to continue the upgrade", log, place);
+                // Its launcher's window closed before the logs were copied.
+                var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
+                if (File.Exists(Path.Combine(shareRemote, RemoteRun.LogsWantedFile)) && Gather(device.Computer, shareWork, Places(place), log, quiet: true)) ReleaseRestart(shareRemote);
+                Results.PublishProgress(state, state.Doing, log, place);
                 return false;
             }
             Gather(device.Computer, shareWork, Places(place), log, quiet: true);
@@ -338,18 +345,69 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>The device's logs and results to this computer, then to each place. Housekeeping: the run's result stands, so it only warns.</summary>
         /// <param name="quiet">In the background: no progress bar, and a stop of some run isn't this one's.</param>
-        private static void Gather(string computer, string shareWork, IList<string> places, Logger log, bool quiet = false)
+        /// <returns>Whether all its logs are here.</returns>
+        private static bool Gather(string computer, string shareWork, IList<string> places, Logger log, bool quiet = false)
         {
             var local = Path.Combine(Paths.WorkDir, RemoteRun.Folder, computer);
+            bool copied = false;
             try
             {
                 Collect(shareWork, local, log, quiet);
+                copied = true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 log.Warn("Couldn't copy all the device's logs: " + ex.Message);
             }
             foreach (var place in places) PublishCollected(place, computer, shareWork, local, log);
+            return copied;
+        }
+
+        /// <summary>The device may restart, and tell its users: what it logged so far is here.</summary>
+        private static void ReleaseRestart(string shareRemote)
+        {
+            try
+            {
+                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.LogsWantedFile));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // It stops waiting by itself within the hour.
+            }
+        }
+
+        private const int ServiceMarkedForDelete = 1072;
+
+        /// <summary>
+        /// The device's own post-upgrade step, now instead of at its next hourly look: it restarts when no user is signed in
+        /// (or whatever the ISO's policy says), and otherwise asks its users to.
+        /// </summary>
+        private static void RestartByPolicy(string computer, string binary, Logger log)
+        {
+            var until = DateTime.UtcNow.AddMinutes(1);
+            while (true)
+            {
+                try
+                {
+                    using (var service = RemoteHost.Start(computer, binary, new[] { "finish", "/Yes", "/Silent" }))
+                    {
+                        while (!service.Stopped() && DateTime.UtcNow < until.AddMinutes(1)) Thread.Sleep(Poll);
+                        service.TryRemove(log);
+                    }
+                    log.Info($"{computer} restarts as soon as its restart policy allows.");
+                    return;
+                }
+                // The run's own service goes a moment after it stopped.
+                catch (ToolException ex) when ((ex.InnerException as System.ComponentModel.Win32Exception)?.NativeErrorCode == ServiceMarkedForDelete && DateTime.UtcNow < until)
+                {
+                    Thread.Sleep(Poll);
+                }
+                catch (ToolException ex)
+                {
+                    log.Warn($"{computer} restarts within the hour if its restart policy allows; it couldn't be told to right away: {ex.Message}");
+                    return;
+                }
+            }
         }
 
         /// <summary>
@@ -447,7 +505,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 var toolLog = Path.Combine(local, "WindowsUpgradeTool.log");
                 if (state != null && !state.Terminal)
-                    Results.PublishProgress(state, state.SetupCompleted ? "Installing updates and activating" : "Setup is ready; restarts to continue the upgrade",
+                    Results.PublishProgress(state, state.Doing,
                         log, root, toolLog);
                 else if (File.Exists(toolLog)) File.Copy(toolLog, Path.Combine(target, "WindowsUpgradeTool.log"), true);
                 Results.Copied(target);
@@ -646,7 +704,16 @@ namespace WindowsUpgradeTool.Flows
                         warned = false;
                     }
                     var statePath = Path.Combine(shareWork, Path.GetFileName(Paths.State));
-                    if (!File.Exists(statePath) || Json.ReadFile<FinishState>(statePath).Terminal)
+                    var state = File.Exists(statePath) ? Json.ReadFile<FinishState>(statePath) : null;
+                    if (state?.Terminal == false && state.Waiting != null)
+                    {
+                        // Up to three days of hourly tries: nothing to watch. It's collected once it's done.
+                        Waiting = state.Waiting;
+                        Gather(computer, shareWork, places, log);
+                        log.Warn($"{computer} is upgraded to {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())}. {state.Waiting}");
+                        return ExitCode.Ok;
+                    }
+                    if (state == null || state.Terminal)
                     {
                         // Again, now that it's done: the first copy was made before the restarts.
                         Gather(computer, shareWork, places, log);
@@ -665,9 +732,9 @@ namespace WindowsUpgradeTool.Flows
                     if (overdue && !warned)
                     {
                         warned = true;
-                        log.Warn($"{computer} has been offline for over an hour. Check the device: it may be stuck, turned off or waiting for input. The tool keeps waiting.");
+                        log.Warn($"{computer} can't be reached for over an hour. Check the device: it may be stuck, turned off, waiting for input, or blocking port 445. The tool keeps waiting.");
                     }
-                    Ui.Progress((overdue ? $"Check {computer}: offline for" : RemoteReach.Waiting(computer, ReachProbe.Look(computer, true, log, signIn: false)) + ",") +
+                    Ui.Progress((overdue ? $"Check {computer}: no contact for" : RemoteReach.Waiting(computer, ReachProbe.Look(computer, true, log, signIn: false)) + ",") +
                                 $" {(int)(DateTime.UtcNow - gone.Value).TotalMinutes} min", null);
                 }
                 Thread.Sleep(FinishPoll);

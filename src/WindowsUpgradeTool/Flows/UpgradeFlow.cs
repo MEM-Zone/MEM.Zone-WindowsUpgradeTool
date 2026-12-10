@@ -682,6 +682,7 @@ namespace WindowsUpgradeTool.Flows
             };
             StickResults.Record(state);
             state.StartedFrom = Results.HowStarted();
+            if (state.StartedFrom == StartedFrom.Remote) state.FileSharingRules = FileSharingRules.Open(log);
             state.Note(TimelineEntry.Done, "Readiness checks passed");
             Json.WriteFileAtomic(Paths.State, state);
             Results.MarkInProgress(lane.ToString(), target, log);
@@ -757,12 +758,13 @@ namespace WindowsUpgradeTool.Flows
                     else log.Info("Restart the device to " + reason + ".");
                 }
                 else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
-                // Started from another computer, with nobody there to ask: time enough for it to copy this run's logs first.
-                else if (o.RestartByPolicy) Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log, 60);
                 // Started from another computer: it copies this run's logs first, then offers the restart. Without it, the
                 // hourly task restarts the device once its policy allows.
                 else if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1")
-                    log.Info($"The computer that started this run offers the restart to {reason}; otherwise this device restarts once its policy allows (checked hourly).");
+                {
+                    File.WriteAllText(Path.Combine(Paths.WorkDir, RemoteRun.Folder, RemoteRun.LogsWantedFile), "");
+                    log.Info($"The computer that started this run copies the logs, then sees to the restart to {reason}. Without it, this device restarts once its policy allows (checked hourly).");
+                }
                 else Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log);
             }
             catch (ToolException ex)

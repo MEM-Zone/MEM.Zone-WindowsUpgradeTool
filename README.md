@@ -57,6 +57,8 @@ WindowsUpgradeTool upgrade /ISO D:\Build\Win11.iso /Target Win11 /Computer PC-01
 
 With several devices, the upgrades run in parallel. The ISO is copied by BITS, to 5 devices at a time from your computer or 20 from a share. The first 3 devices go ahead as a test: the others start when Setup is ready on these, and after 3 failures no more are started. Offline devices are tried again every 10 minutes. Devices restart when no user is signed in. If one stays offline for over an hour during its upgrade, **Results** tells you to check it.
 
+A device restarts only after its logs are copied. Windows Setup turns off locally enabled File and Printer Sharing firewall rules; the tool enables the ones that were on before the upgrade again, so it can collect the results. Rules set by Group Policy aren't affected.
+
 ## Branding
 
 Set it under **Settings**. It is stored in `branding.json` next to the tool and included in shares, USB sticks, builds and remote upgrades. All fields are optional. The **About** page always shows MEM.Zone.

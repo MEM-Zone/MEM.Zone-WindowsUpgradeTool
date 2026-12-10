@@ -228,6 +228,13 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 24)] public string StickFolder { get; set; }
         /// <summary>How the upgrade was started (<see cref="Core.StartedFrom"/>), for the results it writes after its restarts.</summary>
         [DataMember(Order = 25)] public string StartedFrom { get; set; }
+        /// <summary>A remote upgrade: the firewall rules that let its launcher in, by name, as they were before Setup.</summary>
+        [DataMember(Order = 26)] public Dictionary<string, string> FileSharingRules { get; set; }
+        /// <summary>Windows is upgraded and only this is missing, tried again every hour (<see cref="FinishWaits"/>); null while anything else is left.</summary>
+        [DataMember(Order = 27)] public string Waiting { get; set; }
+
+        /// <summary>Where the upgrade is, for Results on the computer that started it.</summary>
+        public string Doing => Waiting ?? (SetupCompleted ? "Installing updates and activating" : "Setup is ready; restarts to continue the upgrade");
 
         public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 

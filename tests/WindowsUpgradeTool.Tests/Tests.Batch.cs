@@ -70,7 +70,9 @@ namespace WindowsUpgradeTool.Tests
         {
             var batch = BatchOf(2);
             var both = StartNext(batch);
+            Batch.Apply(both[0], new RemoteEvent { Kind = RemoteEvents.Message, Level = "Error", Text = "PC01 wasn't found. Check the spelling, or use its IP address." });
             Batch.End(both[0], ExitCode.DeviceNoAnswer, false, BatchNow);
+            Assert.Equal("PC01 wasn't found. Tried again every 10 minutes.", both[0].Words);
             Batch.End(both[1], ExitCode.RestartRequired, true, BatchNow);
             Assert.True(batch.Settled && !batch.Ended, "a script can end here; the window goes on waiting");
             Assert.Equal(0, StartNext(batch, BatchNow.AddMinutes(9)).Length);
@@ -114,9 +116,25 @@ namespace WindowsUpgradeTool.Tests
             var one = CommandLine.Parse(args.ToArray());
             Assert.Equal(null, one.Error);
             Assert.True(one.Computer == "PC02" && one.Yes && one.Silent && one.Target == Target.Win11 && one.RemoteUser == @"CORP\it" && one.ResultShare == @"D:\Results", "one device, unattended");
-            Assert.True(RemoteRun.DeviceArgs(one).Contains("/RestartByPolicy"), "the device restarts by its policy");
-            one.NoRestart = true;
-            Assert.True(!RemoteRun.DeviceArgs(one).Contains("/RestartByPolicy"), "unless it mustn't");
+        }
+
+        public static void TheRestartWaitsForTheLogs()
+        {
+            Assert.True(!RemoteRun.HoldsRestart(null, BatchNow), "nobody copies logs");
+            Assert.True(RemoteRun.HoldsRestart(BatchNow.AddMinutes(-5), BatchNow), "the first look, five minutes after Setup, while they're still being copied");
+            Assert.True(!RemoteRun.HoldsRestart(BatchNow.AddMinutes(-65), BatchNow), "the next one: the launcher is gone");
+        }
+
+        public static void OnlyAnUnchangedFirewallRuleIsSwitchedOnAgain()
+        {
+            // Windows 10 22H2 and Windows 11 26H2, from a device.
+            const string before = "v2.30|Action=Allow|Active=TRUE|Dir=In|Protocol=6|Profile=Private|Profile=Public|LPort=445|RA4=LocalSubnet|RA6=LocalSubnet|App=System|Name=@FirewallAPI.dll,-28511|";
+            const string after = "v2.33|Action=Allow|Active=FALSE|Dir=In|Protocol=6|Profile=Private|Profile=Public|LPort=445|RA4=LocalSubnet|RA6=LocalSubnet|App=System|Name=@FirewallAPI.dll,-28511|";
+            Assert.True(FirewallRule.OnlySwitchedOff(before, after), "only switched off");
+            Assert.True(!FirewallRule.OnlySwitchedOff(before.Replace("RA4=LocalSubnet", "RA4=10.1.1.5"), after), "it allowed one address only: on again, it would allow the subnet");
+            Assert.True(!FirewallRule.OnlySwitchedOff(before.Replace("TRUE", "FALSE"), after), "it was off before");
+            Assert.True(!FirewallRule.OnlySwitchedOff(before, before), "still on");
+            Assert.True(!FirewallRule.OnlySwitchedOff(before, null), "gone");
         }
     }
 }

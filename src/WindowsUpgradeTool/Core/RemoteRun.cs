@@ -22,6 +22,12 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Which computer started the run, for the device's own window.</summary>
         public const string FromFile = "from.txt";
         public const string FromSwitch = "/From";
+        /// <summary>On the device while its launcher still has to copy the logs: it doesn't restart, or ask its users to, until this is gone.</summary>
+        public const string LogsWantedFile = "logs-wanted.txt";
+        /// <summary>A launcher that's gone by then doesn't hold the upgrade up any longer; its logs stay on the device.</summary>
+        public static readonly TimeSpan LogsWantedFor = TimeSpan.FromMinutes(55);
+
+        public static bool HoldsRestart(DateTime? logsWantedUtc, DateTime nowUtc) => logsWantedUtc is DateTime since && nowUtc - since < LogsWantedFor;
 
         /// <summary>The launcher's own steps, before the device's.</summary>
         public const string ReachStep = "Reach the device", CopyStep = "Copy the ISO to the device", RunStep = "Run on the device";
@@ -107,8 +113,6 @@ namespace WindowsUpgradeTool.Core
             if (o.IgnoreFailedChecks) args.Add("/IgnoreFailedChecks");
             if (o.SkipRepair) args.Add("/SkipRepair");
             if (o.NoRestart) args.Add("/NoRestart");
-            // Nobody at the launcher is asked about the restart: the device's policy decides at once, not at the next hourly look.
-            else if (o.Yes && o.Command == Command.Upgrade) args.Add("/RestartByPolicy");
             args.AddRange(new[] { "/Yes", "/Silent" });
             return args;
         }
@@ -116,8 +120,7 @@ namespace WindowsUpgradeTool.Core
         /// <summary>The same run for one device of several: the command line of the process that takes it. The password goes over its standard input.</summary>
         public static List<string> LauncherArgs(Options o, string computer)
         {
-            // Nobody is asked anything, so the device gets its own /RestartByPolicy from /Yes.
-            var args = DeviceArgs(o).Where(a => a != "/RestartByPolicy").ToList();
+            var args = DeviceArgs(o);
             args.AddRange(new[] { "/Computer", computer });
             if (!string.IsNullOrEmpty(o.RemoteUser)) args.AddRange(new[] { "/User", o.RemoteUser });
             // Unlike a device, this process can use a folder of this computer.

@@ -586,7 +586,13 @@ namespace WindowsUpgradeTool.Gui
             {
                 case Core.ExitCode.Ok:
                     // A run can succeed with something to look at (a warning): it stays on the card.
-                    glyph = "GlyphPassed"; title = Done(command); detail = _lastProblem ?? ""; break;
+                    glyph = "GlyphPassed"; title = Done(command); detail = _lastProblem ?? "";
+                    if (command == Command.Remote && Flows.RemoteFlow.Waiting is string waiting)
+                    {
+                        title = $"{Flows.RemoteFlow.Computer} is upgraded";
+                        detail = waiting + " Its result is collected when it's done.";
+                    }
+                    break;
                 case Core.ExitCode.RestartRequired:
                     // The repair before Setup stopped the upgrade for a restart: nothing was staged yet.
                     if (_repairRestart)
@@ -969,9 +975,7 @@ namespace WindowsUpgradeTool.Gui
             _steps.Clear();
             var label = (Brush)FindResource("Label");
             var secondary = (Brush)FindResource("Secondary");
-            // Steps that ran but the plan doesn't name (it was refined) still show, in the order they ran.
-            var names = _plan == null ? _stepOrder : _stepOrder.Where(s => !_plan.Contains(s)).Concat(_plan).ToList();
-            foreach (var name in names)
+            foreach (var name in StepOrder.Merge(_stepOrder, _plan))
             {
                 bool current = _busy && name == _stepName;
                 bool stopped = !_busy && name == _stoppedStep;

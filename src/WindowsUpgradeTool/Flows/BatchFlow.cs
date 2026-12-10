@@ -175,7 +175,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Info(run.Read(b => b.Summary()));
                 if (run.Read(b => b.Held)) log.Error($"{Batch.MaxFailures} devices failed, so the others weren't started.");
                 var devices = run.Read(b => b.Devices.ToList());
-                foreach (var device in devices) log.Info($"  {device.Computer}: {device.Words}");
+                foreach (var device in devices) log.Info($"  {device.Computer}: {(device.State == BatchState.Offline ? device.Detail : device.Words)}");
                 return Worst(devices.Select(d => d.State).ToList());
             }
         }

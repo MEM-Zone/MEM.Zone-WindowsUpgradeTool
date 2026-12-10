@@ -47,7 +47,7 @@ namespace WindowsUpgradeTool.Core
                     case BatchState.Upgrading: return (Detail.Length > 0 ? Detail : "Starting") + (Percent is int percent ? $", {percent}%" : "");
                     case BatchState.Ready: return Detail.Length > 0 ? Detail : "Setup is ready; restarts to continue the upgrade";
                     case BatchState.Done: return "Finished";
-                    case BatchState.Offline: return $"Offline, tried again every {Batch.RetryEvery.TotalMinutes:0} minutes";
+                    case BatchState.Offline: return $"{(Detail.Length > 0 ? Detail : "Offline")}. Tried again every {Batch.RetryEvery.TotalMinutes:0} minutes.";
                     case BatchState.NeedsRestart: return "Needs a restart before the upgrade. Restart it, then start its upgrade again.";
                     case BatchState.Stopped: return "Stopped before the upgrade started";
                     default: return Detail.Length > 0 ? Detail : State == BatchState.Blocked ? "Can't upgrade yet" : "Failed";
@@ -150,6 +150,8 @@ namespace WindowsUpgradeTool.Core
                 case ExitCode.DeviceRestarting:
                     device.State = BatchState.Offline;
                     device.RetryUtc = nowUtc + RetryEvery;
+                    // "PC01 wasn't found", without the advice after it: a name that's misspelt shows.
+                    device.Detail = error.Split(new[] { ". " }, StringSplitOptions.None)[0];
                     break;
                 case ExitCode.Blocked:
                 case ExitCode.DevicePortsClosed:

@@ -61,6 +61,7 @@ namespace WindowsUpgradeTool.Flows
                 state.SetupCompleted = true;
                 state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())} is running");
                 Save(state);
+                FileSharingRules.Restore(state.FileSharingRules, log);
                 // Windows keeps the previous version only 10 days by default; a restart policy can wait longer than that.
                 if (state.Lane == nameof(Lane.Iso)) ExtendRollbackWindow(state, log);
                 Tasks.RegisterFinish(log);
@@ -72,6 +73,12 @@ namespace WindowsUpgradeTool.Flows
                 mutex.ReleaseMutex();
                 mutex.Dispose();
             }
+        }
+
+        private static bool LogsWanted()
+        {
+            var file = new FileInfo(Path.Combine(Paths.WorkDir, RemoteRun.Folder, RemoteRun.LogsWantedFile));
+            return RemoteRun.HoldsRestart(file.Exists ? file.LastWriteTimeUtc : (DateTime?)null, DateTime.UtcNow);
         }
 
         public static int Run(Logger log, bool interactive, bool noRestart)
@@ -213,6 +220,7 @@ namespace WindowsUpgradeTool.Flows
             var latest = packages.FindAll(PackageRoles.LatestLcu);
             var latestDotNet = packages.FindAll(PackageRoles.LatestDotNet);
             bool activationAttempted = false;
+            string activationError = null;
             // The window's circles: each install is a part of "Install the updates"; activation is a step of its own.
             string shown = null;
             void Show(string step, int parts = 0)
@@ -278,6 +286,11 @@ namespace WindowsUpgradeTool.Flows
                         log.Info(decision.Reason);
                         try
                         {
+                            if (!interactive && LogsWanted())
+                            {
+                                log.Info("The computer that started this upgrade is still copying the logs; the restart waits for it.");
+                                return ExitCode.Ok;
+                            }
                             if (!interactive)
                             {
                                 // The hourly task restarts as soon as the policy allows, e.g. once the user has signed out.
@@ -360,7 +373,7 @@ namespace WindowsUpgradeTool.Flows
                     case FinishAction.Activate:
                         Show(FinishSteps.Activate(state.EsuRequested && Targets.HasEsu(target)));
                         if (lane == Lane.Iso) ExtendRollbackWindow(state, log);
-                        ActivateWindows(log);
+                        activationError = ActivateWindows(log);
                         if (state.EsuRequested && Targets.HasEsu(target) && !state.IsDone(Step.Esu) && decision.EsuBlockedReason == null)
                             ActivateEsu(state, log);
                         activationAttempted = true;
@@ -375,7 +388,9 @@ namespace WindowsUpgradeTool.Flows
                             if (state.Attempts >= MaxAttempts)
                                 return Terminal(state, "Partial", "Retries exhausted: " + decision.Pending, log, windowsActivated, esuActivated);
                             state.LastError = decision.Pending;
+                            state.Waiting = FinishWaits.Words(decision.Pending, activationError);
                             Save(state);
+                            Results.PublishProgress(state, state.Waiting, log);
                             log.Warn($"Not finished yet ({decision.Pending}); the task retries hourly.");
                             return ExitCode.Ok;
                         }
@@ -443,6 +458,7 @@ namespace WindowsUpgradeTool.Flows
         private static int RequestRestart(FinishState state, Logger log, bool interactive, bool noRestart)
         {
             state.RestartRequestedUtc = Json.UtcNow();
+            state.Waiting = null;
             Save(state);
             try
             {
@@ -462,9 +478,10 @@ namespace WindowsUpgradeTool.Flows
             return ExitCode.RestartRequired;
         }
 
-        private static bool ActivateWindows(Logger log)
+        /// <summary>What Windows said when it couldn't; null when it's activated.</summary>
+        private static string ActivateWindows(Logger log)
         {
-            if (Licensing.WindowsActivated()) return true;
+            if (Licensing.WindowsActivated()) return null;
             try
             {
                 Ui.Progress("Activating Windows", null);
@@ -473,11 +490,11 @@ namespace WindowsUpgradeTool.Flows
             catch (Exception ex) when (Licensing.IsWmiError(ex))
             {
                 log.Warn("Windows activation failed: " + Licensing.Describe(ex));
-                return false;
+                return Licensing.Describe(ex);
             }
-            bool ok = Licensing.WindowsActivated();
-            if (ok) log.Success("Windows activated.");
-            return ok;
+            if (!Licensing.WindowsActivated()) return "";
+            log.Success("Windows activated.");
+            return null;
         }
 
         private static bool ActivateEsu(FinishState state, Logger log)

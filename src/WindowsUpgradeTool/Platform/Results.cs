@@ -202,8 +202,8 @@ namespace WindowsUpgradeTool.Platform
             if (state == null) return;
             var progress = new UpgradeResult
             {
-                ComputerName = state.ComputerName, Outcome = "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
-                SourceBuild = state.SourceBuild.ToString(), StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
+                ComputerName = state.ComputerName, Outcome = state.Waiting != null ? "Partial" : "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
+                SourceBuild = state.SourceBuild.ToString(), FinalBuild = state.SetupCompleted && state.TargetBuild > 0 ? state.TargetBuild.ToString() : null, StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
                 StartedFrom = state.StartedFrom,
             };
             Copy(root ?? state.ResultShare, state.ComputerName, log, target =>

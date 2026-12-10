@@ -62,8 +62,6 @@ namespace WindowsUpgradeTool.Core
         public string Computer { get; set; }
         /// <summary>/Computer with several names: no test on the first few devices.</summary>
         public bool AllAtOnce { get; set; }
-        /// <summary>On the device of an unattended remote upgrade: it restarts as soon as its policy allows. Set by the launcher.</summary>
-        public bool RestartByPolicy { get; set; }
         /// <summary>/Computer: connect to the device as this account (DOMAIN\user or user@domain) instead of the one running the tool.</summary>
         public string RemoteUser { get; set; }
         /// <summary>RemoteUser's password: typed at a hidden prompt or in the window, never on the command line or in a log.</summary>
@@ -211,7 +209,7 @@ Usage:
                   administrator there, and an elevated prompt here. An ISO on this computer is copied to the device first
                   (not again while the same one is there); one on a \\server\share is read by the device's computer account,
                   as is /ReflectDrivers, which must be on a share. Its logs are copied
-                  to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>. The device
+                  to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>, before the device restarts. The device
                   reports to /ResultShare, else the ISO's result share. Without one, nothing is shared: this computer fetches its
                   results and logs into ProgramData\WindowsUpgradeTool\Results (another folder: /ResultShare D:\Results) when it's
                   done, or the next time the tool opens here. Before anything is copied, the device's name, port 445, sign-in and
@@ -290,7 +288,6 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
                     case "skipchecks": o.SkipChecks = true; break;
                     case "ignorefailedchecks": o.IgnoreFailedChecks = true; break;
-                    case "restartbypolicy": o.RestartByPolicy = true; break;
                     case "allatonce": o.AllAtOnce = true; break;
                     case "computer": if (!Value(args, ref i, out var computer)) return Missing(o, a); o.Computer = computer; break;
                     case "user": if (!Value(args, ref i, out var user)) return Missing(o, a); o.RemoteUser = user.Trim(); break;
