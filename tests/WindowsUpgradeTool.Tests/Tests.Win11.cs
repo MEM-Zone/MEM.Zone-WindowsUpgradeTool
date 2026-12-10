@@ -64,12 +64,80 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(Lane.FinishOnly, Routing.Route(Device("Professional", 19045), Media()).Lane, "Windows 10 routing unchanged");
         }
 
-        public static void SelectImageWin11NeedsThe26H2Build()
+        public static void AnyNewerWindowsIsTakenAndNoOlder()
         {
-            var images = Win11Media().Images;
-            Assert.Equal(2, Routing.SelectImage(images, "Professional", "x64", "en-US", Target.Win11).Image.Index, "26H2 Pro");
-            foreach (var image in images) image.Build = 26100;
-            Assert.True(Routing.SelectImage(images, "Professional", "x64", "en-US", Target.Win11).Problem.Contains("26300"), "24H2 media isn't 26H2");
+            var media = Win11Media();
+            foreach (var build in new[] { 22000, 22621, 22631, 26100, 26200, 26300, 28000, 29000 })
+            {
+                media.Images.ForEach(i => i.Build = build);
+                var report = Evaluate(Win11Device(), media, ToWin11);
+                Assert.True(report.CanProceed && report.Image.Index == 2, "Windows 11 build " + build);
+                Assert.True(report.Checks.Single(c => c.Id == "edition").Title.EndsWith(WindowsReleases.Name(build)), "the version is named: " + build);
+            }
+            media.Images.ForEach(i => i.Build = 26100);
+            media.Images.Add(new ImageInfo { Index = 3, EditionId = "Professional", Architecture = "x64", Build = 26300, DefaultLanguage = "en-US" });
+            Assert.Equal(3, Evaluate(Win11Device(), media, ToWin11).Image.Index, "the newest of several");
+
+            var ten = Media();
+            ten.Images.ForEach(i => i.Build = 19043);
+            var up = Evaluate(Device("Professional", 18363, 2000), ten);
+            Assert.True(up.CanProceed && Has(up, "release", Severity.Warn) && up.Checks.All(c => c.Id != "esu"), "Windows 10 21H1 on 1909: no updates, no ESU");
+            var same = Evaluate(Device("Professional", 19043, 2000), ten);
+            Assert.True(!same.CanProceed && Has(same, "release", Severity.Stop), "the version it already has");
+            var down = Evaluate(Device("Professional", 19044, 2000), ten);
+            Assert.True(!down.CanProceed && down.Checks.Single(c => c.Id == "image").Detail.Contains("can't be downgraded"), "21H1 on 21H2");
+            Assert.True(!Evaluate(Win11Device(build: 26300), Win11Media(), ToWin11).CanProceed, "a Windows 11 device isn't a source");
+        }
+
+        public static void PreflightWarnsAboutReleaseAndSafeguard()
+        {
+            PreflightOptions On(int year, int month, int day) => new PreflightOptions { Target = Target.Win11, Today = new DateTime(year, month, day) };
+            var media = Win11Media();
+            media.Images.ForEach(i => i.Build = 26100);
+            Assert.Equal(Target.Win11, media.Target, "24H2 is Windows 11 media");
+            Assert.True(!Evaluate(Win11Device(), media, On(2026, 10, 13)).Checks.Any(c => c.Id == "release"), "24H2 Pro on its last day");
+            var ended = Evaluate(Win11Device(), media, On(2026, 10, 14));
+            Assert.True(Has(ended, "release", Severity.Warn) && ended.CanProceed, "24H2 Pro after it: a warning, not a stop");
+            Assert.True(!Evaluate(Win11Device("Enterprise"), media, On(2026, 12, 10)).Checks.Any(c => c.Id == "release"), "24H2 Enterprise has a year more");
+
+            var device = Win11Device();
+            device.SafeguardHolds = new Dictionary<int, List<string>> { [26100] = new List<string> { "52754008" } };
+            var held = Evaluate(device, media, On(2026, 10, 1));
+            Assert.True(Has(held, "safeguard", Severity.Warn) && held.CanProceed, "a hold warns");
+            Assert.True(!Evaluate(device, Win11Media(), On(2026, 10, 1)).Checks.Any(c => c.Id == "safeguard"), "a hold on 24H2 says nothing about 26H2");
+            Assert.True(held.Holds.Single().Contains("52754008"), "kept for the result of the upgrade");
+        }
+
+        public static void LogTailReadsAGrowingLog()
+        {
+            var file = Path.GetTempFileName();
+            try
+            {
+                using (var writer = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    void Write(string text)
+                    {
+                        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                        writer.Write(bytes, 0, bytes.Length);
+                        writer.Flush();
+                    }
+                    Write("before\r\n");
+                    var tail = new LogTail(file, writer.Length);
+                    Assert.Equal(0, tail.Read().Length, "nothing new");
+                    Write("one\r\ntw");
+                    Assert.Equal("one", string.Join("|", tail.Read()), "whole lines only");
+                    Write("o\r\nthree\r\n");
+                    Assert.Equal("two|three", string.Join("|", tail.Read()), "the rest of a line joins its start");
+                    writer.SetLength(0);
+                    writer.Position = 0;
+                    Write("new\r\n");
+                    Assert.Equal("new", string.Join("|", tail.Read()), "a log that started again");
+                }
+            }
+            finally
+            {
+                File.Delete(file);
+            }
         }
 
         public static void PreflightWin11CleanDevice()
@@ -81,7 +149,7 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!r.Checks.Any(c => c.Id == "esu" || c.Id == "win11" || c.Id == "ltsc"), "no ESU, no advisory, no LTSC warning");
             foreach (var id in new[] { "tpm", "secureboot", "gpt", "cpu", "ram", "storage" })
                 Assert.True(Has(r, id, Severity.Pass), id + " passes");
-            Assert.True(r.Checks.Single(c => c.Id == "edition").Title.EndsWith("26H2"), "edition line names 26H2");
+            Assert.True(r.Checks.Single(c => c.Id == "edition").Title.EndsWith("Windows 11 26H2"), "edition line names the version");
         }
 
         public static void PreflightWin11SourceFloor()

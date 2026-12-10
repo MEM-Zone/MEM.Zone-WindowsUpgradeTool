@@ -79,7 +79,7 @@ namespace WindowsUpgradeTool.Core
                 {
                     P("Windows 10 no longer gets free security updates. This tool upgrades a computer to one of two versions:"),
                     Steps("Windows 10 22H2 with Extended Security Updates (ESU): Windows 10 with paid security updates, purchased per year.",
-                          "Windows 11 26H2: the newest Windows, for computers whose hardware can run it."),
+                          "Windows 11, for computers whose hardware supports it. Any version can be used, from the latest to an older one your organisation has standardised on."),
                     P("It's an in-place upgrade: apps, files and settings are kept. The tool checks the device, applies fixes, runs Windows Setup, then installs the latest updates and activates Windows and ESU."),
                     P("IT prepares the installation media once, on the [Build ISO] page, and puts it where computers can reach it. Each computer then only needs [Upgrade Now…]."),
                     Tip("Press F1 anywhere in the tool to open the help for what you're looking at. [Show Me] points at the real buttons in the window."),
@@ -133,7 +133,7 @@ namespace WindowsUpgradeTool.Core
                 Summary = "Select the Windows version, check the installation media, then choose Upgrade Now.",
                 Blocks = new[]
                 {
-                    Steps("At the top, choose [Windows 10 22H2 with ESU] or [Windows 11 26H2]. If you're not sure, ask IT; Windows 10 with ESU is the default.",
+                    Steps("At the top, choose [Windows 10 22H2 with ESU] or [Windows 11]. If you're not sure, ask IT; Windows 10 with ESU is the default.",
                           "Check the installation media under the upgrade. IT usually puts it next to the tool, and the tool finds it. If it says None chosen, use [Choose Media…] or [Change…].",
                           "Save your work and close your apps.",
                           "Choose [Upgrade Now…]. The tool reuses a current successful device check, or runs the checks and shows anything that needs fixing.",
@@ -159,7 +159,7 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     P("[Windows 10 22H2 with ESU] keeps Windows 10. Extended Security Updates are bought one year at a time, for up to three years: Year 1 from 14 October 2025, Year 2 from 14 October 2026, Year 3 from 13 October 2027. IT adds the keys; the tool activates them."),
-                    P("[Windows 11 26H2] is the newest Windows. It gets free updates until October 2028 (Pro) and October 2029 (Enterprise). The computer needs a TPM 2.0 chip, Secure Boot and a supported processor; the checks say if something is missing, and some of it can be turned on."),
+                    P("[Windows 11]: the version depends on the installation media. 26H2 gets free updates until October 2028 (Pro) and October 2029 (Enterprise). The checks warn if a version no longer gets updates, or if Microsoft holds it back on this computer (safeguard hold). The computer needs a TPM 2.0 chip, Secure Boot and a supported processor; the checks say if something is missing, and some of it can be turned on."),
                     Tip("When a Windows 10 computer could run Windows 11, the checks say so, as a reminder to consider it."),
                 },
                 Related = new[] { "esu", "windows11-prepare" },
@@ -276,17 +276,36 @@ namespace WindowsUpgradeTool.Core
                           "Choose [Upgrade Now…]. The tool checks the connection first, then copies itself to the device and starts.",
                           "When Setup is ready, choose whether to restart the device now. Signed-in users are notified."),
                     P("The tool follows the device through its restarts until updates and activation are complete, then collects its results and logs. You can close the window: the upgrade continues, and the results are collected the next time you open the tool. [Follow] shows the progress again."),
+                    P("Each restart usually takes less than an hour. If a device stays offline for longer, it's marked [No contact, check the device] here and under Results. It may be stuck, turned off or waiting for input."),
                     P("The device must be domain-joined and online, with File and Printer Sharing (TCP 445) allowed and administrative shares enabled. You need administrator rights on it."),
                 },
                 Tour = new[]
                 {
                     Stop("Remote", "BoxWhere", "Select Another Device."),
-                    Stop("Remote", "TxtRemoteName", "Enter the computer name."),
+                    Stop("Remote", "TxtRemoteName", "Enter a computer name, or paste a list."),
                     Stop("Remote", "TglRemoteOptions", "Account, Pro key, checks and restart."),
                     Stop("Remote", "BtnRemote", "Start the upgrade. You confirm it first."),
                     Stop("Remote", "BtnRemoteRefresh", "Update the status of the upgrades in progress."),
                 },
-                Related = new[] { "remote-connect", "ways", "results" },
+                Related = new[] { "remote-batch", "remote-connect", "ways", "results" },
+            },
+            new HelpTopic
+            {
+                Id = "remote-batch", Section = ThisDevice, Title = "Upgrade several devices at once",
+                Summary = "Enter or paste up to 50 names. The upgrades run in parallel.",
+                Blocks = new[]
+                {
+                    Steps("On the Upgrade page, select [Another Device] and paste the names, one per line or separated by commas. Or open [Results], select [Ready] and choose [Upgrade These…].",
+                          "Check the installation media and the options. They apply to all devices.",
+                          "Choose [Upgrade Now…] and keep the window open until every device has started."),
+                    Terms("Test|Three devices start first. The others start when Setup is ready on these. Clear the check box to start all of them.",
+                          "Copying|A local ISO is copied to 5 devices at a time. If it's on a share, 20 devices at a time copy it from there.",
+                          "Failures|After 3 failures, no more devices are started. Check the logs, then choose [Start the Others] or [Stop…].",
+                          "Offline|Offline devices are tried again every 10 minutes, as long as the window is open.",
+                          "Restart|Devices restart when no user is signed in. Signed-in users are asked to restart."),
+                    Tip("[Stop…] only affects devices that haven't started. Upgrades already running on a device continue there."),
+                },
+                Related = new[] { "remote", "remote-connect", "results" },
             },
             new HelpTopic
             {
@@ -437,7 +456,8 @@ namespace WindowsUpgradeTool.Core
                 {
                     Steps("Use the buttons at the top to filter: All, [Needs Attention], Ready, Upgrading, Upgraded.",
                           "Search for a computer by name.",
-                          "Select a computer to see its result, history and logs. [Export Logs…] saves them in one file.",
+                          "Select a computer to see its result, history and logs, and what blocks the upgrade: failed checks, or apps and drivers Windows Setup reports. [Export Logs…] saves the logs in one file.",
+                          "If an upgrade reports nothing for over an hour, it's listed under [Needs Attention]: check the device.",
                           "[Refresh] (F5) reads the results again and collects them from remote devices that have finished.",
                           "[Import Results…] adds the results from another computer or folder. Results on a USB stick are imported automatically. If a computer is in both places, the newer result is kept.",
                           "Point to a computer and choose [Delete…] to remove its results and logs from the list. The logs on the device itself are kept."),

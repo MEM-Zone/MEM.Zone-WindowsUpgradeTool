@@ -5,6 +5,8 @@ namespace WindowsUpgradeTool.Core
         public bool Success { get; set; }
         public bool CompatPassed { get; set; }
         public bool ShowCompatBlocks { get; set; }
+        /// <summary>The hard blocks Setup's compatibility report lists, once it was read.</summary>
+        public System.Collections.Generic.List<string> Blocks { get; } = new System.Collections.Generic.List<string>();
         public string Hex { get; set; }
         public string Title { get; set; }
         public string Detail { get; set; }

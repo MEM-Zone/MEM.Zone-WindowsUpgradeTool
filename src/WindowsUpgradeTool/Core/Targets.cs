@@ -10,9 +10,9 @@ namespace WindowsUpgradeTool.Core
     /// <summary>What each target means. Stored values ("Win10", "Win11") match the /Target switch.</summary>
     public static class Targets
     {
-        /// <summary>The Windows 11 24H2 platform: images from this build on are Windows 11 media.</summary>
+        /// <summary>The Windows 11 24H2 platform, whose DISM services 26H2 images.</summary>
         public const int Win11FirstBuild = 26100;
-        /// <summary>Windows 11 26H2, the only Windows 11 release this tool upgrades to.</summary>
+        /// <summary>Windows 11 26H2, the release Build ISO makes. Upgrades take any Windows 11 media.</summary>
         public const int Win11Build = 26300;
 
         /// <summary>
@@ -30,7 +30,12 @@ namespace WindowsUpgradeTool.Core
 
         public static string Release(Target target) => target == Target.Win11 ? "26H2" : "22H2";
 
-        public static string Name(Target target) => target == Target.Win11 ? "Windows 11 26H2" : "Windows 10 22H2";
+        /// <summary>Without the media's build known: Windows 11 may be any of its releases.</summary>
+        public static string Name(Target target) => target == Target.Win11 ? "Windows 11" : "Windows 10 22H2";
+
+        /// <summary>The release an upgrade landed on or goes to: by its build when it's known ("26100.4349" counts too).</summary>
+        public static string Name(Target target, string build) =>
+            int.TryParse((build ?? "").Split('.')[0], out var number) && number >= 10240 ? WindowsReleases.Name(number) : Name(target);
 
         public static string Windows(Target target) => target == Target.Win11 ? "Windows 11" : "Windows 10";
 
@@ -48,7 +53,7 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>Media declares what it is: any Windows 11 image makes it Windows 11 media.</summary>
         public static Target OfImages(IEnumerable<ImageInfo> images) =>
-            (images ?? Enumerable.Empty<ImageInfo>()).Any(i => i.Build >= Win11FirstBuild) ? Target.Win11 : Target.Win10;
+            (images ?? Enumerable.Empty<ImageInfo>()).Any(i => i.Build >= Win11DeviceFirstBuild) ? Target.Win11 : Target.Win10;
 
         /// <summary>"Win10" or "Win11", case-insensitive; null when it's neither.</summary>
         public static Target? Parse(string value)

@@ -38,6 +38,7 @@ namespace WindowsUpgradeTool.Core
                 case "syspart":
                 case "external":
                 case "drivers":
+                case "safeguard":
                 case "profiles":
                 case "disk-health": return ProbeGroup.Health;
                 default: return ProbeGroup.Quick;

@@ -1,20 +1,40 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Flows;
 using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
 {
-    internal sealed class RemoteRunRow
+    internal sealed class RemoteRunRow : INotifyPropertyChanged
     {
+        public const string FollowAction = "Follow", LogAction = "View Log";
+
         public string Computer { get; set; }
         public string Doing { get; set; }
         public ImageSource Glyph { get; set; }
+        /// <summary>The row's button: Follow, or the log of a device that didn't get that far; null without one.</summary>
+        public string Action { get; set; } = FollowAction;
+        public Visibility ActionVisibility => Action == null ? Visibility.Collapsed : Visibility.Visible;
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        /// <summary>In place: a list that's replaced every second would lose the click on its buttons.</summary>
+        public void Take(RemoteRunRow other)
+        {
+            if (Doing == other.Doing && Glyph == other.Glyph && Action == other.Action) return;
+            Doing = other.Doing;
+            Glyph = other.Glyph;
+            Action = other.Action;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        }
     }
 
     /// <summary>Upgrade, Another Device: a remote run (RemoteFlow) with the target and media of This Device, and the ones in progress.</summary>
@@ -27,8 +47,17 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Stop was chosen while following this device's remote run: it isn't shown again until the window reopens.</summary>
         private bool _watchHereStopped;
 
+        /// <summary>Several devices at once, beside whatever else the window does; null before the first, or once cleared.</summary>
+        private BatchRun _batch;
+        private readonly DispatcherTimer _batchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        private bool _batchSettled;
+        /// <summary>Passwords typed for other accounts, until the window closes: their devices are collected from without asking again.</summary>
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _passwords =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         private void InitRemote()
         {
+            _batchTimer.Tick += (s, e) => BatchTick();
             LstRemoteSteps.ItemsSource = _steps;
             KeyFields.Attach(PwdRemoteKey);
             RefreshRemote();
@@ -44,7 +73,9 @@ namespace WindowsUpgradeTool.Gui
         private void RefreshRemote()
         {
             if (TxtRemoteOptions == null) return;
-            TxtRemoteTitle.Text = $"Upgrade another device to Windows {TargetName}";
+            var computers = RemoteRun.Computers(TxtRemoteName.Text);
+            TxtRemoteTitle.Text = computers.Count > 1 ? $"Upgrade {computers.Count} devices to Windows {TargetName}" : $"Upgrade another device to Windows {TargetName}";
+            ChkRemoteTest.Visibility = Show(computers.Count > Batch.TestDevices);
             TxtRemoteMedia.Text = _media ?? "None selected";
             var share = RemoteShare();
             TxtRemoteLogs.Text = share != null ? $"Reported to {share}"
@@ -55,9 +86,9 @@ namespace WindowsUpgradeTool.Gui
             {
                 other ? "Connect as " + TxtRemoteUser.Text.Trim() : "Your account",
                 ChkRemoteSkip.IsChecked == true ? "checks skipped" : ChkRemoteIgnore.IsChecked == true ? "some failed checks ignored" : "all checks",
-                ChkRemoteNoRestart.IsChecked == true ? "no restart" : "restart when ready",
+                ChkRemoteNoRestart.IsChecked == true ? "no restart" : computers.Count > 1 ? "restart when no user is signed in" : "restart when ready",
             });
-            BtnRemote.IsEnabled = !_busy && TxtRemoteName.Text.Trim().Length > 0;
+            BtnRemote.IsEnabled = !_busy && computers.Count > 0;
         }
 
         /// <summary>The share the device reports to itself: the one Results reads, else the one its build names; null when its results are collected here.</summary>
@@ -92,12 +123,14 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnRemote_Click(object sender, RoutedEventArgs e)
         {
+            var computers = RemoteRun.Computers(TxtRemoteName.Text);
             var user = Optional(TxtRemoteUser.Text);
             var share = RemoteShare();
             var run = new Options
             {
                 Command = Command.Upgrade,
-                Computer = TxtRemoteName.Text.Trim(),
+                Computer = string.Join(",", computers),
+                AllAtOnce = computers.Count > 1 && !(computers.Count > Batch.TestDevices && ChkRemoteTest.IsChecked == true),
                 Iso = _media,
                 Target = _win11 ? Target.Win11 : Target.Win10,
                 ProKey = Optional(PwdRemoteKey.Password),
@@ -118,36 +151,164 @@ namespace WindowsUpgradeTool.Gui
                 Problem("The upgrade can't start yet", problem);
                 return;
             }
-            if (!SheetWindow.Ask(this, $"Upgrade {RemoteRun.Computer(run.Computer)} to Windows {TargetName}?",
+            bool several = computers.Count > 1;
+            if (several && _batch?.Read(b => !b.Ended) == true)
+            {
+                Problem("Devices are still being upgraded", "Wait until the upgrades below have started, or stop them first.");
+                return;
+            }
+            if (!SheetWindow.Ask(this, several ? $"Upgrade {computers.Count} devices to Windows {TargetName}?" : $"Upgrade {computers[0]} to Windows {TargetName}?",
                     "Apps, files and settings are kept. " + RestartWords.UpgradeTakes, "Upgrade",
                     body: SheetWindow.Facts(new[]
                     {
+                        new KeyValuePair<string, string>("Devices", !several ? null : string.Join(", ", computers.Take(10)) + (computers.Count > 10 ? $" and {computers.Count - 10} more" : "")),
+                        new KeyValuePair<string, string>("Order", !several ? null : run.AllAtOnce
+                            ? $"All, up to {(RemoteRun.IsShare(_media) ? Batch.CopiesFromShare : Batch.CopiesFromHere)} copying at a time"
+                            : $"{Batch.TestDevices} devices first, the others when these are ready. After {Batch.MaxFailures} failures, no more are started."),
                         new KeyValuePair<string, string>("Installation media", _media),
                         new KeyValuePair<string, string>("Options", TxtRemoteOptions.Text),
                         new KeyValuePair<string, string>("Results and logs", TxtRemoteLogs.Text),
-                    })))
+                    }.Where(f => f.Value != null))))
                 return;
-            Start(run);
+            if (user != null) _passwords[user] = PwdRemote.Password;
+            if (several) StartBatch(run);
+            else Start(run);
+        }
+
+        private void StartBatch(Options run)
+        {
+            _batch?.Dispose();
+            Fs.EnsureSecureDir(Paths.WorkDir);
+            _batch = new BatchRun(run, new Logger(Path.Combine(Paths.WorkDir, RemoteRun.Folder, "batch.log"), echo: false));
+            _batchSettled = false;
+            TxtRemoteName.Clear();
+            _batchTimer.Start();
+            BatchTick();
+        }
+
+        /// <summary>The devices' progress while any of them is worked on here. Once they've restarted, the list is kept current by Results.</summary>
+        private void BatchTick()
+        {
+            if (_batch == null) return;
+            ShowRemoteRuns();
+            bool settled = _batch.Read(b => b.Settled);
+            if (settled && !_batchSettled) LoadResults();
+            _batchSettled = settled;
+            if (_batch.Read(b => b.Ended)) _batchTimer.Stop();
+        }
+
+        private void ShowBatch()
+        {
+            BoxBatch.Visibility = Show(_batch != null);
+            if (_batch == null) return;
+            bool held = _batch.Read(b => b.Held), ended = _batch.Read(b => b.Ended);
+            TxtBatch.Text = _batch.Read(b => b.Summary());
+            TxtBatchNote.Text = held ? "Several devices failed, so the others weren't started. Check the logs first."
+                : ended ? "Devices that are ready restart when no user is signed in. Results lists every device that was started."
+                : _batch.Read(b => b.Settled) ? "Offline devices start when they're back online, as long as this window is open."
+                : "Keep this window open until every device has started.";
+            BtnBatchContinue.Visibility = Show(held);
+            BtnBatchStop.Content = ended ? "Clear" : "Stop…";
+        }
+
+        private void BtnBatchContinue_Click(object sender, RoutedEventArgs e)
+        {
+            _batch?.Continue();
+            _batchTimer.Start();
+            BatchTick();
+        }
+
+        private void BtnBatchStop_Click(object sender, RoutedEventArgs e)
+        {
+            if (_batch == null) return;
+            if (_batch.Read(b => b.Ended))
+            {
+                _batch.Dispose();
+                _batch = null;
+                ShowRemoteRuns();
+                return;
+            }
+            if (!MayStopBatch("Stop")) return;
+            _batch?.Stop();
+            BatchTick();
+        }
+
+        /// <summary>What stopping does to each device is said first; true when there's nothing to lose.</summary>
+        private bool MayStopBatch(string button) =>
+            _batch == null || _batch.Read(b => b.Ended) || SheetWindow.Ask(this, "Stop the upgrades that haven't started?",
+                "Devices that are waiting, offline or copying the ISO aren't upgraded. Upgrades already running on a device continue there, and their results are collected later.",
+                button, SheetRole.Destructive, Glyph("GlyphWarning"));
+
+        private static string BatchGlyph(BatchState state)
+        {
+            switch (state)
+            {
+                case BatchState.Waiting: return "GlyphWaiting";
+                case BatchState.Offline:
+                case BatchState.NeedsRestart:
+                case BatchState.Stopped:
+                case BatchState.Blocked: return "GlyphWarning";
+                case BatchState.Failed: return "GlyphProblem";
+                default: return "GlyphRunning";
+            }
         }
 
         /// <summary>Remote upgrades not finished yet: started from this computer, or reported as in progress by any other.</summary>
         private void ShowRemoteRuns()
         {
-            var rows = _devices.Where(d => d.Status == "InProgress" && d.Started == StartedFrom.Label(StartedFrom.Remote))
-                .Select(d => new RemoteRunRow { Computer = d.Computer, Doing = d.Detail, Glyph = Glyph("GlyphRunning") }).ToList();
-            foreach (var device in Pending.Read().Devices.Where(d => !rows.Any(r => string.Equals(r.Computer, d.Computer.Split('.')[0], StringComparison.OrdinalIgnoreCase))))
+            var pending = Pending.Read();
+            var rows = _devices.Where(d => (d.Status == "InProgress" || d.Status == StatusText.NoContact) && d.Started == StartedFrom.Label(StartedFrom.Remote))
+                .Select(d => new RemoteRunRow
+                {
+                    Computer = d.Computer, Glyph = Glyph(StatusGlyph(d.Status)),
+                    Doing = d.Status == StatusText.NoContact ? NoContact(pending.Devices.FirstOrDefault(p => Same(p.Name ?? p.Computer.Split('.')[0], d.Computer))) : d.Detail,
+                }).ToList();
+            foreach (var device in pending.Devices.Where(d => !rows.Any(r => Same(r.Computer, d.Name ?? d.Computer.Split('.')[0]))))
+            {
+                // Upgraded, and only its activation or an update is tried again: it isn't stuck when it's off.
+                var upgraded = _devices.FirstOrDefault(d => d.Status == "Partial" && Same(d.Computer, device.Name ?? device.Computer.Split('.')[0]));
+                bool lost = upgraded == null && pending.Overdue(device.Computer, DateTime.UtcNow);
                 rows.Add(new RemoteRunRow
                 {
-                    Computer = device.Computer, Glyph = Glyph("GlyphRunning"),
-                    Doing = device.Account == null ? "Started " + Ago(Utc(device.StartedUtc)) : $"Started {Ago(Utc(device.StartedUtc))} as {device.Account}. Follow it to collect its results.",
+                    Computer = device.Computer, Glyph = Glyph(upgraded != null || lost ? "GlyphWarning" : "GlyphRunning"),
+                    Doing = upgraded != null ? "Upgraded. " + upgraded.Detail
+                        : lost ? NoContact(device)
+                        : device.Account == null || _passwords.ContainsKey(device.Account) ? "Started " + Ago(Utc(device.StartedUtc))
+                        : $"Started {Ago(Utc(device.StartedUtc))} as {device.Account}. Follow it to collect its results.",
                 });
+            }
+            // A batch's own rows say more than its devices' last reports, until their upgrade only waits for the restart.
+            var batch = _batch?.Read(b => b.Devices.Where(d => d.State != BatchState.Ready && d.State != BatchState.Done).Select(d => new RemoteRunRow
+            {
+                Computer = d.Computer, Doing = d.Words, Glyph = Glyph(BatchGlyph(d.State)),
+                Action = d.State == BatchState.Upgrading ? RemoteRunRow.FollowAction
+                    : d.State == BatchState.Failed || d.State == BatchState.Blocked || d.State == BatchState.NeedsRestart ? RemoteRunRow.LogAction : null,
+            }).ToList()) ?? new List<RemoteRunRow>();
+            rows = batch.Concat(rows.Where(r => !batch.Any(b => Same(b.Computer.Split('.')[0], r.Computer.Split('.')[0])))).ToList();
+            ShowBatch();
+            if (LstRemoteRuns.ItemsSource is List<RemoteRunRow> shown && shown.Select(r => r.Computer).SequenceEqual(rows.Select(r => r.Computer)))
+            {
+                for (int i = 0; i < rows.Count; i++) shown[i].Take(rows[i]);
+                return;
+            }
             LstRemoteRuns.ItemsSource = rows;
             TxtNoRemoteRuns.Visibility = Show(rows.Count == 0);
         }
 
-        private void BtnFollow_Click(object sender, RoutedEventArgs e)
+        private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        private static string NoContact(PendingDevice device) =>
+            (device == null ? "No contact for over an hour" : $"No contact since {At(Utc(device.SeenUtc ?? device.StartedUtc))}") + ". Check the device: it may be stuck, turned off, waiting for input, or blocking port 445.";
+
+        private void BtnRemoteRow_Click(object sender, RoutedEventArgs e)
         {
-            if ((sender as FrameworkElement)?.Tag is string computer) Follow(computer);
+            if (!((sender as FrameworkElement)?.Tag is RemoteRunRow row)) return;
+            if (row.Action == RemoteRunRow.FollowAction) Follow(row.Computer);
+            else
+            {
+                var log = Path.Combine(Paths.WorkDir, RemoteRun.Folder, row.Computer, "launcher.log");
+                LogWindow.Open(this, "Logs · " + row.Computer, new[] { new KeyValuePair<string, string>("Remote upgrade", log) }, log);
+            }
         }
 
         private void BtnDeviceWatch_Click(object sender, RoutedEventArgs e)
@@ -172,7 +333,7 @@ namespace WindowsUpgradeTool.Gui
             if (_busy) return;
             var typed = Optional(TxtRemoteUser.Text);
             var account = Pending.Read().Find(computer)?.Account ?? typed;
-            var password = account != null && account == typed ? PwdRemote.Password : "";
+            var password = account == null ? "" : Same(account, typed) ? PwdRemote.Password : _passwords.TryGetValue(account, out var known) ? known : "";
             if (account != null && password.Length == 0)
             {
                 var box = new PasswordBox { Width = 260 };
@@ -181,6 +342,7 @@ namespace WindowsUpgradeTool.Gui
                     return;
                 password = box.Password;
             }
+            if (account != null) _passwords[account] = password;
             Start(new Options
             {
                 Command = Command.Remote, WatchRemote = true, Computer = computer, ResultShare = ResultsRoot,

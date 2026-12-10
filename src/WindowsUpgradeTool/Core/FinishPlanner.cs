@@ -92,6 +92,28 @@ namespace WindowsUpgradeTool.Core
         }
     }
 
+    /// <summary>What an upgraded device still waits for, in words.</summary>
+    public static class FinishWaits
+    {
+        /// <param name="pending">FinishDecision.Pending: "Windows activation pending".</param>
+        /// <param name="activationError">What Windows said when it couldn't activate, with its code.</param>
+        public static string Words(string pending, string activationError)
+        {
+            var why = pending.StartsWith("Windows activation", System.StringComparison.Ordinal) ? Activation(activationError) : null;
+            return char.ToUpperInvariant(pending[0]) + pending.Substring(1) + (why == null ? "" : ": " + why) + ". Tried again every hour.";
+        }
+
+        private static string Activation(string error)
+        {
+            if (error == null) return null;
+            bool Is(string code) => error.IndexOf(code, System.StringComparison.OrdinalIgnoreCase) >= 0;
+            return Is("8007232B") || Is("8007232A") || Is("8007251D") ? "no activation server (KMS) was found in DNS"
+                : Is("C004F074") || Is("80072EE2") || Is("800706BA") ? "the activation server (KMS) doesn't respond"
+                : Is("C004F038") ? "the activation server (KMS) has fewer than 25 clients so far"
+                : null;
+        }
+    }
+
     public static class FinishPlanner
     {
         public static FinishDecision Next(FinishInputs i)

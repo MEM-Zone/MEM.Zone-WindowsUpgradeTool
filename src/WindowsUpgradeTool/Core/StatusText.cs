@@ -8,6 +8,9 @@ namespace WindowsUpgradeTool.Core
     /// </summary>
     public static class StatusText
     {
+        /// <summary>Upgrading, but the device hasn't answered for over an hour. Never stored: it depends on when it's looked at.</summary>
+        public const string NoContact = "NoContact";
+
         public static string Label(string status)
         {
             switch (status)
@@ -15,6 +18,7 @@ namespace WindowsUpgradeTool.Core
                 case "Success": return "Upgraded";
                 case "Partial": return "Upgraded, not finished";
                 case "InProgress": return "Upgrading";
+                case NoContact: return "No contact, check the device";
                 case "Failed": return "Failed";
                 case "RolledBack": return "Rolled back";
                 case "WentBack": return "Went back";

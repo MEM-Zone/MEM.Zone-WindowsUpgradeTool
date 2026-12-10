@@ -124,7 +124,7 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        private string TargetName => _win11 ? "11 26H2" : "10 22H2";
+        private string TargetName => _win11 ? "11" : "10 22H2";
 
         /// <summary>
         /// The newest ISO in a folder for a target, built ones first (only those with <paramref name="builtOnly"/>). Build ISO
@@ -186,7 +186,7 @@ namespace WindowsUpgradeTool.Gui
                 TxtMediaSub.Text = string.Join(" · ", new[]
                 {
                     built ? "made with Build ISO" : Directory.Exists(_media) ? "media folder" : _win11 ? "stock media: no updates" : "stock media: no updates or ESU keys",
-                    _win11 ? "no ESU needed: Windows 11 26H2 gets updates until October 2028" : keys ? "ESU keys beside it" : null,
+                    _win11 ? null : keys ? "ESU keys beside it" : null,
                 }.Where(p => !string.IsNullOrEmpty(p)));
             }
             TxtMediaSub.Visibility = Show(TxtMediaSub.Text.Length > 0);
@@ -269,13 +269,13 @@ namespace WindowsUpgradeTool.Gui
             else if (firmware != PrereqFix.None)
             {
                 var changes = FirmwareChanges(firmware);
-                title = "Windows 11 26H2";
+                title = "Windows 11";
                 text = $"This device needs {(changes.Count == 1 ? "a firmware change" : changes.Count + " firmware changes")} first: " +
                        $"{string.Join(", ", changes)}. Prepare for Windows 11 makes {(changes.Count == 1 ? "it" : "them")} together; the device restarts to apply {(changes.Count == 1 ? "it" : "them")}.";
             }
             else
             {
-                title = _win11 ? "Windows 11 26H2" : esu ? "Windows 10 22H2 with Extended Security Updates" : "Windows 10 22H2";
+                title = _win11 ? "Windows 11" : esu ? "Windows 10 22H2 with Extended Security Updates" : "Windows 10 22H2";
                 text = (_win11 ? "Apps, files and settings stay; Windows is activated and gets its newest update afterwards."
                            : esu ? "Apps, files and settings stay; ESU is activated and the newest updates install afterwards."
                            : "Apps, files and settings stay; the newest public updates install afterwards.")
@@ -874,7 +874,9 @@ namespace WindowsUpgradeTool.Gui
             KeyValuePair<string, string> Pair(string key, string value) => new KeyValuePair<string, string>(key, value);
             var plan = Fact("Plan") ?? "";
             var target = _win11 ? Target.Win11 : Target.Win10;
-            var to = Targets.Windows(target) + (plan.Contains("Home → Pro") ? " Pro " : " ") + Targets.Release(target);
+            // "Image: #6 Professional x64 10.0.26100.1742 en-US": the version is the media's. The other lanes end on 22H2.
+            var build = System.Text.RegularExpressions.Regex.Match(Fact("Image") ?? "", @" 10\.0\.(\d+)\.").Groups[1].Value;
+            var to = Targets.Name(target, build) + (plan.Contains("Home → Pro") ? " Pro" : "");
             // Only the ISO lane has a key line: it repairs, then Setup restarts the device. The fast lane installs one package.
             var takes = Fact("Key") != null ? "An hour or more for Setup, then 2–3 restarts"
                 : plan.StartsWith("Fast lane", StringComparison.Ordinal) ? "A few minutes, then a restart"

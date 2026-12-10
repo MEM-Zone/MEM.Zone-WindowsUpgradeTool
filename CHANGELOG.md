@@ -3,6 +3,33 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.42.0] - 2026-12-10
+
+### Added
+
+- Upgrade up to 50 remote devices in parallel. Enter or paste a list of names, or choose **Upgrade These…** for the devices listed as ready in Results. 3 devices go first as a test, and after 3 failures no more are started. Offline devices are tried again every 10 minutes.
+- Upgrade to any Windows version that is newer than the installed one, not only Windows 11 26H2. The checks warn if it no longer gets security updates. Older versions are refused.
+- Results show what blocks an upgrade: failed checks, and the apps, drivers and hardware Windows Setup reports.
+- The checks warn if Microsoft holds the Windows version back on the device (safeguard hold).
+- Results and the list of remote upgrades tell you to check a device that has been offline for over an hour during its upgrade.
+
+### Changed
+
+- The ISO is copied to remote devices with BITS, which continues after a network interruption.
+- An upgraded device that only waits for activation or an update is shown as upgraded, with the reason, instead of "Upgrade in progress".
+- A remote device restarts, and notifies its users, only after its logs are copied.
+- After a remote upgrade, the firewall rules for File and Printer Sharing that were enabled before are enabled again if Windows Setup turned them off. Otherwise the results couldn't be collected.
+
+### Fixed
+
+- Upgrades with Windows Setup stopped with "Cannot access a closed file" a few seconds after Setup started. This affected 3.40.0 and 3.41.0.
+- A remote device whose checks fail is listed in Results, and the message names the problem.
+- Remote upgrade: the steps are listed in the order they ran.
+- Results: the tool log of a device that is being upgraded remotely is its own, not the log of the computer that started the upgrade.
+- Results: computers you deleted no longer come back when you change the results location.
+- Damaged or unreadable installation media is reported with the reason instead of XML.
+- An upgrade that Windows undid is listed as "Rolled back" even if Setup did not report it.
+
 ## [3.41.0] - 2026-12-10
 
 ### Added
@@ -32,5 +59,6 @@ First public release.
 - Signed updates from GitHub releases, installed only after confirmation.
 - Command line for ConfigMgr, Intune and scripts, and built-in help.
 
+[3.42.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.41.0...v3.42.0
 [3.41.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.40.0...v3.41.0
 [3.40.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/releases/tag/v3.40.0

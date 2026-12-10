@@ -170,7 +170,7 @@
               <StackPanel Orientation="Horizontal" AutomationProperties.Name="Upgrade to">
                 <RadioButton x:Name="SegWin10" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 10 22H2 with ESU" Checked="Target_Checked"
                              ToolTip="ESU: paid security updates for Windows 10"/>
-                <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11 26H2" Checked="Target_Checked"/>
+                <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11" Checked="Target_Checked"/>
               </StackPanel>
             </Border>
             <Border x:Name="BoxSearch" Background="#EFEFF2" CornerRadius="6" Height="28" Width="200" Margin="0,0,10,0">
@@ -564,8 +564,14 @@
                     <TextBlock x:Name="TxtRemoteTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock Text="The upgrade runs unattended. You can follow its progress here." TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
                     <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                      <TextBlock Text="Computer" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                      <TextBox x:Name="TxtRemoteName" Style="{StaticResource Field}" Width="260" AutomationProperties.Name="Computer" TextChanged="TxtRemoteName_TextChanged"/>
+                      <TextBlock Text="Computers" VerticalAlignment="Top" Margin="0,5,12,0"/>
+                      <StackPanel>
+                        <!-- Takes a list pasted from a spreadsheet: a single-line box would keep only its first name. -->
+                        <TextBox x:Name="TxtRemoteName" Style="{StaticResource Field}" Width="300" HorizontalAlignment="Left" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto"
+                                 AutomationProperties.Name="Computers" TextChanged="TxtRemoteName_TextChanged"/>
+                        <TextBlock Text="One name, or a list: up to 50, one per line or separated by commas." Style="{StaticResource Sub}" Margin="0,4,0,0"/>
+                        <CheckBox x:Name="ChkRemoteTest" Content="Start with 3 devices, and the others when these are ready" IsChecked="True" Margin="0,10,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
                     </StackPanel>
                   </StackPanel>
                 </DockPanel>
@@ -638,7 +644,7 @@
                 </StackPanel>
               </Border>
               <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="4,8,0,0"
-                         Text="The device must be domain-joined with File and Printer Sharing enabled. A local ISO is copied to the device; an ISO on a share is read from there."/>
+                         Text="Each device must be domain-joined with File and Printer Sharing enabled. A local ISO is copied to 5 devices at a time; with an ISO on a share, 20 devices at a time copy it from there."/>
               <DockPanel Margin="4,22,0,6">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                   <Button x:Name="BtnRemoteRefresh" Style="{StaticResource BtnLink}" Content="Refresh" ToolTip="F5" Click="BtnResultsRefresh_Click" AutomationProperties.Name="Refresh the remote upgrades"/>
@@ -647,6 +653,18 @@
                 </StackPanel>
                 <TextBlock Text="In Progress" FontWeight="SemiBold" VerticalAlignment="Center"/>
               </DockPanel>
+              <Border x:Name="BoxBatch" Style="{StaticResource Group}" Padding="16,12" Margin="0,0,0,10" Visibility="Collapsed">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="BtnBatchContinue" Style="{StaticResource Btn}" Content="Start the Others" Click="BtnBatchContinue_Click"/>
+                    <Button x:Name="BtnBatchStop" Style="{StaticResource Btn}" Content="Stop…" Margin="8,0,0,0" Click="BtnBatchStop_Click"/>
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtBatch" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtBatchNote" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
               <Border Style="{StaticResource Group}">
                 <StackPanel>
                   <ItemsControl x:Name="LstRemoteRuns" Margin="0,-1,0,0">
@@ -655,10 +673,11 @@
                         <Border Style="{StaticResource Row}" MinHeight="48">
                           <DockPanel>
                             <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Follow" Tag="{Binding Computer}" Margin="12,0,0,0" Click="BtnFollow_Click"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{Binding Action}" Tag="{Binding}" Margin="12,0,0,0" Click="BtnRemoteRow_Click"
+                                    Visibility="{Binding ActionVisibility}"/>
                             <StackPanel VerticalAlignment="Center">
                               <TextBlock Text="{Binding Computer}" FontWeight="SemiBold"/>
-                              <TextBlock Text="{Binding Doing}" Style="{StaticResource Sub}"/>
+                              <TextBlock Text="{Binding Doing}" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                             </StackPanel>
                           </DockPanel>
                         </Border>
@@ -769,7 +788,11 @@
                 <RadioButton x:Name="SegUpgraded" Style="{StaticResource Segment}" GroupName="Filter" Checked="Filter_Checked"/>
               </StackPanel>
             </Border>
-            <TextBlock x:Name="TxtResultsHint" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <TextBlock x:Name="TxtResultsHint" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+              <Button x:Name="BtnUpgradeReady" Style="{StaticResource Btn}" Content="Upgrade These…" Visibility="Collapsed" Click="BtnUpgradeReady_Click"
+                      AutomationProperties.Name="Upgrade the devices listed"/>
+            </StackPanel>
           </DockPanel>
           <Grid>
             <Grid.ColumnDefinitions>

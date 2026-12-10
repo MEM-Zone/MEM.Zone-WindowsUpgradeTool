@@ -333,7 +333,7 @@ namespace WindowsUpgradeTool.Tests
             var quick = new HashSet<string>
             {
                 "admin", "inprogress", "lock", "os", "oslevel", "edition", "ltsc", "media", "hash", "target", "arch", "setup", "image",
-                "lane", "prokey", "disk", "tempdrive", "setuprunning", "power",
+                "release", "lane", "prokey", "disk", "tempdrive", "setuprunning", "power",
             };
             foreach (var id in CheckWords.Ids)
                 Assert.Equal(quick.Contains(id), CheckGroups.Of(id) == ProbeGroup.Quick, id + " is quick");

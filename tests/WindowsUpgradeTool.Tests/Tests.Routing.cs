@@ -81,10 +81,10 @@ namespace WindowsUpgradeTool.Tests
         public static void SelectImageProblems()
         {
             var images = Media().Images;
-            Assert.Equal(5, Routing.SelectImage(images, "Professional", "x64", "en-US").Image.Index, "match");
-            Assert.True(Routing.SelectImage(images, "Professional", "x86", "en-US").Problem.Contains("architecture"), "arch");
-            Assert.True(Routing.SelectImage(images, "Professional", "x64", "de-DE").Problem.Contains("language"), "language");
-            Assert.True(Routing.SelectImage(images, "Education", "x64", "en-US").Problem.Contains("no Education image"), "edition");
+            Assert.Equal(5, Routing.SelectImage(images, "Professional", "x64", "en-US", 19041).Image.Index, "match");
+            Assert.True(Routing.SelectImage(images, "Professional", "x86", "en-US", 19041).Problem.Contains("architecture"), "arch");
+            Assert.True(Routing.SelectImage(images, "Professional", "x64", "de-DE", 19041).Problem.Contains("language"), "language");
+            Assert.True(Routing.SelectImage(images, "Education", "x64", "en-US", 19041).Problem.Contains("no Education image"), "edition");
         }
 
         public static void SelectImageNeedsTheDefaultLanguage()
@@ -93,11 +93,11 @@ namespace WindowsUpgradeTool.Tests
             {
                 new ImageInfo { Index = 1, EditionId = "Professional", Architecture = "x64", Build = 19045, Languages = { "en-US", "de-DE" }, DefaultLanguage = "en-US" },
             };
-            Assert.Equal(1, Routing.SelectImage(multi, "Professional", "x64", "en-US").Image?.Index ?? 0, "default language matches");
-            var german = Routing.SelectImage(multi, "Professional", "x64", "de-DE");
+            Assert.Equal(1, Routing.SelectImage(multi, "Professional", "x64", "en-US", 19041).Image?.Index ?? 0, "default language matches");
+            var german = Routing.SelectImage(multi, "Professional", "x64", "de-DE", 19041);
             Assert.True(!german.Ok && german.Problem.Contains("default language en-US"), "a language the image only contains isn't enough: " + german.Problem);
             multi[0].DefaultLanguage = null;
-            var unknown = Routing.SelectImage(multi, "Professional", "x64", "en-US");
+            var unknown = Routing.SelectImage(multi, "Professional", "x64", "en-US", 19041);
             Assert.True(!unknown.Ok && unknown.Problem.Contains("don't say which is the default"), "no default reported: " + unknown.Problem);
         }
     }

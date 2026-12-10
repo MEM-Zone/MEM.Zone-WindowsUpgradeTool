@@ -49,12 +49,14 @@ namespace WindowsUpgradeTool.Gui
             bool pending = state != null && !state.Terminal;
             bool rollback = ConfirmFlow.RollbackPresent;
 
-            if (pending)
+            if (pending && state.Waiting != null)
+                ShowStatusHero("GlyphPassed", $"Upgraded to {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())}", state.Waiting);
+            else if (pending)
                 ShowStatusHero("GlyphRunning", "Upgrade in progress",
                     state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "Activation and updates finish automatically at startup and every hour."));
             else if (result?.Outcome == "Success")
                 ShowStatusHero("GlyphPassed", "Upgrade complete",
-                    $"{Targets.ProductName(Targets.FromStored(result.Target), result.TargetEdition)} {Targets.Release(Targets.FromStored(result.Target))} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
+                    $"{Targets.Name(Targets.FromStored(result.Target), result.FinalBuild)} {(result.TargetEdition == "Professional" ? "Pro" : result.TargetEdition)} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "Partial")
                 ShowStatusHero("GlyphWarning", "Upgraded, not finished", $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "RolledBack" || result?.Outcome == "Failed")
@@ -68,6 +70,7 @@ namespace WindowsUpgradeTool.Gui
             else
                 ShowStatusHero("GlyphInfo", "No upgrade on this device yet", "Check it on the Upgrade page, then upgrade it from there.");
             BtnFinish.Visibility = Show(pending);
+            BtnFinish.Content = state?.Waiting != null ? "Try Now" : "Finish Now";
             RowWarningsStatus.Visibility = Show(result?.Outcome == "Failed" && StoppedByWarnings(result.Detail));
 
             RowLogsOnlyHere.Visibility = Show(!pending && LogsOnlyHere(state, result));

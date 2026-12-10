@@ -228,6 +228,15 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 24)] public string StickFolder { get; set; }
         /// <summary>How the upgrade was started (<see cref="Core.StartedFrom"/>), for the results it writes after its restarts.</summary>
         [DataMember(Order = 25)] public string StartedFrom { get; set; }
+        /// <summary>A remote upgrade: the firewall rules that let its launcher in, by name, as they were before Setup.</summary>
+        [DataMember(Order = 26)] public Dictionary<string, string> FileSharingRules { get; set; }
+        /// <summary>Windows is upgraded and only this is missing, tried again every hour (<see cref="FinishWaits"/>); null while anything else is left.</summary>
+        [DataMember(Order = 27)] public string Waiting { get; set; }
+        /// <summary>Microsoft's safeguard holds the upgrade went ahead with, for its results: they may be why it fails.</summary>
+        [DataMember(Order = 28)] public List<string> Blocks { get; set; }
+
+        /// <summary>Where the upgrade is, for Results on the computer that started it.</summary>
+        public string Doing => Waiting ?? (SetupCompleted ? "Installing updates and activating" : "Setup is ready; restarts to continue the upgrade");
 
         public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 
@@ -261,6 +270,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 15)] public string Target { get; set; }
         /// <summary>How the run was started (<see cref="Core.StartedFrom"/>); none before 3.40.0.</summary>
         [DataMember(Order = 16)] public string StartedFrom { get; set; }
+        /// <summary>What Windows Setup says blocks the upgrade (its compatibility report: apps, drivers, hardware), and Microsoft's safeguard holds.</summary>
+        [DataMember(Order = 17)] public List<string> Blocks { get; set; }
     }
 
     /// <summary>One line of "What happened": kept in state.json across restarts and copied into result.json.</summary>

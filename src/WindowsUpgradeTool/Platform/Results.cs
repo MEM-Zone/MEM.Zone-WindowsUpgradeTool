@@ -202,9 +202,9 @@ namespace WindowsUpgradeTool.Platform
             if (state == null) return;
             var progress = new UpgradeResult
             {
-                ComputerName = state.ComputerName, Outcome = "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
-                SourceBuild = state.SourceBuild.ToString(), StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
-                StartedFrom = state.StartedFrom,
+                ComputerName = state.ComputerName, Outcome = state.Waiting != null ? "Partial" : "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
+                SourceBuild = state.SourceBuild.ToString(), FinalBuild = state.SetupCompleted && state.TargetBuild > 0 ? state.TargetBuild.ToString() : null, StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
+                StartedFrom = state.StartedFrom, Blocks = state.Blocks,
             };
             Copy(root ?? state.ResultShare, state.ComputerName, log, target =>
             {
@@ -282,6 +282,21 @@ namespace WindowsUpgradeTool.Platform
             Directory.Delete(folder, (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0);
         }
 
+        /// <summary>Another results location from now on: the devices listed so far come along, and those deleted stay deleted. Returns how many were added or updated.</summary>
+        public static int Move(string from, string to, Logger log)
+        {
+            if (TryRead<DeletedDevices>(Path.Combine(from, DeletedDevices.FileName)) is DeletedDevices before)
+            {
+                if (Fs.SamePath(to, DefaultFolder)) Fs.EnsureSecureDir(Paths.WorkDir);
+                Directory.CreateDirectory(to);
+                var record = Path.Combine(to, DeletedDevices.FileName);
+                var deleted = TryRead<DeletedDevices>(record) ?? new DeletedDevices();
+                deleted.Take(before);
+                Json.WriteFileAtomic(record, deleted);
+            }
+            return Merge(from, to, log);
+        }
+
         /// <summary>
         /// Adds the devices of another results folder (a stick's, another computer's) to this one. Where both have a device,
         /// the newer report wins. Returns how many were added or updated.
@@ -322,13 +337,14 @@ namespace WindowsUpgradeTool.Platform
         public static List<DeviceStatus> Read(string root)
         {
             var devices = new List<DeviceStatus>();
+            var pending = Pending.Read();
             foreach (var folder in new DirectoryInfo(root).EnumerateDirectories())
             {
                 var result = TryRead<UpgradeResult>(Path.Combine(folder.FullName, "result.json"));
                 var readiness = TryRead<ReadinessResult>(Path.Combine(folder.FullName, "readiness.json"));
                 var progress = TryRead<UpgradeResult>(Path.Combine(folder.FullName, ProgressFile));
                 if (result == null && readiness == null && progress == null) continue;
-                devices.Add(FleetResults.Of(folder.Name, result, readiness, progress));
+                devices.Add(FleetResults.Of(folder.Name, result, readiness, progress, pending.Overdue(folder.Name, DateTime.UtcNow)));
             }
             return devices.OrderBy(d => d.Computer, StringComparer.OrdinalIgnoreCase).ToList();
         }

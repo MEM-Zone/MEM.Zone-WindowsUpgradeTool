@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -57,14 +58,14 @@ namespace WindowsUpgradeTool.Core
                 Add("edition", Severity.Stop, $"Edition '{d.EditionId}' not in scope",
                     "Supported: Home (Core), Pro, Enterprise, LTSB/LTSC. Education, N, Single Language, China and IoT editions are not handled.");
             else
-                Add("edition", Severity.Info, $"{d.EditionId} → {route.TargetEdition} {Targets.Release(target)}", route.Summary);
+                Add("edition", Severity.Info, $"{d.EditionId} → {route.TargetEdition}, {(route.Lane == Lane.Iso && m?.Release != null && m.Target == target ? m.Release : Targets.Name(target))}", route.Summary);
 
             if (route.Family == Family.Ltsc)
             {
                 var end = Routing.LtscSupportEnd(d.Build);
                 if (end != null)
                     Add("ltsc", Severity.Warn, $"{Routing.LtscRelease(d.Build)} is still supported until {end}",
-                        win11 ? "Upgrading moves it to Windows 11 Enterprise 26H2, the General Availability channel: feature updates every year instead of LTSC's own lifecycle."
+                        win11 ? "Upgrading moves it to Windows 11 Enterprise, the General Availability channel: feature updates every year instead of LTSC's own lifecycle."
                               : "Upgrading moves it to Enterprise 22H2, which needs paid ESU for updates.");
             }
 
@@ -102,11 +103,12 @@ namespace WindowsUpgradeTool.Core
                 if (!m.HasSetupExe)
                     Add("setup", Severity.Stop, "setup.exe missing on media");
 
-                var selection = Routing.SelectImage(m.Images, route.TargetEdition, d.Architecture, d.UiLanguage, target);
+                var selection = Routing.SelectImage(m.Images, route.TargetEdition, d.Architecture, d.UiLanguage, d.Build);
                 if (selection.Ok)
                 {
                     report.Image = selection.Image;
                     Add("image", Severity.Pass, $"Image {selection.Image}");
+                    AddReleaseChecks(d, route, selection.Image, o.Today, Add);
                 }
                 else Add("image", Severity.Stop, "No matching Windows image", selection.Problem);
             }
@@ -117,7 +119,7 @@ namespace WindowsUpgradeTool.Core
             if (mediaOk && osOk && route.Lane == Lane.FinishOnly && !m.EsuKeyOnMedia && !m.HasUpdatesFor(d.Ubr))
                 Add("lane", Severity.Stop, $"Already Windows 10 22H2 at 19045.{d.Ubr}", "Nothing to do: no update on the media is newer, and it has no ESU key.");
 
-            if (!launchOnly && mediaOk && mediaFits && osOk && route.Lane != Lane.None && Targets.HasEsu(target) && (route.Lane != Lane.Iso || report.Image != null))
+            if (!launchOnly && mediaOk && mediaFits && osOk && route.Lane != Lane.None && Targets.HasEsu(target) && (route.Lane != Lane.Iso || report.Image?.Build == Thresholds.TargetBuild))
                 AddEsuCheck(d, m, route, report.Image, o.Today, Add);
 
             if (osOk && route.Lane == Lane.Iso)
@@ -264,6 +266,26 @@ namespace WindowsUpgradeTool.Core
                     (name != null ? name + ": " : "") + string.Join("; ", problems) + ". Back up the device, and replace the disk before upgrading.");
             else
                 add("disk-health", Severity.Pass, "System disk healthy (SMART)", name ?? "");
+        }
+
+        /// <summary>An older Windows is the organisation's choice; that it gets no updates any more, or that Microsoft holds it back here, is said.</summary>
+        private static void AddReleaseChecks(DeviceFacts d, RouteDecision route, ImageInfo image, DateTime today, Action<string, Severity, string, string> add)
+        {
+            var name = WindowsReleases.Name(image.Build);
+            if (image.Build == d.Build && string.Equals(d.EditionId, route.TargetEdition, StringComparison.OrdinalIgnoreCase))
+            {
+                add("release", Severity.Stop, $"Already on {name}", "The media has the same version. Choose media with a newer Windows.");
+                return;
+            }
+            var edition = image.EditionId == "Professional" ? "Pro" : image.EditionId;
+            if (image.Build < Thresholds.TargetBuild)
+                add("release", Severity.Warn, $"{name} no longer gets security updates",
+                    "Extended Security Updates (ESU) need Windows 10 22H2. Use media with 22H2 or Windows 11 to keep the device updated.");
+            else if (WindowsReleases.UpdatesEnd(image.Build, image.EditionId) is DateTime end && today.Date > end)
+                add("release", Severity.Warn, $"{name} {edition} no longer gets security updates", $"They ended on {WindowsReleases.Day(end)}. Use media with a newer Windows 11.");
+            if (d.SafeguardHolds != null && d.SafeguardHolds.TryGetValue(image.Build, out var holds))
+                add("safeguard", Severity.Warn, $"Microsoft holds {name} back on this device",
+                    $"Safeguard {string.Join(", ", holds)}: a known problem with its hardware, drivers or apps. Setup from media doesn't stop for it. Look it up in the Windows release health first.");
         }
 
         private static void AddEsuCheck(DeviceFacts d, MediaFacts m, RouteDecision route, ImageInfo image, System.DateTime today,

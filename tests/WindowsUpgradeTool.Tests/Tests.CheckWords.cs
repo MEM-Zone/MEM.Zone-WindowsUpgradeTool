@@ -80,8 +80,11 @@ namespace WindowsUpgradeTool.Tests
             Add(Tweaked(d => d.UiLanguage = "de-DE"), Media());
             Add(Device(), TweakedMedia(m => m.Images.ForEach(i => i.DefaultLanguage = null)));
             var older = Win11Media();
-            older.Images.ForEach(i => i.Build = 26100);
+            older.Images.ForEach(i => i.Build = 22631);
             Add(Win11Device(), older, Win11());
+            var held = Win11Device();
+            held.SafeguardHolds = new Dictionary<int, List<string>> { [22631] = new List<string> { "41332279" } };
+            Add(held, older, Win11());
 
             // ESU.
             Add(Device(), TweakedMedia(m => m.EsuKeyOnMedia = false));
@@ -210,6 +213,8 @@ namespace WindowsUpgradeTool.Tests
 
             Assert.Equal("Home becomes Pro 22H2", Words("edition", Device("Core"), Media(), new PreflightOptions { HomeProKey = HomeKey }).Title, "Home");
             Assert.Equal("Pro stays Pro, moves to 22H2", Words("edition", Device(), Media()).Title, "Pro");
+            Assert.Equal("Pro stays Pro, moves to Windows 11 26H2", Words("edition", Win11Device(), Win11Media(), ToWin11).Title, "Pro to Windows 11");
+            Assert.Equal("Pro stays Pro, moves to 26H2", CheckWords.For(new CheckResult("edition", Severity.Info, "Professional → Professional 26H2", "")).Title, "a record from 3.41");
             Assert.Equal("Quick upgrade, one restart", Words("lane", Device("Professional", 19044, 2006), Media(enablement: true)).Title, "fast lane");
 
             var offline = Device();

@@ -1,12 +1,22 @@
+[![Latest release][release-version-badge]][release-version]
+[![Release date][release-date-badge]][release-version]
+[![Build][build-badge]][build]
+[![Commits since release][commits-since-badge]][commits-since]
+[![Open issues][issues-badge]][issues]
+[![License][license-badge]][license]
+[![Discord][discord-badge]][discord]
+[![Follow on X][x-badge]][x]
+
 # Windows Upgrade Tool
 
-Upgrades Windows 10 devices in place to **Windows 10 22H2 with Extended Security Updates (ESU)** or **Windows 11 26H2**. Apps, files and settings are kept. After the upgrade it installs the latest updates and activates Windows and ESU.
+Upgrades Windows 10 devices in place to **Windows 10 22H2 with Extended Security Updates (ESU)** or **Windows 11**, in the version your media has. Apps, files and settings are kept. After the upgrade it installs the latest updates and activates Windows and ESU.
 
 One portable `.exe` for .NET Framework 4.6, which is part of every Windows 10. No installation, no agent.
 
 ## Features
 
-- **Upgrade** this device or a remote one, with readiness checks, automatic fixes and live progress
+- **Upgrade** this device, a remote one or up to 50 at a time, with readiness checks, automatic fixes and live progress
+- **Any Windows version** that is newer than the installed one; the tool warns if it no longer gets security updates
 - **Results** and logs of all devices in one list, whichever way they were upgraded
 - **Build ISO** with the latest updates, and ESU keys stored next to it
 - **ESU and Updates** for devices that are already on Windows 10 22H2
@@ -42,7 +52,12 @@ The device must be domain-joined and online, with TCP 445 (File and Printer Shar
 
 ```
 WindowsUpgradeTool upgrade /ISO D:\Build\Win11.iso /Target Win11 /Computer PC-0181
+WindowsUpgradeTool upgrade /ISO D:\Build\Win11.iso /Target Win11 /Computer PC-0181,PC-0182,PC-0183
 ```
+
+With several devices, the upgrades run in parallel. The ISO is copied by BITS, to 5 devices at a time from your computer or 20 from a share. The first 3 devices go ahead as a test: the others start when Setup is ready on these, and after 3 failures no more are started. Offline devices are tried again every 10 minutes. Devices restart when no user is signed in. If one stays offline for over an hour during its upgrade, **Results** tells you to check it.
+
+A device restarts only after its logs are copied. Windows Setup turns off locally enabled File and Printer Sharing firewall rules; the tool enables the ones that were on before the upgrade again, so it can collect the results. Rules set by Group Policy aren't affected.
 
 ## Branding
 
@@ -104,3 +119,19 @@ dotnet build src/WindowsUpgradeTool -c Release
 ## License
 
 [GNU General Public License v3.0](LICENSE) · © [MEM.Zone](https://mem.zone)
+
+[release-version-badge]: https://img.shields.io/github/v/release/MEM-Zone/MEM.Zone-WindowsUpgradeTool
+[release-version]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/releases/latest
+[release-date-badge]: https://img.shields.io/github/release-date-pre/MEM-Zone/MEM.Zone-WindowsUpgradeTool
+[build-badge]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/actions/workflows/build.yml/badge.svg
+[build]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/actions/workflows/build.yml
+[commits-since-badge]: https://img.shields.io/github/commits-since/MEM-Zone/MEM.Zone-WindowsUpgradeTool/latest.svg
+[commits-since]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/commits/main
+[issues-badge]: https://img.shields.io/github/issues/MEM-Zone/MEM.Zone-WindowsUpgradeTool
+[issues]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/issues?q=is%3Aopen+is%3Aissue
+[license-badge]: https://img.shields.io/github/license/MEM-Zone/MEM.Zone-WindowsUpgradeTool.svg
+[license]: LICENSE
+[discord-badge]: https://img.shields.io/discord/666618982844989460?logo=discord
+[discord]: https://discord.gg/6kesbCzzQh
+[x-badge]: https://img.shields.io/twitter/follow/ioanpopovici?style=social&logo=x
+[x]: https://x.com/intent/follow?screen_name=ioanpopovici
