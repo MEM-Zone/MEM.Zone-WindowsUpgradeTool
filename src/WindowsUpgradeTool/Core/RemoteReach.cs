@@ -31,6 +31,10 @@ namespace WindowsUpgradeTool.Core
         public PortAnswer Smb { get; set; }
         /// <summary>Another Windows port (RPC, Remote Desktop, WinRM) answered, open or refused: the device is on.</summary>
         public bool OtherPortAnswers { get; set; }
+        /// <summary>On this computer's own subnet it answered ARP, which no firewall blocks: the device is on.</summary>
+        public bool AnswersArp { get; set; }
+        /// <summary>Something of the device answered, whatever port 445 does.</summary>
+        public bool Online => Pings || OtherPortAnswers || AnswersArp || Smb != PortAnswer.NoAnswer;
         /// <summary>Win32 error of opening ADMIN$; 0 worked.</summary>
         public int? ShareError { get; set; }
         /// <summary>Win32 error of opening the service manager; 0 worked.</summary>
@@ -51,7 +55,7 @@ namespace WindowsUpgradeTool.Core
             if (f.Smb != PortAnswer.Open)
             {
                 if (f.RestartExpected) return Reach.Restarting;
-                return f.Pings || f.OtherPortAnswers || f.Smb == PortAnswer.Refused ? Reach.PortClosed : Reach.NoAnswer;
+                return f.Online ? Reach.PortClosed : Reach.NoAnswer;
             }
             if (f.ShareError is int share && share != 0) return OfError(share, f.RestartExpected);
             if (f.ServiceError is int service && service != 0)
@@ -182,7 +186,7 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>While waiting for a device to come back: off and starting look different.</summary>
         public static string Waiting(string computer, ReachFacts f) =>
-            f.Smb != PortAnswer.Open && (f.Pings || f.OtherPortAnswers || f.Smb == PortAnswer.Refused)
+            f.Smb != PortAnswer.Open && f.Online
                 ? $"{computer} is online; waiting for file sharing" : $"Waiting for {computer} to respond";
     }
 }

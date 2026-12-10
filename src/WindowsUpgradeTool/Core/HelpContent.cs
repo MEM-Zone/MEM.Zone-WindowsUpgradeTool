@@ -570,9 +570,9 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     Steps("Open [About]. If a new version is available, choose [Update…].",
-                          "Read the release notes and review the code changes on GitHub.",
+                          "Read the list of changes since your version, and review the code on GitHub.",
                           "Choose [Update]. The tool downloads and verifies the new version, then replaces itself.",
-                          "Choose [Restart Tool]."),
+                          "Choose [Restart Tool]. What's new is then shown on the About page; [Show All] lists earlier versions."),
                     Caution("Review the code before you update. This tool runs with administrator rights."),
                     P("Each release is signed with MEM.Zone's release key. The tool checks that signature, the SHA-256 hash, the size and the version, and the Windows signature if the release has one. If a check fails, the download is deleted and the current version is kept."),
                     P("The check at startup can be turned off under [Settings]. It only requests the latest release from GitHub. Copies that run from a share or a USB stick aren't updated: update the tool where you build, then update the share or the stick."),

@@ -94,10 +94,7 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           MUST_BE_SIGNED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
         run: |
-          # The tag's own message is the release's notes; checkout leaves an annotated tag without it.
-          git fetch --force origin "refs/tags/v${env:VERSION}:refs/tags/v${env:VERSION}"
-          git tag --list "v$env:VERSION" --format='%(contents:subject)%0a%0a%(contents:body)' | Out-File notes.md -Encoding utf8NoBOM
-          ./tools/new-update-manifest.ps1 -Exe out/WindowsUpgradeTool.exe -Version $env:VERSION -Commit $env:GITHUB_SHA -NotesFile notes.md -Out out -RequireSigned:($env:MUST_BE_SIGNED -eq 'true')
+          ./tools/new-update-manifest.ps1 -Exe out/WindowsUpgradeTool.exe -Version $env:VERSION -Commit $env:GITHUB_SHA -Out out -RequireSigned:($env:MUST_BE_SIGNED -eq 'true')
 
       - name: Build provenance
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
@@ -108,4 +105,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$env:VERSION" out/WindowsUpgradeTool.exe out/update.json out/SHA256SUMS.txt --verify-tag --draft --title "Windows Upgrade Tool $env:VERSION" --notes-file notes.md
+        run: gh release create "v$env:VERSION" out/WindowsUpgradeTool.exe out/update.json out/SHA256SUMS.txt --verify-tag --draft --title "Windows Upgrade Tool $env:VERSION" --notes-file out/notes.md

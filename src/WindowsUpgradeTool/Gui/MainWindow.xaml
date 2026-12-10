@@ -1539,6 +1539,12 @@
                 </DockPanel>
               </Border>
             </Border>
+            <DockPanel Margin="4,22,0,6">
+              <ToggleButton x:Name="TglChanges" DockPanel.Dock="Right" Style="{StaticResource LinkToggle}" FontSize="13" Content="Show All"
+                            Checked="TglChanges_Changed" Unchecked="TglChanges_Changed" AutomationProperties.Name="Show the changes of all versions"/>
+              <TextBlock x:Name="TxtChangesHeader" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Border x:Name="BoxChanges" Style="{StaticResource Group}" Padding="16,12,16,14"/>
             <TextBlock Text="MEM.Zone" Style="{StaticResource SectionHeader}"/>
             <Border Style="{StaticResource Group}">
               <StackPanel>

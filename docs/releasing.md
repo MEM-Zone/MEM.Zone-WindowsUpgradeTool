@@ -18,10 +18,10 @@
 
 ## Release a version
 
-1. Set `<Version>` in `WindowsUpgradeTool.csproj` and merge to `main`.
-2. Tag it. The tag message becomes the release notes shown in the update dialog:
+1. Set `<Version>` in `WindowsUpgradeTool.csproj`, describe the changes in `CHANGELOG.md` and merge to `main`. The changelog becomes the release notes, the list in the update dialog and What's New on the About page. A test fails if the version has no entry.
+2. Tag it:
    ```
-   git tag -a v3.41.0
+   git tag -a v3.41.0 -m "3.41.0"
    git push origin v3.41.0
    ```
 3. Approve the `release` job in GitHub Actions.
