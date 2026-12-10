@@ -5,11 +5,11 @@
 1. **Make the repository public.** The updater reads releases without signing in, so it can't work with a private repository. Check `.esu.dat` access on your shares first: the key that obfuscates them is in the source code.
 2. **Protect `main`** and tags `v*` with a ruleset: only you can push them.
 3. **Create the `release` environment** (Settings › Environments) with yourself as required reviewer, limited to tags `v*`.
-4. **Create the release key:**
+4. **Create the release key** (needs the GitHub and 1Password command line tools):
    ```
-   ./tools/new-release-key.sh <backup file outside the repository>
+   ./tools/new-release-key.sh <1Password vault>
    ```
-   It stores the private key in the `release` environment and in your backup file, and writes the public key to `ReleaseKey.cs`. Commit that file. Until then the tool doesn't offer updates.
+   It stores the private key in 1Password and in the `release` environment, never on disk, and writes the public key to `ReleaseKey.cs`. Commit that file. Until then the tool doesn't offer updates.
 5. **Optional, Windows signature:** publish a first release, then [apply to SignPath Foundation](https://signpath.org/apply). When accepted, add to the `release` environment:
    - secret `SIGNPATH_API_TOKEN`
    - variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`
