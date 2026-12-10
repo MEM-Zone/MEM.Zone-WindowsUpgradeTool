@@ -3,6 +3,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using WindowsUpgradeTool.Core;
 
@@ -12,8 +13,11 @@ namespace WindowsUpgradeTool.Platform
     internal static class ReachProbe
     {
         private const int SmbPort = 445;
-        /// <summary>RPC, Remote Desktop, WinRM: any answer, a refusal too, says the device is on.</summary>
-        private static readonly int[] OtherPorts = { 135, 3389, 5985 };
+        /// <summary>
+        /// RPC, Remote Desktop, WinRM, and network discovery, which Windows' firewall leaves open on private networks: any
+        /// answer, a refusal too, says the device is on.
+        /// </summary>
+        private static readonly int[] OtherPorts = { 135, 3389, 5985, 5357 };
         private const int TimeoutMs = 3000;
 
         /// <param name="signIn">False while waiting for a device to come back: only whether it answers.</param>
@@ -38,7 +42,9 @@ namespace WindowsUpgradeTool.Platform
             {
                 var ping = Task.Run(() => Pings(computer));
                 var others = OtherPorts.Select(p => Task.Run(() => Port(computer, p))).ToArray();
-                Task.WaitAll(others.Cast<Task>().Concat(new Task[] { ping }).ToArray());
+                var arp = Task.Run(() => addresses.Any(AnswersArp));
+                Task.WaitAll(others.Cast<Task>().Concat(new Task[] { ping, arp }).ToArray());
+                facts.AnswersArp = arp.Result;
                 facts.Pings = ping.Result;
                 facts.OtherPortAnswers = others.Any(o => o.Result != PortAnswer.NoAnswer);
             }
@@ -47,7 +53,7 @@ namespace WindowsUpgradeTool.Platform
                 facts.ShareError = RemoteHost.AdminShareError(computer);
                 if (facts.ShareError == 0) facts.ServiceError = RemoteHost.ServiceManagerError(computer);
             }
-            log.Detail($"{computer} ({string.Join(", ", addresses.Select(a => a.ToString()))}): 445 {facts.Smb}, ping {facts.Pings}, other ports {facts.OtherPortAnswers}, " +
+            log.Detail($"{computer} ({string.Join(", ", addresses.Select(a => a.ToString()))}): 445 {facts.Smb}, ping {facts.Pings}, other ports {facts.OtherPortAnswers}, ARP {facts.AnswersArp}, " +
                        $"ADMIN$ {facts.ShareError?.ToString() ?? "-"}, services {facts.ServiceError?.ToString() ?? "-"}");
             return facts;
         }
@@ -73,6 +79,47 @@ namespace WindowsUpgradeTool.Platform
                 }
             }
         }
+
+        /// <summary>
+        /// A fresh ARP answer from an IPv4 address on one of this computer's own subnets. Windows' firewall drops ping and
+        /// closed ports without a word, so this is often all that tells a closed device from one that's off.
+        /// </summary>
+        private static bool AnswersArp(IPAddress address)
+        {
+            if (address.AddressFamily != AddressFamily.InterNetwork) return false;
+            var target = BitConverter.ToUInt32(address.GetAddressBytes(), 0);
+            foreach (var card in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                                                                                       && n.Supports(NetworkInterfaceComponent.IPv4)))
+            {
+                var ip = card.GetIPProperties();
+                foreach (var own in ip.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && a.PrefixLength < 31))
+                {
+                    var mask = BitConverter.ToUInt32(own.IPv4Mask.GetAddressBytes(), 0);
+                    if ((BitConverter.ToUInt32(own.Address.GetAddressBytes(), 0) & mask) != (target & mask)) continue;
+                    var mac = Resolve(address, ip.GetIPv4Properties().Index);
+                    // A router that answers for every address (proxy ARP, some VPNs) says nothing about the device.
+                    return mac != null && !ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(address)
+                                                                       && Resolve(g.Address, ip.GetIPv4Properties().Index) == mac);
+                }
+            }
+            return false;
+        }
+
+        /// <summary>The address's MAC, asked for now: ResolveIpNetEntry2 drops what Windows remembered, which outlives a device that was just turned off.</summary>
+        private static string Resolve(IPAddress address, int interfaceIndex)
+        {
+            // MIB_IPNET_ROW2: SOCKADDR_INET (28), interface index, LUID (at 32), MAC (at 40, 32 bytes), its length (at 72), state, flags, time.
+            var row = new byte[88];
+            BitConverter.GetBytes((ushort)AddressFamily.InterNetwork).CopyTo(row, 0);
+            address.GetAddressBytes().CopyTo(row, 4);
+            BitConverter.GetBytes(interfaceIndex).CopyTo(row, 28);
+            if (ResolveIpNetEntry2(row, IntPtr.Zero) != 0) return null;
+            int length = BitConverter.ToInt32(row, 72);
+            return length > 0 && length <= 32 ? BitConverter.ToString(row, 40, length) : null;
+        }
+
+        [DllImport("iphlpapi.dll")]
+        private static extern int ResolveIpNetEntry2([In, Out] byte[] row, IntPtr sourceAddress);
 
         private static bool Pings(string host)
         {

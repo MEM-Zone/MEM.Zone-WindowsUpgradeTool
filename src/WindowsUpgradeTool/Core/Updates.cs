@@ -22,6 +22,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 7)] public string Notes { get; set; }
         /// <summary>Who signed the exe for Windows (the certificate's CN); null for a release without an Authenticode signature.</summary>
         [DataMember(Order = 8)] public string Signer { get; set; }
+        /// <summary>CHANGELOG.md with the latest versions, for the changes since whichever version is installed; none before 3.41.0.</summary>
+        [DataMember(Order = 9)] public string Changes { get; set; }
     }
 
     /// <summary>update.json as published: the manifest's exact bytes and their signature in one file, so they can't come from two releases.</summary>

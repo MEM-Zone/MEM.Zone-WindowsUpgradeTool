@@ -17,6 +17,7 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(Reach.PortClosed, RemoteReach.Of(new ReachFacts { NameFound = true, Pings = true }), "ping answers");
             Assert.Equal(Reach.PortClosed, RemoteReach.Of(new ReachFacts { NameFound = true, OtherPortAnswers = true }), "ping is blocked, RDP answers");
             Assert.Equal(Reach.PortClosed, RemoteReach.Of(new ReachFacts { NameFound = true, Smb = PortAnswer.Refused }), "a refusal is an answer");
+            Assert.Equal(Reach.PortClosed, RemoteReach.Of(new ReachFacts { NameFound = true, AnswersArp = true }), "Windows' default firewall: only ARP answers");
             foreach (var error in new[] { 5, 1326, 1331, 1907, 1909 }) Assert.Equal(Reach.AccessDenied, RemoteReach.Of(Online(error, null)), "ADMIN$ " + error);
             Assert.Equal(Reach.SharingOff, RemoteReach.Of(Online(2310, null)), "no ADMIN$");
             Assert.Equal(Reach.ServiceRefused, RemoteReach.Of(Online(0, 5)), "the share opened, so it isn't the account");

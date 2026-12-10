@@ -301,8 +301,18 @@ namespace WindowsUpgradeTool.Platform
         {
             int status = NetShareGetInfo(computer, "ADMIN$", 2, out var buffer);
             if (buffer != IntPtr.Zero) NetApiBufferFree(buffer);
-            return status;
+            if (status != AccessDenied) return status;
+            // It says "access denied" for a wrong password too; opening the share gives the sign-in's own error.
+            if (GetFileAttributes($@"\\{computer}\ADMIN$") != InvalidFileAttributes) return status;
+            int signIn = Marshal.GetLastWin32Error();
+            return RemoteReach.OfError(signIn) == Reach.AccessDenied ? signIn : status;
         }
+
+        private const int AccessDenied = 5;
+        private const uint InvalidFileAttributes = 0xFFFFFFFF;
+
+        [DllImport("kernel32.dll", EntryPoint = "GetFileAttributesW", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFileAttributes(string path);
 
         /// <summary>Win32 error of opening the device's service manager as the run will; 0 when it opens.</summary>
         internal static int ServiceManagerError(string computer)

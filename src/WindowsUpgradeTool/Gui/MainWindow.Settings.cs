@@ -38,6 +38,7 @@ namespace WindowsUpgradeTool.Gui
             }
             TxtAboutVersion.Text = $"by MEM.Zone · version {Program.Version}";
             ChkAutoUpdate.IsChecked = !_settings.NoUpdateCheck;
+            ShowChanges();
             ApplyBranding();
             ShowUpdate("GlyphInfo", "Not checked yet", $"Installed version: {Program.Version}");
             var refusal = Updater.Refusal();
@@ -234,8 +235,13 @@ namespace WindowsUpgradeTool.Gui
             if (_release == null || _busy) return;
             var release = _release;
             var body = new StackPanel();
-            if (!string.IsNullOrWhiteSpace(release.Notes))
-                body.Children.Add(new Border { Style = StyleOf("Group"), Padding = new Thickness(16, 12, 16, 12), Child = new TextBlock { Text = release.Notes.Trim(), TextWrapping = TextWrapping.Wrap } });
+            var changes = Changelog.Between(Changelog.Parse(release.Changes), Program.Version, release.Version);
+            if (changes.Count > 0)
+                body.Children.Add(new Border
+                {
+                    Style = StyleOf("Group"), Padding = new Thickness(16, 12, 16, 14),
+                    Child = new ScrollViewer { MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Changes(changes, headings: true) },
+                });
             var review = new Button { Style = StyleOf("BtnLink"), Content = $"View changes since {Program.Version}", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
             review.Click += (s, a) => OpenWeb(Updates.ReviewUrl(Program.Version, release.Version));
             body.Children.Add(new Border
@@ -265,6 +271,45 @@ namespace WindowsUpgradeTool.Gui
             if (!SheetWindow.Ask(this, $"Update to version {release.Version}?", "The download is verified before the tool is replaced.", "Update", body: body, cancel: "Not Now")) return;
             Start(new Options { Command = Command.Update, Release = release });
         }
+
+        /// <summary>Versions with their changes, under Added, Changed and Fixed.</summary>
+        private StackPanel Changes(IEnumerable<ChangelogVersion> versions, bool headings)
+        {
+            var panel = new StackPanel();
+            foreach (var version in versions)
+            {
+                if (headings)
+                    panel.Children.Add(new TextBlock
+                    {
+                        Text = version.Version + (version.Date.Length > 0 ? " · " + version.Date : ""), FontWeight = FontWeights.SemiBold,
+                        Margin = new Thickness(0, panel.Children.Count == 0 ? 0 : 16, 0, 0),
+                    });
+                foreach (var group in version.Groups.Where(g => g.Items.Count > 0))
+                {
+                    if (group.Title.Length > 0) panel.Children.Add(new TextBlock { Text = group.Title, Style = StyleOf("Sub"), Margin = new Thickness(0, panel.Children.Count == 0 ? 0 : 8, 0, 0) });
+                    foreach (var item in group.Items)
+                    {
+                        var row = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+                        if (group.Title.Length > 0) row.Children.Add(new TextBlock { Text = "•", Margin = new Thickness(0, 0, 8, 0) });
+                        row.Children.Add(new TextBlock { Text = item, TextWrapping = TextWrapping.Wrap });
+                        panel.Children.Add(row);
+                    }
+                }
+            }
+            return panel;
+        }
+
+        private void ShowChanges()
+        {
+            var versions = Changelog.Own();
+            bool all = TglChanges.IsChecked == true;
+            TxtChangesHeader.Text = all ? "All Changes" : "What's New in " + Program.Version;
+            TglChanges.Content = all ? "Show Latest" : "Show All";
+            TglChanges.Visibility = Show(versions.Count > 1);
+            BoxChanges.Child = Changes(all ? versions : versions.Take(1), headings: all);
+        }
+
+        private void TglChanges_Changed(object sender, RoutedEventArgs e) => ShowChanges();
 
         private void AfterUpdate()
         {

@@ -99,7 +99,7 @@ dotnet run --project tests/WindowsUpgradeTool.Tests -c Release
 dotnet build src/WindowsUpgradeTool -c Release
 ```
 
-[docs/releasing.md](docs/releasing.md) describes how releases are made.
+[CHANGELOG.md](CHANGELOG.md) lists the changes of each version. [docs/releasing.md](docs/releasing.md) describes how releases are made.
 
 ## License
 

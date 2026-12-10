@@ -31,7 +31,12 @@ namespace WindowsUpgradeTool.Flows
                     return ExitCode.Ok;
                 }
                 log.Info($"Version {release.Version}, released {release.PublishedUtc} from commit {release.Commit}. You have {Program.Version}.");
-                if (!string.IsNullOrWhiteSpace(release.Notes)) log.Info(release.Notes);
+                foreach (var version in Changelog.Between(Changelog.Parse(release.Changes), Program.Version, release.Version))
+                {
+                    log.Info($"Changes in {version.Version}:");
+                    foreach (var group in version.Groups)
+                        foreach (var item in group.Items) log.Info("  " + (group.Title.Length > 0 ? group.Title + ": " : "") + item);
+                }
                 log.Info("SHA-256: " + release.Sha256);
                 log.Info("What changed: " + Updates.ReviewUrl(Program.Version, release.Version));
                 log.Warn(Warning);
