@@ -204,7 +204,7 @@ namespace WindowsUpgradeTool.Gui
             bool held = _batch.Read(b => b.Held), ended = _batch.Read(b => b.Ended);
             TxtBatch.Text = _batch.Read(b => b.Summary());
             TxtBatchNote.Text = held ? "Several devices failed, so the others weren't started. Check the logs first."
-                : ended ? "Devices that are ready restart when no user is signed in. Results lists them all."
+                : ended ? "Devices that are ready restart when no user is signed in. Results lists every device that was started."
                 : _batch.Read(b => b.Settled) ? "Offline devices start when they're back online, as long as this window is open."
                 : "Keep this window open until every device has started.";
             BtnBatchContinue.Visibility = Show(held);

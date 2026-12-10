@@ -36,6 +36,22 @@ namespace WindowsUpgradeTool.Tests
                 "restarted and still 21H2: the enablement package didn't apply");
         }
 
+        public static void PlannerFinishesAnOlderWindows10()
+        {
+            // 21H1 media: no ESU and no update for it, whatever its revision number.
+            var i = Inputs(build: 19043, ubr: 1237);
+            i.TargetBuild = 19043;
+            i.EsuRequested = i.EsuPrepInstalled = i.HasBaseLcuPackage = i.HasEsuPrepPackage = false;
+            i.SetupCompleted = true;
+            var first = FinishPlanner.Next(i);
+            Assert.True(first.Action == FinishAction.Activate && first.EsuBlockedReason == null, "only activation");
+            i.WindowsActivated = true;
+            var done = FinishPlanner.Next(i);
+            Assert.True(done.Action == FinishAction.Complete && done.Pending == null && done.Shortfall == null, "then done: nothing it waits for");
+            i.Build = 18363;
+            Assert.Equal(FinishAction.Fail, FinishPlanner.Next(i).Action, "still on the Windows it came from");
+        }
+
         public static void PlannerWaitsAfterRequestedRestart()
         {
             var i = Inputs(ubr: 2006);

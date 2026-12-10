@@ -139,8 +139,8 @@ namespace WindowsUpgradeTool.Core
         public TimeSpan? Uptime { get; set; }
         /// <summary>Devices whose driver reports a problem, by name.</summary>
         public List<string> DriverProblems { get; set; }
-        /// <summary>Microsoft's safeguard holds by Windows version ("GE24H2"), from Windows' own compatibility appraisal.</summary>
-        public Dictionary<string, List<string>> SafeguardHolds { get; set; }
+        /// <summary>Microsoft's safeguard holds (their IDs) by the Windows build they hold back, from Windows' own compatibility appraisal.</summary>
+        public Dictionary<int, List<string>> SafeguardHolds { get; set; }
         /// <summary>The older SMART flag (MSStorageDriver_FailurePredictStatus), used when SystemDisk couldn't be read.</summary>
         public bool? DiskFailurePredicted { get; set; }
         /// <summary>The disk holding C:, from the storage stack (works for NVMe too); null when it couldn't be read.</summary>
@@ -230,6 +230,8 @@ namespace WindowsUpgradeTool.Core
         public ImageInfo Image { get; set; }
 
         public bool HasStops => Checks.Any(c => c.Severity == Severity.Stop);
+        /// <summary>Microsoft's safeguard holds, in words; null without any.</summary>
+        public List<string> Holds => Checks.Where(c => c.Id == "safeguard").Select(c => $"{c.Title}. {c.Detail}").ToList() is List<string> holds && holds.Count > 0 ? holds : null;
         public bool CanProceed => !HasStops && Route != null && Route.Lane != Lane.None;
 
         /// <summary>

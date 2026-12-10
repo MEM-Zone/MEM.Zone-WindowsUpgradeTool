@@ -204,7 +204,7 @@ namespace WindowsUpgradeTool.Platform
             {
                 ComputerName = state.ComputerName, Outcome = state.Waiting != null ? "Partial" : "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
                 SourceBuild = state.SourceBuild.ToString(), FinalBuild = state.SetupCompleted && state.TargetBuild > 0 ? state.TargetBuild.ToString() : null, StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
-                StartedFrom = state.StartedFrom,
+                StartedFrom = state.StartedFrom, Blocks = state.Blocks,
             };
             Copy(root ?? state.ResultShare, state.ComputerName, log, target =>
             {
@@ -280,6 +280,21 @@ namespace WindowsUpgradeTool.Platform
             var folder = Path.Combine(root, computer);
             // A link's own entry goes, not what it points to.
             Directory.Delete(folder, (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0);
+        }
+
+        /// <summary>Another results location from now on: the devices listed so far come along, and those deleted stay deleted. Returns how many were added or updated.</summary>
+        public static int Move(string from, string to, Logger log)
+        {
+            if (TryRead<DeletedDevices>(Path.Combine(from, DeletedDevices.FileName)) is DeletedDevices before)
+            {
+                if (Fs.SamePath(to, DefaultFolder)) Fs.EnsureSecureDir(Paths.WorkDir);
+                Directory.CreateDirectory(to);
+                var record = Path.Combine(to, DeletedDevices.FileName);
+                var deleted = TryRead<DeletedDevices>(record) ?? new DeletedDevices();
+                deleted.Take(before);
+                Json.WriteFileAtomic(record, deleted);
+            }
+            return Merge(from, to, log);
         }
 
         /// <summary>

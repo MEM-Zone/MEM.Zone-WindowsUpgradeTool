@@ -83,7 +83,7 @@ namespace WindowsUpgradeTool.Tests
             older.Images.ForEach(i => i.Build = 22631);
             Add(Win11Device(), older, Win11());
             var held = Win11Device();
-            held.SafeguardHolds = new Dictionary<string, List<string>> { ["NI23H2"] = new List<string> { "41332279" } };
+            held.SafeguardHolds = new Dictionary<int, List<string>> { [22631] = new List<string> { "41332279" } };
             Add(held, older, Win11());
 
             // ESU.

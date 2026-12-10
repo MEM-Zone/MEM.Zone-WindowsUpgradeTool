@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
@@ -54,31 +53,6 @@ namespace WindowsUpgradeTool.Core
                 case 26200: return enterprise ? new DateTime(2028, 10, 10) : new DateTime(2027, 10, 12);
                 case 28000: return enterprise ? new DateTime(2029, 3, 13) : new DateTime(2028, 3, 14);
                 case 26300: return enterprise ? new DateTime(2029, 10, 9) : new DateTime(2028, 10, 10);
-                default: return null;
-            }
-        }
-
-        /// <summary>
-        /// The safeguard IDs for a release. Windows names its records by codename and version (NI22H2, GE24H2); Windows 10's
-        /// and Windows 11's 22H2 differ only in the codename.
-        /// </summary>
-        public static List<string> Holds(IDictionary<string, List<string>> byRelease, int build)
-        {
-            var key = Key(build);
-            return key != null && byRelease != null && byRelease.TryGetValue(key, out var ids) ? ids : new List<string>();
-        }
-
-        private static string Key(int build)
-        {
-            switch (build)
-            {
-                case 19045: return "22H2";
-                case 22000: return "CO21H2";
-                case 22621: return "NI22H2";
-                case 22631: return "NI23H2";
-                case 26100: return "GE24H2";
-                case 26200: return "GE25H2";
-                case 26300: return "GE26H2";
                 default: return null;
             }
         }

@@ -86,6 +86,10 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(deleted.Covers("PC-0160", null), "nor one without a date");
             Assert.True(!deleted.Covers("PC-0160", at.AddHours(1)), "a new result does");
             Assert.True(!deleted.Covers("PC-0161", at.AddDays(-2)), "another computer");
+            var elsewhere = new DeletedDevices();
+            elsewhere.Add("PC-0160", at.AddDays(-5));
+            elsewhere.Take(deleted);
+            Assert.True(elsewhere.Covers("PC-0160", at.AddDays(-2)), "another results location: deleted there too");
         }
 
         public static void RemoteRunKeepsTheLaunchersFolderToItself()

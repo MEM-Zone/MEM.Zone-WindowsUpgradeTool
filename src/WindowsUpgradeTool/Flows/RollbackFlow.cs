@@ -86,6 +86,7 @@ namespace WindowsUpgradeTool.Flows
                 FinishedUtc = Json.UtcNow(),
                 Timeline = state.Timeline,
                 Target = Targets.FromStored(state.Target).ToString(),
+                Blocks = state.Blocks,
             }, state.ResultShare, log);
             return ExitCode.Failed;
         }

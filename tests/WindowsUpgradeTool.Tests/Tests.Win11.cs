@@ -101,11 +101,11 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!Evaluate(Win11Device("Enterprise"), media, On(2026, 12, 10)).Checks.Any(c => c.Id == "release"), "24H2 Enterprise has a year more");
 
             var device = Win11Device();
-            device.SafeguardHolds = new Dictionary<string, List<string>> { ["GE24H2"] = new List<string> { "52754008" } };
+            device.SafeguardHolds = new Dictionary<int, List<string>> { [26100] = new List<string> { "52754008" } };
             var held = Evaluate(device, media, On(2026, 10, 1));
             Assert.True(Has(held, "safeguard", Severity.Warn) && held.CanProceed, "a hold warns");
             Assert.True(!Evaluate(device, Win11Media(), On(2026, 10, 1)).Checks.Any(c => c.Id == "safeguard"), "a hold on 24H2 says nothing about 26H2");
-            Assert.Equal(0, WindowsReleases.Holds(new Dictionary<string, List<string>> { ["22H2"] = new List<string> { "1" } }, 22621).Count, "Windows 10's 22H2 isn't Windows 11's");
+            Assert.True(held.Holds.Single().Contains("52754008"), "kept for the result of the upgrade");
         }
 
         public static void LogTailReadsAGrowingLog()

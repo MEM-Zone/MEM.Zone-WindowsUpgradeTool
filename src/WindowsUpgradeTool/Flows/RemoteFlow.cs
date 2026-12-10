@@ -222,7 +222,8 @@ namespace WindowsUpgradeTool.Flows
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
             bool copied = finished && Gather(computer, shareWork, copies, log);
             if (copied) ReleaseRestart(shareRemote);
-            if (finished && !Staged) Pending.Change(p => p.Remove(computer));
+            // Refused because an earlier upgrade is still going on there: that one is still to be collected.
+            if (finished && !Underway(shareWork)) Pending.Change(p => p.Remove(computer));
             // /Yes (or a script) leaves the restart to the device's own policy: at once, now that its logs are here.
             if (Staged && copied && o.Yes && !o.NoRestart) RestartByPolicy(computer, binary, log);
             if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
@@ -315,7 +316,7 @@ namespace WindowsUpgradeTool.Flows
                 // Its launcher's window closed before the logs were copied.
                 var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
                 if (File.Exists(Path.Combine(shareRemote, RemoteRun.LogsWantedFile)) && Gather(device.Computer, shareWork, Places(place), log, quiet: true)) ReleaseRestart(shareRemote);
-                Results.PublishProgress(state, state.Doing, log, place);
+                Results.PublishProgress(state, state.Doing, log, place, Path.Combine(shareWork, "Logs", "WindowsUpgradeTool.log"));
                 return false;
             }
             Gather(device.Computer, shareWork, Places(place), log, quiet: true);
@@ -505,8 +506,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 var toolLog = Path.Combine(local, "WindowsUpgradeTool.log");
                 if (state != null && !state.Terminal)
-                    Results.PublishProgress(state, state.Doing,
-                        log, root, toolLog);
+                    Results.PublishProgress(state, state.Doing, log, root, toolLog);
                 else if (File.Exists(toolLog)) File.Copy(toolLog, Path.Combine(target, "WindowsUpgradeTool.log"), true);
                 Results.Copied(target);
                 log.Info($"{name} is listed under Results ({target}).");

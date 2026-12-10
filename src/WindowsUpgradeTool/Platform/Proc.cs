@@ -136,7 +136,9 @@ namespace WindowsUpgradeTool.Platform
 
         public static string PowerShell(string script, Logger log)
         {
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ErrorActionPreference = 'Stop'\n" + script));
+            // Caught in there: an encoded command writes its errors and progress as CLIXML, which nobody can read.
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(
+                "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'\ntry {\n" + script + "\n} catch { [Console]::Error.WriteLine($_.Exception.Message.Trim()); exit 1 }"));
             var r = Run(Paths.PowerShell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + encoded, log, "-EncodedCommand <script>");
             if (r.ExitCode != 0) throw new ToolException($"PowerShell failed ({r.Hex}): {r.Tail()}");
             return r.Output;

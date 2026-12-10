@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Upgrades with Windows Setup stopped with "Cannot access a closed file" a few seconds after Setup started. This affected 3.40.0 and 3.41.0.
 - A remote device whose checks fail is listed in Results, and the message names the problem.
 - Remote upgrade: the steps are listed in the order they ran.
+- Results: the tool log of a device that is being upgraded remotely is its own, not the log of the computer that started the upgrade.
+- Results: computers you deleted no longer come back when you change the results location.
+- Damaged or unreadable installation media is reported with the reason instead of XML.
 - An upgrade that Windows undid is listed as "Rolled back" even if Setup did not report it.
 
 ## [3.41.0] - 2026-12-10

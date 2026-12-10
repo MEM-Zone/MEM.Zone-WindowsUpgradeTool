@@ -111,8 +111,10 @@ namespace WindowsUpgradeTool.Flows
                 process.Start();
                 process.BeginOutputReadLine();
                 // Never on the command line, where other programs can read it.
-                process.StandardInput.WriteLine(_password ?? "");
-                process.StandardInput.Flush();
+                // As UTF-8 on both ends: the code page of a window's process and a console's differ.
+                var line = new UTF8Encoding(false).GetBytes((_password ?? "") + "\n");
+                process.StandardInput.BaseStream.Write(line, 0, line.Length);
+                process.StandardInput.BaseStream.Flush();
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is IOException)
             {
@@ -192,11 +194,12 @@ namespace WindowsUpgradeTool.Flows
         public static void ListenToLauncher(Options o)
         {
             if (Environment.GetEnvironmentVariable(Variable) != "1") return;
-            var password = Console.In.ReadLine();
+            var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+            var password = input.ReadLine();
             if (o.RemoteUser != null) o.RemotePassword = password;
             new Thread(() =>
             {
-                while (Console.In.ReadLine() != null) { }
+                while (input.ReadLine() != null) { }
                 Cancellation.Request(out _);
             }) { IsBackground = true, Name = "Launcher" }.Start();
         }

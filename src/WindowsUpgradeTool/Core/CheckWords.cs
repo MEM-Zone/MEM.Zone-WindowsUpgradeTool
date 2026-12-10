@@ -54,6 +54,10 @@ namespace WindowsUpgradeTool.Core
             }
         }
 
+        /// <summary>A stored UTC time as this computer's clock shows it; anything else as it is.</summary>
+        private static string When(string utc) =>
+            FinishPlanner.ParseUtc(utc) is DateTime at ? at.ToLocalTime().ToString("d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture) : utc;
+
         private static string[] Device(string id, string title, string detail)
         {
             Match m;
@@ -71,7 +75,7 @@ namespace WindowsUpgradeTool.Core
                                       "If it stopped and nothing is running, an IT admin can clear it.");
                 case "lock":
                     return (m = Match(detail, @"^(\w+) on (.+?): (.*?)\s*Fix the cause, then remove the lock\.$")) == null ? null
-                        : Say(title, $"{StatusText.Label(m.Groups[1].Value)} on {m.Groups[2].Value}: " +
+                        : Say(title, $"{StatusText.Label(m.Groups[1].Value)} on {When(m.Groups[2].Value)}: " +
                                      (m.Groups[3].Length > 0 ? m.Groups[3].Value + " " : "") + $"Fix the cause, then use {Fix(CheckFix.RemoveLock)} to try again.");
                 case "os":
                     if (title == "Not a Windows client OS")

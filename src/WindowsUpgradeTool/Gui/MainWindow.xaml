@@ -567,7 +567,7 @@
                       <TextBlock Text="Computers" VerticalAlignment="Top" Margin="0,5,12,0"/>
                       <StackPanel>
                         <!-- Takes a list pasted from a spreadsheet: a single-line box would keep only its first name. -->
-                        <TextBox x:Name="TxtRemoteName" Style="{StaticResource Field}" Width="300" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto"
+                        <TextBox x:Name="TxtRemoteName" Style="{StaticResource Field}" Width="300" HorizontalAlignment="Left" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto"
                                  AutomationProperties.Name="Computers" TextChanged="TxtRemoteName_TextChanged"/>
                         <TextBlock Text="One name, or a list: up to 50, one per line or separated by commas." Style="{StaticResource Sub}" Margin="0,4,0,0"/>
                         <CheckBox x:Name="ChkRemoteTest" Content="Start with 3 devices, and the others when these are ready" IsChecked="True" Margin="0,10,0,0" Visibility="Collapsed"/>

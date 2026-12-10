@@ -77,6 +77,13 @@ namespace WindowsUpgradeTool.Core
 
         public void Add(string computer, DateTime nowUtc) => Devices[computer.ToUpperInvariant()] = FinishPlanner.FormatUtc(nowUtc);
 
+        /// <summary>Those of the location used before, so what was deleted there doesn't come back here; the later deletion counts.</summary>
+        public void Take(DeletedDevices other)
+        {
+            foreach (var entry in other.Devices)
+                if (!Devices.TryGetValue(entry.Key, out var at) || FleetResults.Parse(entry.Value) > FleetResults.Parse(at)) Devices[entry.Key] = entry.Value;
+        }
+
         /// <summary>A report from before the deletion; one made after it puts the computer back on the list.</summary>
         public bool Covers(string computer, DateTime? reportedUtc) =>
             Devices.TryGetValue(computer.ToUpperInvariant(), out var at) && FleetResults.Parse(at) is DateTime deleted && !(reportedUtc > deleted);

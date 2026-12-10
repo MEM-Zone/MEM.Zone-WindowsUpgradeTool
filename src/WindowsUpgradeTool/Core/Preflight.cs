@@ -283,8 +283,7 @@ namespace WindowsUpgradeTool.Core
                     "Extended Security Updates (ESU) need Windows 10 22H2. Use media with 22H2 or Windows 11 to keep the device updated.");
             else if (WindowsReleases.UpdatesEnd(image.Build, image.EditionId) is DateTime end && today.Date > end)
                 add("release", Severity.Warn, $"{name} {edition} no longer gets security updates", $"They ended on {WindowsReleases.Day(end)}. Use media with a newer Windows 11.");
-            var holds = WindowsReleases.Holds(d.SafeguardHolds, image.Build);
-            if (holds.Count > 0)
+            if (d.SafeguardHolds != null && d.SafeguardHolds.TryGetValue(image.Build, out var holds))
                 add("safeguard", Severity.Warn, $"Microsoft holds {name} back on this device",
                     $"Safeguard {string.Join(", ", holds)}: a known problem with its hardware, drivers or apps. Setup from media doesn't stop for it. Look it up in the Windows release health first.");
         }

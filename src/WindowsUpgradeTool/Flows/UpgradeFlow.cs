@@ -201,8 +201,8 @@ namespace WindowsUpgradeTool.Flows
                 }
                 if (!report.CanProceed)
                 {
-                    // Results lists it with what blocks it, as after a check.
-                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
+                    // Results lists it with what blocks it, as after a check. An upgrade still going on reports for itself.
+                    if (preflightOptions.InProgress == null) Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
                     log.Error(BlockedBy(report));
                     return ExitCode.Blocked;
                 }
@@ -510,7 +510,7 @@ namespace WindowsUpgradeTool.Flows
                 if (!outcome.Success)
                 {
                     var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex, pfo.Target);
-                    failed.Blocks = outcome.Blocks;
+                    failed.Blocks = outcome.Blocks.Concat(report.Holds ?? new List<string>()).ToList();
                     failed.Timeline = Note(TimelineEntry.Failed, "Setup stopped before the restart: " + outcome.Title)?.Timeline ?? failed.Timeline;
                     Results.Publish(failed, ResultsRoot(o, media), log);
                     return ExitCode.Failed;
@@ -679,6 +679,7 @@ namespace WindowsUpgradeTool.Flows
                 // The chosen image's build is where Setup lands; the finish stage compares against it.
                 TargetBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : 0,
                 TempDrive = o.TempDrive,
+                Blocks = report.Holds,
             };
             StickResults.Record(state);
             state.StartedFrom = Results.HowStarted();

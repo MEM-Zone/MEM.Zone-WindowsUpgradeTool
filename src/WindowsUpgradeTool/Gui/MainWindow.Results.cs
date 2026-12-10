@@ -165,7 +165,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 if (!string.Equals(from.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 {
-                    int moved = await Task.Run(() => Directory.Exists(from) ? Results.Merge(from, folder, QuietLog()) : 0);
+                    int moved = await Task.Run(() => Directory.Exists(from) ? Results.Move(from, folder, QuietLog()) : 0);
                     if (moved > 0) note = $"{Computers(moved)} copied from {from}. The originals were kept.";
                 }
             }
@@ -598,7 +598,7 @@ namespace WindowsUpgradeTool.Gui
             var status = FleetResults.Of(computer, result, readiness, progress, Pending.Read().Overdue(computer, DateTime.UtcNow));
             // While it upgrades, its story is the one it writes as it goes.
             bool upgrading = status.Status == "InProgress" || status.Status == StatusText.NoContact;
-            if (upgrading && progress != null) result = progress;
+            if (progress != null && status.UpdatedUtc == Utc(progress.FinishedUtc)) result = progress;
 
             BtnDeviceWatch.Visibility = Show(upgrading);
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
@@ -630,7 +630,12 @@ namespace WindowsUpgradeTool.Gui
             if (failed) Add("Next step", $"Fix the cause on {computer} (the SetupDiag summary in the logs names it), then remove the lock there and try again.");
             if (status.Status == StatusText.NoContact)
                 Add("Next step", $"Check {computer}: it may be stuck, turned off or waiting for input. If it shows a Windows that works, choose Follow to see how far it is.");
-            foreach (var block in (status.Status == "Blocked" ? readiness?.Blocks : result?.Blocks) ?? new List<string>()) Add("Blocked by Windows", block);
+            bool checkedLast = status.Status == "Blocked" || status.Status == "Ready";
+            foreach (var block in (checkedLast ? readiness?.Blocks : result?.Blocks) ?? new List<string>()) Add("Upgrade block", block);
+            // Not stops, so the list of problems below hasn't got them: the version's own problems on this device.
+            foreach (var warning in ((checkedLast ? readiness?.Checks : null) ?? new List<ReadinessCheck>())
+                         .Where(c => c?.Severity == nameof(Severity.Warn) && (c.Id == "safeguard" || c.Id == "release")).Select(CheckWords.For))
+                Add(warning.Id == "safeguard" ? "Upgrade block" : "Warning", $"{warning.Title}. {warning.Detail}");
             foreach (var stop in stops)
                 Add("Problem", stop.Detail.Length > 0 ? $"{stop.Title}. {stop.Detail}" : stop.Title);
             // The fixes the problems name are buttons in the tool on that device, not here.

@@ -35,21 +35,22 @@ namespace WindowsUpgradeTool.Platform
 
         /// <summary>
         /// What Windows' compatibility appraiser noted per Windows version: GatedBlockId holds the safeguard IDs Windows Update
-        /// wouldn't offer that version for, or "None". Empty on a device it hasn't run on yet.
+        /// doesn't offer it for, or "None", and DestBuildNumList the builds it's about. Empty on a device it hasn't run on yet.
         /// </summary>
-        private static Dictionary<string, List<string>> SafeguardHolds()
+        private static Dictionary<int, List<string>> SafeguardHolds()
         {
-            var holds = new Dictionary<string, List<string>>();
+            var holds = new Dictionary<int, List<string>>();
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
             using (var versions = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\TargetVersionUpgradeExperienceIndicators"))
             {
                 foreach (var name in versions?.GetSubKeyNames() ?? new string[0])
                     using (var version = versions.OpenSubKey(name))
                     {
-                        var value = version?.GetValue("GatedBlockId");
-                        var ids = (value as string[] ?? new[] { value?.ToString() ?? "" }).SelectMany(v => v.Split(',', ';')).Select(v => v.Trim())
+                        var ids = (version?.GetValue("GatedBlockId") as string[] ?? new string[0]).SelectMany(v => v.Split(',')).Select(v => v.Trim())
                             .Where(v => v.Length > 0 && !v.Equals("None", StringComparison.OrdinalIgnoreCase)).ToList();
-                        if (ids.Count > 0) holds[name] = ids;
+                        if (ids.Count == 0) continue;
+                        foreach (var build in (version.GetValue("DestBuildNumList") as string ?? "").Split(','))
+                            if (int.TryParse(build.Trim(), out var number)) holds[number] = ids;
                     }
             }
             return holds;
