@@ -112,29 +112,25 @@ namespace WindowsUpgradeTool.Core
             {
                 case Family.Home:
                     route.NeedsTypedKey = true;
-                    route.Summary = "ISO upgrade to Windows 11 26H2, Home → Pro with the technician's Pro key";
+                    route.Summary = "ISO upgrade to Windows 11, Home → Pro with the technician's Pro key";
                     break;
                 case Family.Pro:
                     route.VolumeKey = Keys.ProGvlk;
-                    route.Summary = "ISO upgrade to Windows 11 26H2, Pro with the Pro KMS client key";
+                    route.Summary = "ISO upgrade to Windows 11, Pro with the Pro KMS client key";
                     break;
                 case Family.Ltsc:
                     route.VolumeKey = Keys.EnterpriseGvlk;
-                    route.Summary = "ISO upgrade to Windows 11 26H2, LTSC → Enterprise with the Enterprise KMS client key";
+                    route.Summary = "ISO upgrade to Windows 11, LTSC → Enterprise with the Enterprise KMS client key";
                     break;
                 default:
                     route.VolumeKey = Keys.EnterpriseGvlk;
-                    route.Summary = "ISO upgrade to Windows 11 26H2, Enterprise with the Enterprise KMS client key";
+                    route.Summary = "ISO upgrade to Windows 11, Enterprise with the Enterprise KMS client key";
                     break;
             }
             return route;
         }
 
-        public static ImageSelection SelectImage(IList<ImageInfo> images, string targetEdition, string deviceArchitecture, string uiLanguage) =>
-            SelectImage(images, targetEdition, deviceArchitecture, uiLanguage, Target.Win10);
-
-        public static ImageSelection SelectImage(IList<ImageInfo> images, string targetEdition, string deviceArchitecture, string uiLanguage,
-            Target target)
+        public static ImageSelection SelectImage(IList<ImageInfo> images, string targetEdition, string deviceArchitecture, string uiLanguage, int deviceBuild)
         {
             var sameEdition = images.Where(i => Eq(i.EditionId, targetEdition)).ToList();
             if (sameEdition.Count == 0)
@@ -144,12 +140,11 @@ namespace WindowsUpgradeTool.Core
             if (sameArch.Count == 0)
                 return Fail($"Media is {Describe(sameEdition.Select(i => i.Architecture))}, the device is {deviceArchitecture}; in-place upgrade can't change architecture.");
 
-            int build = Targets.Build(target);
-            var sameBuild = sameArch.Where(i => i.Build == build).ToList();
-            if (sameBuild.Count == 0)
-                return Fail(target == Target.Win10
-                    ? $"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {Thresholds.TargetBuild} (22H2)."
-                    : $"Media image is build {Describe(sameArch.Select(i => i.Build.ToString()))}, not {build} ({Targets.Name(target)}).");
+            // Any release newer than the device's Windows, the newest the media has. The same one only changes the edition.
+            var newer = sameArch.Where(i => i.Build >= deviceBuild).ToList();
+            if (newer.Count == 0)
+                return Fail($"The media has {Describe(sameArch.Select(i => WindowsReleases.Name(i.Build)))}, which is older than the installed {WindowsReleases.Name(deviceBuild)}. Windows can't be downgraded.");
+            var sameBuild = newer.Where(i => i.Build == newer.Max(n => n.Build)).ToList();
 
             // Setup keeps apps and settings only when the image's default language is the device's; one it merely contains doesn't count.
             var sameLanguage = sameBuild.Where(i => Eq(i.DefaultLanguage, uiLanguage)).ToList();

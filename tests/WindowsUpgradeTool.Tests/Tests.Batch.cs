@@ -1,0 +1,122 @@
+using System;
+using System.Linq;
+using WindowsUpgradeTool.Core;
+
+namespace WindowsUpgradeTool.Tests
+{
+    public static partial class Tests
+    {
+        private static readonly DateTime BatchNow = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+
+        private static Batch BatchOf(int count, bool testFirst = false, bool share = false) =>
+            new Batch(Enumerable.Range(1, count).Select(i => "PC" + i.ToString("00")), testFirst, share);
+
+        private static BatchDevice[] StartNext(Batch batch, DateTime? at = null)
+        {
+            var next = batch.Next(at ?? BatchNow).ToArray();
+            foreach (var device in next) device.State = BatchState.Copying;
+            return next;
+        }
+
+        private static void Step(BatchDevice device, string step) => Batch.Apply(device, new RemoteEvent { Kind = RemoteEvents.Step, Text = step });
+
+        public static void BatchCopiesToAFewDevicesAtATime()
+        {
+            var batch = BatchOf(12);
+            var first = StartNext(batch);
+            Assert.Equal(Batch.CopiesFromHere, first.Length, "from this computer");
+            Assert.Equal(0, StartNext(batch).Length, "no more while they copy");
+            Step(first[0], RemoteRun.RunStep);
+            Step(first[0], "Open the media");
+            Assert.Equal(BatchState.Copying, first[0].State, "with an ISO on a share, the device copies it here");
+            Step(first[0], "Check the device");
+            Assert.Equal(BatchState.Upgrading, first[0].State);
+            Assert.Equal("PC06", StartNext(batch).Single().Computer, "its copy is done: the next one, though it's still upgrading");
+            Assert.Equal(Batch.CopiesFromShare, StartNext(BatchOf(30, share: true)).Length, "from a share");
+        }
+
+        public static void BatchTestsOnTheFirstDevices()
+        {
+            var batch = BatchOf(10, testFirst: true);
+            var first = StartNext(batch);
+            Assert.Equal("PC01,PC02,PC03", string.Join(",", first.Select(d => d.Computer)));
+            foreach (var device in first) Step(device, "Run Setup");
+            Assert.Equal(0, StartNext(batch).Length, "the others wait while Setup runs there");
+            Batch.End(first[0], ExitCode.Blocked, false, BatchNow);
+            var replacement = StartNext(batch).Single();
+            Assert.Equal("PC04", replacement.Computer, "a blocked one tests nothing: the next takes its place");
+            foreach (var device in new[] { first[1], first[2], replacement }) Batch.End(device, ExitCode.RestartRequired, true, BatchNow);
+            Assert.Equal(Batch.CopiesFromHere, StartNext(batch).Length, "three are ready: the others start");
+            Assert.True(!BatchOf(3, testFirst: true).TestFirst, "three devices are the test");
+        }
+
+        public static void BatchStopsAfterThreeFailures()
+        {
+            var batch = BatchOf(10);
+            var first = StartNext(batch);
+            Batch.Apply(first[0], new RemoteEvent { Kind = RemoteEvents.Message, Level = "Error", Text = "Setup failed." });
+            foreach (var device in first.Take(3)) Batch.End(device, ExitCode.Failed, false, BatchNow);
+            Assert.Equal("Setup failed.", first[0].Words, "its own error is the reason shown");
+            Assert.True(batch.Held && StartNext(batch).Length == 0, "held");
+            Assert.True(!batch.Settled, "two still run");
+            foreach (var device in first.Skip(3)) Batch.End(device, ExitCode.RestartRequired, true, BatchNow);
+            Assert.True(batch.Settled && !batch.Ended, "five are left to start, if someone says so");
+            Assert.Equal("10 devices: 5 waiting, 2 ready, 3 failed", batch.Summary());
+            batch.Continue();
+            Assert.True(!batch.Held && StartNext(batch).Length == 5, "the rest");
+        }
+
+        public static void BatchTriesOfflineDevicesAgain()
+        {
+            var batch = BatchOf(2);
+            var both = StartNext(batch);
+            Batch.End(both[0], ExitCode.DeviceNoAnswer, false, BatchNow);
+            Batch.End(both[1], ExitCode.RestartRequired, true, BatchNow);
+            Assert.True(batch.Settled && !batch.Ended, "a script can end here; the window goes on waiting");
+            Assert.Equal(0, StartNext(batch, BatchNow.AddMinutes(9)).Length);
+            Assert.Equal("PC01", StartNext(batch, BatchNow.AddMinutes(10)).Single().Computer);
+            Batch.End(both[0], ExitCode.DeviceAccessDenied, false, BatchNow);
+            Assert.True(batch.Ended, "an answer, but no access: not tried again");
+        }
+
+        public static void BatchEndsSayWhatFollows()
+        {
+            var device = new BatchDevice { Computer = "PC01" };
+            Batch.End(device, ExitCode.RestartRequired, false, BatchNow);
+            Assert.Equal(BatchState.NeedsRestart, device.State, "the repairs asked for it; nothing is staged");
+            Batch.End(device, ExitCode.Cancelled, true, BatchNow);
+            Assert.Equal("The upgrade continues on the device", device.Words, "stopped here, not there");
+            Batch.End(device, ExitCode.Cancelled, false, BatchNow);
+            Assert.Equal(BatchState.Stopped, device.State);
+
+            var batch = BatchOf(8);
+            StartNext(batch);
+            batch.Stop();
+            Assert.Equal("8 devices: 5 copying, 3 stopped", batch.Summary());
+        }
+
+        public static void ComputerNamesComeFromAnyList()
+        {
+            Assert.Equal("PC01,PC02,pc03.corp.local,10.1.1.5", string.Join(",", RemoteRun.Computers("PC01\r\nPC02; pc03.corp.local,, \\\\pc01\t10.1.1.5 ")), "pasted from a spreadsheet, each once");
+            string Error(string computers) => CommandLine.Parse(new[] { "upgrade", "/ISO", @"D:\w11.iso", "/Computer", computers }).Error;
+            Assert.Equal(null, Error("PC01,PC02"));
+            Assert.True(Error("PC01,PC_2!").Contains("'PC_2!' isn't a computer name"), "the wrong one is named");
+            Assert.True(Error("PC01," + Environment.MachineName.Split('.')[0]) != null, "this computer among them");
+            Assert.True(Error(string.Join(",", Enumerable.Range(1, 51).Select(i => "PC" + i))).Contains("too many"), "51");
+        }
+
+        public static void BatchProcessesGetTheSameRunWithoutThePassword()
+        {
+            var o = CommandLine.Parse(new[] { "upgrade", "/ISO", @"D:\w11.iso", "/Target", "Win11", "/Computer", "PC01,PC02", "/User", @"CORP\it", "/ResultShare", @"D:\Results" });
+            o.RemotePassword = "secret";
+            var args = RemoteRun.LauncherArgs(o, "PC02");
+            Assert.True(!args.Contains("secret"), "not on the command line");
+            var one = CommandLine.Parse(args.ToArray());
+            Assert.Equal(null, one.Error);
+            Assert.True(one.Computer == "PC02" && one.Yes && one.Silent && one.Target == Target.Win11 && one.RemoteUser == @"CORP\it" && one.ResultShare == @"D:\Results", "one device, unattended");
+            Assert.True(RemoteRun.DeviceArgs(one).Contains("/RestartByPolicy"), "the device restarts by its policy");
+            one.NoRestart = true;
+            Assert.True(!RemoteRun.DeviceArgs(one).Contains("/RestartByPolicy"), "unless it mustn't");
+        }
+    }
+}

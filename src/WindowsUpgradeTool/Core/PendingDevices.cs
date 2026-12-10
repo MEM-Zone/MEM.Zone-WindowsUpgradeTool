@@ -27,6 +27,28 @@ namespace WindowsUpgradeTool.Core
 
         public PendingDevice Find(string computer) => Devices.FirstOrDefault(d => Same(d.Computer, computer));
 
+        /// <summary>Each of an upgrade's restarts is done well within this; a device that doesn't answer for longer may be stuck.</summary>
+        public static readonly TimeSpan RestartWithin = TimeSpan.FromHours(1);
+
+        /// <summary>It didn't answer the last time, and the time before that it did is over an hour ago. One waiting for its user to sign out still answers.</summary>
+        /// <param name="computer">As it was reached, or by its own name.</param>
+        public bool Overdue(string computer, DateTime nowUtc) =>
+            Devices.FirstOrDefault(d => Same(d.Computer, computer) || Same(d.Computer.Split('.')[0], computer) || Same(d.Name, computer)) is PendingDevice device
+            && device.Offline && nowUtc - FleetResults.Parse(device.SeenUtc ?? device.StartedUtc) > RestartWithin;
+
+        public void Seen(string computer, string name, DateTime nowUtc)
+        {
+            if (!(Find(computer) is PendingDevice device)) return;
+            device.Offline = false;
+            device.SeenUtc = FinishPlanner.FormatUtc(nowUtc);
+            device.Name = name ?? device.Name;
+        }
+
+        public void Missed(string computer)
+        {
+            if (Find(computer) is PendingDevice device) device.Offline = true;
+        }
+
         public void DropOld(DateTime nowUtc) => Devices.RemoveAll(d => !(FleetResults.Parse(d.StartedUtc) is DateTime started) || nowUtc - started > GiveUp);
 
         private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -40,6 +62,11 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 2)] public string StartedUtc { get; set; }
         /// <summary>The account it was reached with when that wasn't the operator's own. Its password isn't kept, so it's asked for again.</summary>
         [DataMember(Order = 3)] public string Account { get; set; }
+        /// <summary>When it last answered; <see cref="Offline"/> says whether it still did the last time it was looked for.</summary>
+        [DataMember(Order = 4)] public string SeenUtc { get; set; }
+        [DataMember(Order = 5)] public bool Offline { get; set; }
+        /// <summary>The name it reports under, which isn't <see cref="Computer"/> when that's an address.</summary>
+        [DataMember(Order = 6)] public string Name { get; set; }
     }
 
     /// <summary>How a run was started, for the list of every computer.</summary>

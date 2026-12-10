@@ -228,7 +228,12 @@ namespace WindowsUpgradeTool.Gui
                 Problem("Still working", "Use Cancel to stop and clean up first. Windows Setup can't be stopped once it runs.");
                 e.Cancel = true;
             }
-            else SaveSettings();
+            else if (!MayStopBatch("Stop and Close")) e.Cancel = true;
+            else
+            {
+                _batch?.Dispose();
+                SaveSettings();
+            }
             base.OnClosing(e);
         }
 

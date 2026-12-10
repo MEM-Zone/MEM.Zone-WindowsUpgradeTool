@@ -26,6 +26,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 12)] public string Target { get; set; }
         /// <summary>How the run was started (<see cref="Core.StartedFrom"/>); none before 3.40.0.</summary>
         [DataMember(Order = 13)] public string StartedFrom { get; set; }
+        /// <summary>What Windows Setup's compatibility scan says blocks the upgrade.</summary>
+        [DataMember(Order = 14)] public List<string> Blocks { get; set; }
 
         /// <summary>A check doesn't scan: it carries the previous scan forward, for the same target only.</summary>
         public void KeepScan(ReadinessResult previous)
@@ -113,7 +115,8 @@ namespace WindowsUpgradeTool.Core
         /// The newer record wins, so a check run after a failed upgrade shows the device as it is now. <paramref name="progress"/>
         /// is the upgrade going on (progress.json, written after each step): newer than both, the device is upgrading.
         /// </summary>
-        public static DeviceStatus Of(string computer, UpgradeResult result, ReadinessResult readiness, UpgradeResult progress = null)
+        /// <param name="noContact">The upgrade goes on as far as is known, but the device hasn't answered for over an hour (<see cref="PendingDevices.Overdue"/>).</param>
+        public static DeviceStatus Of(string computer, UpgradeResult result, ReadinessResult readiness, UpgradeResult progress = null, bool noContact = false)
         {
             var resultAt = Parse(result?.FinishedUtc);
             var readinessAt = Parse(readiness?.CheckedUtc);
@@ -121,7 +124,7 @@ namespace WindowsUpgradeTool.Core
             if (progress != null && progressAt > (resultAt ?? DateTime.MinValue) && progressAt > (readinessAt ?? DateTime.MinValue))
                 return new DeviceStatus
                 {
-                    Computer = computer, Status = "InProgress", Detail = progress.Detail ?? "", Build = progress.FinalBuild ?? progress.SourceBuild ?? "",
+                    Computer = computer, Status = noContact ? StatusText.NoContact : "InProgress", Detail = progress.Detail ?? "", Build = progress.FinalBuild ?? progress.SourceBuild ?? "",
                     Lane = progress.Lane, UpdatedUtc = progressAt, Started = StartedFrom.Label(progress.StartedFrom),
                 };
             if (result != null && (readiness == null || (resultAt ?? DateTime.MinValue) >= (readinessAt ?? DateTime.MinValue)))

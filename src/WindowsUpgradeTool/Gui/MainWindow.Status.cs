@@ -54,7 +54,7 @@ namespace WindowsUpgradeTool.Gui
                     state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "Activation and updates finish automatically at startup and every hour."));
             else if (result?.Outcome == "Success")
                 ShowStatusHero("GlyphPassed", "Upgrade complete",
-                    $"{Targets.ProductName(Targets.FromStored(result.Target), result.TargetEdition)} {Targets.Release(Targets.FromStored(result.Target))} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
+                    $"{Targets.Name(Targets.FromStored(result.Target), result.FinalBuild)} {(result.TargetEdition == "Professional" ? "Pro" : result.TargetEdition)} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "Partial")
                 ShowStatusHero("GlyphWarning", "Upgraded, not finished", $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "RolledBack" || result?.Outcome == "Failed")

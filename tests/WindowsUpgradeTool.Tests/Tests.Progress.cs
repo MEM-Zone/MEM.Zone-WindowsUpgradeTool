@@ -18,6 +18,26 @@ namespace WindowsUpgradeTool.Tests
             var recheck = new ReadinessResult { CheckedUtc = "2026-12-10T08:00:00Z", Ready = true };
             Assert.Equal("Ready", FleetResults.Of("PC01", null, recheck, progress).Status, "a newer check wins over old progress");
             Assert.Equal("Ready", FleetResults.Of("PC01", null, ready, null).Status, "no progress: as before");
+
+            var lost = FleetResults.Of("PC01", null, ready, progress, noContact: true);
+            Assert.True(lost.Status == StatusText.NoContact && lost.Group == StatusGroup.Attention, "upgrading, but it doesn't answer: look after it");
+            Assert.Equal("Success", FleetResults.Of("PC01", done, ready, progress, noContact: true).Status, "switched off after it finished");
+        }
+
+        public static void ADeviceThatStaysAwayIsOverdue()
+        {
+            var start = new System.DateTime(2026, 12, 10, 8, 0, 0, System.DateTimeKind.Utc);
+            var pending = new PendingDevices();
+            pending.Add("10.1.1.20", null, start);
+            pending.Seen("10.1.1.20", "PC01", start.AddHours(5));
+            Assert.True(!pending.Overdue("PC01", start.AddHours(9)), "waiting for its user to sign out: it answers, however long that takes");
+            pending.Missed("10.1.1.20");
+            Assert.True(!pending.Overdue("PC01", start.AddHours(5).AddMinutes(50)), "restarting");
+            pending = Json.Deserialize<PendingDevices>(Json.Serialize(pending));
+            Assert.True(pending.Overdue("PC01", start.AddHours(6).AddMinutes(1)) && pending.Overdue("10.1.1.20", start.AddHours(7)), "gone for over an hour, by either name");
+            pending.Seen("10.1.1.20", null, start.AddHours(8));
+            Assert.True(!pending.Overdue("PC01", start.AddHours(20)), "back");
+            Assert.True(!pending.Overdue("PC02", start.AddHours(20)), "a device nobody started from here");
         }
 
         public static void ToolLinesAreReadBack()

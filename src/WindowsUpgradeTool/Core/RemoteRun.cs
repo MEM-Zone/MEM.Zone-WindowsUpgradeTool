@@ -23,6 +23,9 @@ namespace WindowsUpgradeTool.Core
         public const string FromFile = "from.txt";
         public const string FromSwitch = "/From";
 
+        /// <summary>The launcher's own steps, before the device's.</summary>
+        public const string ReachStep = "Reach the device", CopyStep = "Copy the ISO to the device", RunStep = "Run on the device";
+
         private static readonly Regex HostName = new Regex(@"^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9-]{1,63})*$");
 
         /// <summary>The name as given, without leading backslashes; null when it isn't a computer name.</summary>
@@ -32,16 +35,26 @@ namespace WindowsUpgradeTool.Core
             return HostName.IsMatch(name) ? name : null;
         }
 
+        /// <summary>The names in a list someone typed or pasted: one a line, or separated by commas, semicolons or spaces. Each once.</summary>
+        public static List<string> Computers(string value) =>
+            (value ?? "").Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(n => Computer(n) ?? n).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
         /// <summary>Why the run can't go to the device, or null.</summary>
         public static string Problem(Options o, string thisComputer)
         {
             if (o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade)
                 return "/Computer applies to check, scan and upgrade.";
-            var name = Computer(o.Computer);
-            if (name == null) return $"'{o.Computer}' isn't a computer name.";
-            var shortName = name.Split('.')[0];
-            if (shortName.Equals("localhost", StringComparison.OrdinalIgnoreCase) || shortName.Equals(thisComputer, StringComparison.OrdinalIgnoreCase))
-                return "/Computer names this computer: leave it out to run here.";
+            var computers = Computers(o.Computer);
+            if (computers.Count == 0) return "Enter a computer name.";
+            if (computers.Count > Batch.MaxDevices) return $"{computers.Count} devices are too many at once. Start up to {Batch.MaxDevices}, then the next ones.";
+            foreach (var computer in computers)
+            {
+                if (Computer(computer) == null) return $"'{computer}' isn't a computer name.";
+                var shortName = computer.Split('.')[0];
+                if (shortName.Equals("localhost", StringComparison.OrdinalIgnoreCase) || shortName.Equals(thisComputer, StringComparison.OrdinalIgnoreCase))
+                    return $"{computer} is this computer: upgrade it without /Computer, or on This Device in the window.";
+            }
             if (string.IsNullOrWhiteSpace(o.Iso)) return "Choose the ISO.";
             if (!IsShare(o.Iso) && !o.Iso.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
                 return "A media folder has to be on a share for the device to read it. Use an ISO, which is copied to the device.";
@@ -94,7 +107,21 @@ namespace WindowsUpgradeTool.Core
             if (o.IgnoreFailedChecks) args.Add("/IgnoreFailedChecks");
             if (o.SkipRepair) args.Add("/SkipRepair");
             if (o.NoRestart) args.Add("/NoRestart");
+            // Nobody at the launcher is asked about the restart: the device's policy decides at once, not at the next hourly look.
+            else if (o.Yes && o.Command == Command.Upgrade) args.Add("/RestartByPolicy");
             args.AddRange(new[] { "/Yes", "/Silent" });
+            return args;
+        }
+
+        /// <summary>The same run for one device of several: the command line of the process that takes it. The password goes over its standard input.</summary>
+        public static List<string> LauncherArgs(Options o, string computer)
+        {
+            // Nobody is asked anything, so the device gets its own /RestartByPolicy from /Yes.
+            var args = DeviceArgs(o).Where(a => a != "/RestartByPolicy").ToList();
+            args.AddRange(new[] { "/Computer", computer });
+            if (!string.IsNullOrEmpty(o.RemoteUser)) args.AddRange(new[] { "/User", o.RemoteUser });
+            // Unlike a device, this process can use a folder of this computer.
+            if (!string.IsNullOrEmpty(o.ResultShare) && !IsShare(o.ResultShare)) args.AddRange(new[] { "/ResultShare", o.ResultShare });
             return args;
         }
 

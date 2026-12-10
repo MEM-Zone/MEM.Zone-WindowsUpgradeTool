@@ -208,7 +208,7 @@ namespace WindowsUpgradeTool.Gui
         /// and devices upgraded from here that have finished since. Nothing is moved or deleted; the newer report wins.
         /// Returns what to tell the operator.
         /// </summary>
-        private static List<string> BringTogether(string root, Logger log)
+        private static List<string> BringTogether(string root, ICollection<string> busy, IDictionary<string, string> passwords, Logger log)
         {
             var notes = new List<string>();
             var sticks = StickFolders();
@@ -227,7 +227,7 @@ namespace WindowsUpgradeTool.Gui
                     if (stick) notes.Add($"Results on the USB stick {Path.GetPathRoot(source).TrimEnd('\\')} couldn't be imported: {ex.Message}");
                 }
             }
-            var fetched = RemoteFlow.FetchPending(root, log);
+            var fetched = RemoteFlow.FetchPending(root, busy, passwords, log);
             if (fetched.Count > 0) notes.Add($"Collected results and logs from {string.Join(", ", fetched)}.");
             return notes;
         }
@@ -433,8 +433,10 @@ namespace WindowsUpgradeTool.Gui
             try
             {
                 // The build's share is only read: nothing was chosen here that other results may be added to.
+                // A batch's processes collect from their own devices while they follow them.
+                var busy = _batch?.Read(b => b.Devices.Where(d => d.Active).Select(d => d.Computer).ToList()) ?? new List<string>();
                 if (!ResultsFromKit && !_busy)
-                    foreach (var note in await Task.Run(() => BringTogether(root, QuietLog()))) Note(note);
+                    foreach (var note in await Task.Run(() => BringTogether(root, busy, _passwords, QuietLog()))) Note(note);
                 if (gen != _resultsGen) return;
                 bool exists = await Task.Run(() => Directory.Exists(root));
                 if (gen != _resultsGen) return;
@@ -495,10 +497,20 @@ namespace WindowsUpgradeTool.Gui
                 ? "No results yet. Every device you upgrade is listed here, whether remotely, from a share or from a USB stick."
                 : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
-            TxtResultsHint.Text = shown.Count > 0 ? "Select a device to see what happened" : "";
+            bool ready = SegReady.IsChecked == true && shown.Count > 0;
+            BtnUpgradeReady.Visibility = Show(ready);
+            TxtResultsHint.Text = shown.Count > 0 && !ready ? "Select a device to see what happened" : "";
             // Selecting opens the device; nothing selected clears the pane.
             if (shown.Count > 0) LstDevices.SelectedIndex = Math.Max(0, shown.FindIndex(d => d.Computer == selected));
             else ShowSelected();
+        }
+
+        /// <summary>The devices listed as ready, into Another Device: the media and options are chosen there.</summary>
+        private void BtnUpgradeReady_Click(object sender, RoutedEventArgs e)
+        {
+            TxtRemoteName.Text = string.Join(Environment.NewLine, ((IEnumerable<DeviceRow>)LstDevices.ItemsSource).Select(d => d.Computer));
+            SegThere.IsChecked = true;
+            ShowPage(Page.Remote);
         }
 
         private static string StatusGlyph(string status)
@@ -509,6 +521,7 @@ namespace WindowsUpgradeTool.Gui
                 case "Ready": return "GlyphReady";
                 case "Blocked": case "Partial": return "GlyphWarning";
                 case "InProgress": return "GlyphRunning";
+                case StatusText.NoContact: return "GlyphWarning";
                 case "WentBack": return "GlyphRolledBack";
                 default: return "GlyphProblem";
             }
@@ -582,11 +595,12 @@ namespace WindowsUpgradeTool.Gui
             var progress = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, Results.ProgressFile)));
             // Another device was opened meanwhile.
             if (gen != _detailGen || _detailComputer != computer) return;
-            var status = FleetResults.Of(computer, result, readiness, progress);
+            var status = FleetResults.Of(computer, result, readiness, progress, Pending.Read().Overdue(computer, DateTime.UtcNow));
             // While it upgrades, its story is the one it writes as it goes.
-            if (status.Status == "InProgress" && progress != null) result = progress;
+            bool upgrading = status.Status == "InProgress" || status.Status == StatusText.NoContact;
+            if (upgrading && progress != null) result = progress;
 
-            BtnDeviceWatch.Visibility = Show(status.Status == "InProgress");
+            BtnDeviceWatch.Visibility = Show(upgrading);
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
             TxtDetailComputer.Text = computer;
             TxtDetailTitle.Text = DetailTitle(status.Status);
@@ -614,6 +628,9 @@ namespace WindowsUpgradeTool.Gui
             Add("Method", status.Method);
             Add("Started", status.Started);
             if (failed) Add("Next step", $"Fix the cause on {computer} (the SetupDiag summary in the logs names it), then remove the lock there and try again.");
+            if (status.Status == StatusText.NoContact)
+                Add("Next step", $"Check {computer}: it may be stuck, turned off or waiting for input. If it shows a Windows that works, choose Follow to see how far it is.");
+            foreach (var block in (status.Status == "Blocked" ? readiness?.Blocks : result?.Blocks) ?? new List<string>()) Add("Blocked by Windows", block);
             foreach (var stop in stops)
                 Add("Problem", stop.Detail.Length > 0 ? $"{stop.Title}. {stop.Detail}" : stop.Title);
             // The fixes the problems name are buttons in the tool on that device, not here.
@@ -646,6 +663,7 @@ namespace WindowsUpgradeTool.Gui
                 case "Success": return "Upgraded";
                 case "Partial": return "Upgraded, not finished";
                 case "InProgress": return "Upgrading";
+                case StatusText.NoContact: return "No contact for over an hour";
                 case "WentBack": return "Went back to the previous Windows";
                 case "Ready": return "Ready to upgrade";
                 case "Blocked": return "Can't upgrade yet";

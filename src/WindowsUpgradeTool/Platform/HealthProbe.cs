@@ -20,6 +20,7 @@ namespace WindowsUpgradeTool.Platform
             d.ExternalDrives = Read("external drives", log, ExternalDrives);
             d.ProfileProblems = Read("profiles", log, ProfileProblems);
             d.DriverProblems = Read("drivers", log, DriverProblems);
+            d.SafeguardHolds = Read("safeguard holds", log, SafeguardHolds);
             d.DiskFailurePredicted = Read("disk health", log, () =>
             {
                 using (var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
@@ -30,6 +31,28 @@ namespace WindowsUpgradeTool.Platform
             });
             d.UpgradeLeftovers = Read("earlier upgrade files", log, () => Leftovers(null));
             d.SystemDisk = SystemDisk(log);
+        }
+
+        /// <summary>
+        /// What Windows' compatibility appraiser noted per Windows version: GatedBlockId holds the safeguard IDs Windows Update
+        /// wouldn't offer that version for, or "None". Empty on a device it hasn't run on yet.
+        /// </summary>
+        private static Dictionary<string, List<string>> SafeguardHolds()
+        {
+            var holds = new Dictionary<string, List<string>>();
+            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var versions = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\TargetVersionUpgradeExperienceIndicators"))
+            {
+                foreach (var name in versions?.GetSubKeyNames() ?? new string[0])
+                    using (var version = versions.OpenSubKey(name))
+                    {
+                        var value = version?.GetValue("GatedBlockId");
+                        var ids = (value as string[] ?? new[] { value?.ToString() ?? "" }).SelectMany(v => v.Split(',', ';')).Select(v => v.Trim())
+                            .Where(v => v.Length > 0 && !v.Equals("None", StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (ids.Count > 0) holds[name] = ids;
+                    }
+            }
+            return holds;
         }
 
         /// <summary>

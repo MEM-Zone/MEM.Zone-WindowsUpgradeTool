@@ -13,7 +13,8 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>Restarts now when the policy allows; otherwise tells signed-in users, at most every four hours.</summary>
         /// <returns>True when a restart was scheduled.</returns>
-        public static bool Unattended(FinishState state, string reason, Logger log)
+        /// <param name="quietSeconds">How long until the restart when no user is signed in.</param>
+        public static bool Unattended(FinishState state, string reason, Logger log, int quietSeconds = 15)
         {
             var title = Targets.Windows(Targets.FromStored(state.Target)) + " upgrade";
             var policy = state.NoRestart ? RestartPolicy.Never : state.UnattendedRestart;
@@ -27,7 +28,7 @@ namespace WindowsUpgradeTool.Flows
             if (RestartPolicy.AllowsNow(policy, unknown || users.Count > 0))
             {
                 if (users.Count > 0) Native.Notify(users, title, $"This PC restarts in 2 minutes to {reason}. Save your work now.{RestartWords.HowLong(reason)}");
-                Tasks.Restart(log, users.Count > 0 ? 120 : 15, reason);
+                Tasks.Restart(log, users.Count > 0 ? 120 : quietSeconds, reason);
                 return true;
             }
 

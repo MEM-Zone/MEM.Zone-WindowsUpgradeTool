@@ -68,6 +68,7 @@ namespace WindowsUpgradeTool
             };
             try
             {
+                BatchFlow.ListenToLauncher(o);
                 return Execute(o, log);
             }
             finally
@@ -117,7 +118,7 @@ namespace WindowsUpgradeTool
             try
             {
                 if (o.WatchRemote) return RemoteFlow.Watch(o, log);
-                if (o.Computer != null) return RemoteFlow.Run(o, log);
+                if (o.Computer != null) return RemoteRun.Computers(o.Computer).Count > 1 ? BatchFlow.Run(o, log) : RemoteFlow.Run(o, log);
                 if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) PrereqFlow.RenewBitLockerAfterConversion(log);
                 switch (o.Command)
                 {

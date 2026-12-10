@@ -322,13 +322,14 @@ namespace WindowsUpgradeTool.Platform
         public static List<DeviceStatus> Read(string root)
         {
             var devices = new List<DeviceStatus>();
+            var pending = Pending.Read();
             foreach (var folder in new DirectoryInfo(root).EnumerateDirectories())
             {
                 var result = TryRead<UpgradeResult>(Path.Combine(folder.FullName, "result.json"));
                 var readiness = TryRead<ReadinessResult>(Path.Combine(folder.FullName, "readiness.json"));
                 var progress = TryRead<UpgradeResult>(Path.Combine(folder.FullName, ProgressFile));
                 if (result == null && readiness == null && progress == null) continue;
-                devices.Add(FleetResults.Of(folder.Name, result, readiness, progress));
+                devices.Add(FleetResults.Of(folder.Name, result, readiness, progress, pending.Overdue(folder.Name, DateTime.UtcNow)));
             }
             return devices.OrderBy(d => d.Computer, StringComparer.OrdinalIgnoreCase).ToList();
         }

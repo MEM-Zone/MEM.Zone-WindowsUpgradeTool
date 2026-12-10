@@ -52,7 +52,8 @@ namespace WindowsUpgradeTool.Platform
             Http(url, target, label);
         }
 
-        public static void CopyFromShare(string source, string target, string label, Logger log)
+        /// <summary>Between this computer and a share, either way; a device's admin share too.</summary>
+        public static void Copy(string source, string target, string label, Logger log)
         {
             Prepare(target);
             if (Try("BITS", () => Bits.Transfer(source, target, label), target, log, out _)) return;
@@ -92,7 +93,7 @@ namespace WindowsUpgradeTool.Platform
                     // Still held by the service that gave up: the next way writes over it.
                     log.Detail($"{Path.GetFileName(target)} not removed yet: {cleanup.Message}");
                 }
-                log.Warn($"{method} couldn't download {Path.GetFileName(target)} ({ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}); trying the next way.");
+                log.Warn($"{method} couldn't transfer {Path.GetFileName(target)} ({ex.GetType().Name} 0x{ex.HResult:X8}: {ex.Message}); trying the next way.");
                 return false;
             }
         }

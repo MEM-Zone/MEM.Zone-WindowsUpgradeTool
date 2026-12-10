@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using WindowsUpgradeTool.Core;
+using WindowsUpgradeTool.Platform;
+
+namespace WindowsUpgradeTool.Flows
+{
+    /// <summary>
+    /// Several devices side by side, each through a process of its own: the same remote run as a single device's, which keeps
+    /// one device's progress, cancelling and sign-in apart from the next one's. Their events arrive here as a device's do.
+    /// </summary>
+    internal sealed class BatchRun : IDisposable
+    {
+        private readonly object _gate = new object();
+        private readonly Options _options;
+        private readonly string _password;
+        private readonly Logger _log;
+        private readonly Dictionary<BatchDevice, Process> _processes = new Dictionary<BatchDevice, Process>();
+        private readonly Timer _timer;
+
+        public BatchRun(Options o, Logger log)
+        {
+            _options = o;
+            _password = o.RemotePassword;
+            _log = log;
+            Batch = new Batch(RemoteRun.Computers(o.Computer), !o.AllAtOnce, RemoteRun.IsShare(o.Iso));
+            _timer = new Timer(_ => StartNext(), null, TimeSpan.Zero, TimeSpan.FromSeconds(15));
+        }
+
+        private Batch Batch { get; }
+
+        /// <summary>A look at the batch, while nothing changes it.</summary>
+        public T Read<T>(Func<Batch, T> read)
+        {
+            lock (_gate) return read(Batch);
+        }
+
+        public void Continue()
+        {
+            lock (_gate) Batch.Continue();
+            StartNext();
+        }
+
+        /// <summary>Nothing more is started, and copies under way are cancelled. An upgrade that runs on its device goes on there.</summary>
+        public void Stop()
+        {
+            List<Process> running;
+            lock (_gate)
+            {
+                Batch.Stop();
+                running = _processes.Values.ToList();
+            }
+            foreach (var process in running)
+                try
+                {
+                    process.StandardInput.Close();
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidOperationException)
+                {
+                    // It has just ended by itself.
+                }
+        }
+
+        public void Dispose()
+        {
+            _timer.Dispose();
+            Stop();
+        }
+
+        private void StartNext()
+        {
+            lock (_gate)
+                foreach (var device in Batch.Next(DateTime.UtcNow))
+                    Start(device);
+        }
+
+        private void Start(BatchDevice device)
+        {
+            device.State = BatchState.Copying;
+            device.Detail = RemoteRun.ReachStep;
+            var args = RemoteRun.Join(RemoteRun.LauncherArgs(_options, device.Computer));
+            var process = new Process
+            {
+                EnableRaisingEvents = true,
+                StartInfo = new ProcessStartInfo(Paths.RunningExe, args)
+                {
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = new UTF8Encoding(false),
+                },
+            };
+            process.StartInfo.EnvironmentVariables[RemoteEvents.Variable] = "1";
+            process.StartInfo.EnvironmentVariables[BatchFlow.Variable] = "1";
+            process.OutputDataReceived += (s, e) =>
+            {
+                BatchState before, after;
+                lock (_gate)
+                {
+                    before = device.State;
+                    Batch.Apply(device, RemoteEvents.Parse(e.Data));
+                    after = device.State;
+                }
+                // Its copy is done: the next device's can begin.
+                if (before != after) StartNext();
+            };
+            try
+            {
+                process.Start();
+                process.BeginOutputReadLine();
+                // Never on the command line, where other programs can read it.
+                process.StandardInput.WriteLine(_password ?? "");
+                process.StandardInput.Flush();
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is IOException)
+            {
+                device.State = BatchState.Failed;
+                device.Detail = ex.Message;
+                _log.Error($"{device.Computer}: {ex.Message}");
+                return;
+            }
+            _processes[device] = process;
+            _log.Info($"{device.Computer}: started.");
+            new Thread(() => WaitFor(device, process)) { IsBackground = true, Name = "Batch " + device.Computer }.Start();
+        }
+
+        private void WaitFor(BatchDevice device, Process process)
+        {
+            // Without a time limit, this also waits for the last of its output.
+            process.WaitForExit();
+            int code = process.ExitCode;
+            process.Dispose();
+            bool underway = Pending.Read().Find(device.Computer) != null;
+            lock (_gate)
+            {
+                _processes.Remove(device);
+                Batch.End(device, code, underway, DateTime.UtcNow);
+                var line = $"{device.Computer}: {device.Words}";
+                if (device.State == BatchState.Failed) _log.Error(line);
+                else if (device.State == BatchState.Ready || device.State == BatchState.Done) _log.Success(line);
+                else _log.Warn(line);
+            }
+            StartNext();
+        }
+    }
+
+    internal static class BatchFlow
+    {
+        /// <summary>Set for a batch's processes: the password and the order to stop come over standard input.</summary>
+        public const string Variable = "WINDOWSUPGRADETOOL_BATCH";
+
+        /// <summary>The console's batch: a line for each change, until nothing is left to start or to wait for.</summary>
+        public static int Run(Options o, Logger log)
+        {
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("A remote run needs an elevated prompt here.");
+                return ExitCode.Blocked;
+            }
+            if (o.RemoteUser != null && o.RemotePassword == null) o.RemotePassword = Ui.ReadSecret($"Password for {o.RemoteUser}: ");
+            if (!o.Yes && !Ui.Confirm($"Run {o.Command.ToString().ToLowerInvariant()} on {RemoteRun.Computers(o.Computer).Count} devices?", "They run unattended and restart when no user is signed in."))
+                return ExitCode.Cancelled;
+            using (var run = new BatchRun(o, log))
+            {
+                string shown = null;
+                while (!run.Read(b => b.Settled))
+                {
+                    Cancellation.ThrowIfRequested();
+                    var summary = run.Read(b => b.Summary());
+                    if (summary != shown) log.Info(shown = summary);
+                    Thread.Sleep(1000);
+                }
+                log.Info(run.Read(b => b.Summary()));
+                if (run.Read(b => b.Held)) log.Error($"{Batch.MaxFailures} devices failed, so the others weren't started.");
+                var devices = run.Read(b => b.Devices.ToList());
+                foreach (var device in devices) log.Info($"  {device.Computer}: {device.Words}");
+                return Worst(devices.Select(d => d.State).ToList());
+            }
+        }
+
+        private static int Worst(ICollection<BatchState> states) =>
+            states.Contains(BatchState.Failed) ? ExitCode.Failed
+            : states.Contains(BatchState.Blocked) ? ExitCode.Blocked
+            : states.Contains(BatchState.Offline) ? ExitCode.DeviceNoAnswer
+            : states.Contains(BatchState.Waiting) || states.Contains(BatchState.Stopped) ? ExitCode.Cancelled
+            : states.Contains(BatchState.NeedsRestart) || states.Contains(BatchState.Ready) ? ExitCode.RestartRequired
+            : ExitCode.Ok;
+
+        /// <summary>In a batch's process: its password, then a watch on standard input, which closes when the batch stops or its window is gone.</summary>
+        public static void ListenToLauncher(Options o)
+        {
+            if (Environment.GetEnvironmentVariable(Variable) != "1") return;
+            var password = Console.In.ReadLine();
+            if (o.RemoteUser != null) o.RemotePassword = password;
+            new Thread(() =>
+            {
+                while (Console.In.ReadLine() != null) { }
+                Cancellation.Request(out _);
+            }) { IsBackground = true, Name = "Launcher" }.Start();
+        }
+    }
+}

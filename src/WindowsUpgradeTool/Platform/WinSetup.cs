@@ -203,9 +203,7 @@ namespace WindowsUpgradeTool.Platform
             private static readonly TimeSpan ShowEvery = TimeSpan.FromMinutes(2);
             private static readonly TimeSpan Quiet = TimeSpan.FromMinutes(15);
             private const int MaxErrors = 200;
-            private readonly Dictionary<string, long> _offsets = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            private readonly System.Text.StringBuilder _partial = new System.Text.StringBuilder();
-            private string _file;
+            private readonly List<LogTail> _logs;
             private string _newest;
             private DateTime _shown = DateTime.UtcNow;
             private int _tenth = -1, _errors;
@@ -213,21 +211,16 @@ namespace WindowsUpgradeTool.Platform
 
             public SetupLogWatch(List<string> candidates)
             {
-                foreach (var file in candidates)
-                    _offsets[file] = File.Exists(file) ? new FileInfo(file).Length : 0;
+                _logs = candidates.Select(file => new LogTail(file, File.Exists(file) ? new FileInfo(file).Length : 0)).ToList();
             }
 
             /// <summary>Whether it wrote a line to the tool's log.</summary>
             public bool Poll(Logger log)
             {
-                var current = _offsets.Keys.Where(File.Exists).Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
-                if (current == null) return false;
+                var tail = _logs.Where(l => File.Exists(l.File)).OrderByDescending(l => File.GetLastWriteTimeUtc(l.File)).FirstOrDefault();
+                if (tail == null) return false;
+                var current = new FileInfo(tail.File);
                 bool wrote = false;
-                if (!string.Equals(_file, current.FullName, StringComparison.OrdinalIgnoreCase))
-                {
-                    _file = current.FullName;
-                    _partial.Clear();
-                }
                 var quiet = DateTime.UtcNow - current.LastWriteTimeUtc;
                 if (quiet >= Quiet && !_quietWarned)
                 {
@@ -242,7 +235,7 @@ namespace WindowsUpgradeTool.Platform
                     _quietWarned = false;
                     wrote = true;
                 }
-                foreach (var line in ReadNew(current.FullName))
+                foreach (var line in ReadNew(tail))
                 {
                     var parsed = SetupActivity.Parse(line);
                     if (parsed == null || parsed.Message.Length == 0) continue;
@@ -266,31 +259,17 @@ namespace WindowsUpgradeTool.Platform
                 return wrote;
             }
 
-            private IEnumerable<string> ReadNew(string file)
+            private static string[] ReadNew(LogTail tail)
             {
-                string text;
                 try
                 {
-                    using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    {
-                        long offset = _offsets[file];
-                        if (stream.Length < offset) offset = 0;
-                        stream.Seek(offset, SeekOrigin.Begin);
-                        using (var reader = new StreamReader(stream))
-                            text = reader.ReadToEnd();
-                        _offsets[file] = stream.Length;
-                    }
+                    return tail.Read();
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    return Enumerable.Empty<string>();
+                    // Setup moves and replaces its log between phases: the next look reads it.
+                    return new string[0];
                 }
-                _partial.Append(text);
-                var all = _partial.ToString();
-                int end = all.LastIndexOf('\n');
-                if (end < 0) return Enumerable.Empty<string>();
-                _partial.Remove(0, end + 1);
-                return all.Substring(0, end).Split('\n').Select(l => l.TrimEnd('\r'));
             }
         }
 
@@ -400,7 +379,11 @@ namespace WindowsUpgradeTool.Platform
             var blocks = ReadCompatBlocks(tempDrive, log);
             if (blocks.Count == 0)
                 log.Warn("No hard blocks listed; see " + string.Join(" or ", PantherFolders(tempDrive).Select(p => p + @"\CompatData_*.xml")) + ".");
-            foreach (var block in blocks) log.Warn("  " + block);
+            foreach (var block in blocks)
+            {
+                log.Warn("  " + block);
+                outcome.Blocks.Add(block.ToString());
+            }
         }
 
         /// <summary>

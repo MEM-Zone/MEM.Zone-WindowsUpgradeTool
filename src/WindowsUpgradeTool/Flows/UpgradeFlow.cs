@@ -196,12 +196,14 @@ namespace WindowsUpgradeTool.Flows
                 if (o.Command == Command.Check)
                 {
                     Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
-                    log.Info(report.HasStops ? "Blocked: fix the [STOP] items first." : "Ready to upgrade.");
+                    log.Info(report.HasStops ? BlockedBy(report) : "Ready to upgrade.");
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
                 if (!report.CanProceed)
                 {
-                    log.Error("Blocked: fix the [STOP] items first.");
+                    // Results lists it with what blocks it, as after a check.
+                    Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
+                    log.Error(BlockedBy(report));
                     return ExitCode.Blocked;
                 }
 
@@ -231,10 +233,10 @@ namespace WindowsUpgradeTool.Flows
                     log.Plan(new[] { "Open the media", checkStep, RepairFlow.Fixes, "Prepare the device", "Run Setup" });
                 if (report.Route.Lane == Lane.Fast) log.Plan(new[] { "Open the media", checkStep, "Prepare the device", "Install the 22H2 enablement package" });
                 // What the device will copy and install afterwards: computed once, shown in the summary and staged as shown.
-                var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target),
+                var plan = Staging.Select(media.Packages, report.Route.Lane, report.Image, media.Manifest, device.Ubr, EsuWanted(media, target, report.Image),
                     kb => !string.IsNullOrEmpty(kb) && Licensing.HotfixInstalled(kb), target);
                 // Already on the target: the post-upgrade stage runs right here, so its steps are this run's too.
-                if (report.Route.Lane == Lane.FinishOnly) log.Plan(FinishSteps.Plan(new[] { "Open the media", checkStep }, plan.Count, EsuWanted(media, target)));
+                if (report.Route.Lane == Lane.FinishOnly) log.Plan(FinishSteps.Plan(new[] { "Open the media", checkStep }, plan.Count, EsuWanted(media, target, report.Image)));
                 if (!Confirm(o, device, media, report, preflightOptions, plan, log, quickUpgrade)) return ExitCode.Cancelled;
                 if ((o.PassLock || o.IgnoreFailedChecks) && LockFile.Read() != null) LockFile.Remove(log);
 
@@ -246,6 +248,10 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
         }
+
+        /// <summary>"Blocked: No matching Windows image. The media is…": what to fix, not where to look for it.</summary>
+        private static string BlockedBy(PreflightReport report) => "Blocked: " + string.Join(" ", report.Checks.Where(c => c.Severity == Severity.Stop)
+            .Select(c => c.Title + (string.IsNullOrEmpty(c.Detail) ? "." : ". " + c.Detail)));
 
         private static int Scan(Options o, MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, string fingerprint, Logger log)
         {
@@ -263,7 +269,9 @@ namespace WindowsUpgradeTool.Flows
             WinSetup.Report(outcome, o.TempDrive, startedUtc, log);
             var scan = (outcome.CompatPassed ? "Passed: " : "Failed: ") + outcome;
             UpdateScanCache(device, report, pfo, fingerprint, o.IgnoreWarnings, outcome.CompatPassed, scan);
-            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target), ResultsRoot(o, media), log);
+            var scanned = ReadinessResult.From(device.ComputerName, "scan", report, device, scan, pfo.Target);
+            scanned.Blocks = outcome.Blocks;
+            Results.PublishReadiness(scanned, ResultsRoot(o, media), log);
             if (!outcome.CompatPassed) Results.PublishLogs(ResultsRoot(o, media), device.ComputerName, log);
             return outcome.CompatPassed ? ExitCode.Ok : ExitCode.Failed;
         }
@@ -377,7 +385,7 @@ namespace WindowsUpgradeTool.Flows
             if (route.Lane == Lane.Iso)
             {
                 if (!media.Facts.HasSetupExe) return false;
-                var selection = Routing.SelectImage(media.Facts.Images, route.TargetEdition, candidate.Architecture, candidate.UiLanguage, pfo.Target);
+                var selection = Routing.SelectImage(media.Facts.Images, route.TargetEdition, candidate.Architecture, candidate.UiLanguage, candidate.Build);
                 if (!selection.Ok) return false;
                 image = selection.Image;
             }
@@ -502,6 +510,7 @@ namespace WindowsUpgradeTool.Flows
                 if (!outcome.Success)
                 {
                     var failed = Result(d, report, "Failed", outcome.Title, outcome.Hex, pfo.Target);
+                    failed.Blocks = outcome.Blocks;
                     failed.Timeline = Note(TimelineEntry.Failed, "Setup stopped before the restart: " + outcome.Title)?.Timeline ?? failed.Timeline;
                     Results.Publish(failed, ResultsRoot(o, media), log);
                     return ExitCode.Failed;
@@ -526,7 +535,7 @@ namespace WindowsUpgradeTool.Flows
                 media.Dispose();
                 SayStickNotNeeded(o, log);
                 log.Success("Upgrade staged. Setup finishes over 2–3 restarts; updates and activation follow automatically.");
-                return OfferRestart(o, log, $"continue the {Targets.Name(pfo.Target)} upgrade");
+                return OfferRestart(o, log, $"continue the {WindowsReleases.Name(report.Image.Build)} upgrade");
             }
         }
 
@@ -629,7 +638,7 @@ namespace WindowsUpgradeTool.Flows
             }
 
             var target = o.Target ?? Target.Win10;
-            bool esu = EsuWanted(media, target);
+            bool esu = EsuWanted(media, target, report.Image);
             if (esu)
             {
                 EsuBlob.Unprotect(File.ReadAllText(media.EsuPath));
@@ -714,7 +723,9 @@ namespace WindowsUpgradeTool.Flows
         }
 
         /// <summary>ESU keys beside the media count only for Windows 10: Windows 11 has no ESU.</summary>
-        private static bool EsuWanted(MediaSession media, Target target) => media.Facts.EsuKeyOnMedia && Targets.HasEsu(target);
+        /// <param name="image">The image Setup installs; null on the other lanes, which end on 22H2.</param>
+        private static bool EsuWanted(MediaSession media, Target target, ImageInfo image) =>
+            media.Facts.EsuKeyOnMedia && Targets.HasEsu(target) && (image == null || image.Build == Thresholds.TargetBuild);
 
         private static UpgradeResult Result(DeviceFacts d, PreflightReport report, string outcome, string detail, string exitCode, Target target) => new UpgradeResult
         {
@@ -746,6 +757,8 @@ namespace WindowsUpgradeTool.Flows
                     else log.Info("Restart the device to " + reason + ".");
                 }
                 else if (RestartPolicy.OperatorRun(WindowsIdentity.GetCurrent().IsSystem, Environment.UserInteractive)) Tasks.Restart(log, 15, reason);
+                // Started from another computer, with nobody there to ask: time enough for it to copy this run's logs first.
+                else if (o.RestartByPolicy) Restarts.Unattended(Json.ReadFile<FinishState>(Paths.State), reason, log, 60);
                 // Started from another computer: it copies this run's logs first, then offers the restart. Without it, the
                 // hourly task restarts the device once its policy allows.
                 else if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1")

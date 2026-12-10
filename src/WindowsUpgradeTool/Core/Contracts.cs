@@ -261,6 +261,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 15)] public string Target { get; set; }
         /// <summary>How the run was started (<see cref="Core.StartedFrom"/>); none before 3.40.0.</summary>
         [DataMember(Order = 16)] public string StartedFrom { get; set; }
+        /// <summary>What Windows Setup says blocks the upgrade (its compatibility report): apps, drivers, hardware.</summary>
+        [DataMember(Order = 17)] public List<string> Blocks { get; set; }
     }
 
     /// <summary>One line of "What happened": kept in state.json across restarts and copied into result.json.</summary>

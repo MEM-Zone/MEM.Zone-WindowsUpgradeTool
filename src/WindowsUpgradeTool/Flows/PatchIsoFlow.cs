@@ -120,7 +120,7 @@ namespace WindowsUpgradeTool.Flows
                     if (esuMaks != null) throw new ToolException("ESU is for Windows 10 only; build Windows 11 media without /Esu.");
                     // The Catalog titles and the ISO's name are 26H2's, so other Windows 11 releases aren't serviced as if they were.
                     if (selected.Any(i => i.Build != Targets.Win11Build))
-                        throw new ToolException($"The ISO is Windows 11 build {string.Join(", ", selected.Select(i => i.Build).Distinct())}; this tool builds Windows 11 26H2 (build {Targets.Win11Build}) media only.");
+                        throw new ToolException($"The ISO is Windows 11 build {string.Join(", ", selected.Select(i => i.Build).Distinct())}; this tool builds Windows 11 26H2 (build {Targets.Win11Build}) media only. Use this ISO for upgrades as it is.");
                     if (SystemProbe.CurrentBuild(out _) < Targets.Win11FirstBuild)
                         log.Warn($"This PC runs build {SystemProbe.CurrentBuild(out _)}: Microsoft services Windows 11 26H2 images with the DISM of Windows 11 24H2 or later. An update DISM can't add here is installed on the devices instead.");
                 }

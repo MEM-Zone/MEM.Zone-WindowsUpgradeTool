@@ -60,6 +60,10 @@ namespace WindowsUpgradeTool.Core
         public bool ForceCheck { get; set; }
         /// <summary>check / scan / upgrade: run on this device instead, over its admin share (RemoteRun).</summary>
         public string Computer { get; set; }
+        /// <summary>/Computer with several names: no test on the first few devices.</summary>
+        public bool AllAtOnce { get; set; }
+        /// <summary>On the device of an unattended remote upgrade: it restarts as soon as its policy allows. Set by the launcher.</summary>
+        public bool RestartByPolicy { get; set; }
         /// <summary>/Computer: connect to the device as this account (DOMAIN\user or user@domain) instead of the one running the tool.</summary>
         public string RemoteUser { get; set; }
         /// <summary>RemoteUser's password: typed at a hidden prompt or in the window, never on the command line or in a log.</summary>
@@ -123,7 +127,7 @@ namespace WindowsUpgradeTool.Core
     {
         public const string Usage =
 @"Windows Upgrade Tool — upgrade Windows 10 devices in place to Windows 10 22H2 (then patch, activate KMS and ESU) or
-to Windows 11 26H2 (then patch and activate KMS).
+to Windows 11 (then patch and activate KMS).
 Without arguments it opens the window. check, scan, upgrade, cleanup and patch-iso open it with those values and run,
 unless /Silent; the other commands run in the console.
 
@@ -133,8 +137,8 @@ Usage:
                              [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/IgnoreFailedChecks] [/SkipRepair] [/Yes] [/NoRestart]
-  WindowsUpgradeTool check|scan|upgrade ... /Computer <name> [/User <DOMAIN\user>]
-                                                                          Run it on another device from here (see /Computer)
+  WindowsUpgradeTool check|scan|upgrade ... /Computer <name>[,<name>...] [/User <DOMAIN\user>] [/AllAtOnce]
+                                                                          Run it on other devices from here (see /Computer)
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
   WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoDotNet] [/Yes] [/NoRestart]
                                                                           A Windows 10 22H2 device: install and activate ESU and the
@@ -171,8 +175,8 @@ Usage:
                                [/NoDotNet] [/BootImage] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
   /Target         What check, scan and upgrade move this device to: Win10 (default: Windows 10 22H2 with ESU) or Win11
-                  (Windows 11 26H2: every source takes the full-media upgrade, Home becomes Pro, LTSB/LTSC can't; no ESU).
-                  The media must match: an image of build 26100 or later is Windows 11 media. Windows 11 Setup runs with
+                  (any Windows 11 version, as the media has it: full-media upgrade, Home becomes Pro; no ESU).
+                  The media must match: an image of build 22000 or later is Windows 11 media. Windows 11 Setup runs with
                   /EULA accept, so choosing Win11 accepts Microsoft's license terms for the device. patch-iso follows its
                   ISO; /Target there only checks the ISO is what you expect.
   /Fix            prepare-win11: what to change, one or more of Tpm, SecureBoot, Gpt (comma-separated) or All. Without
@@ -213,6 +217,11 @@ Usage:
                   done, or the next time the tool opens here. Before anything is copied, the device's name, port 445, sign-in and
                   service manager are checked (exit codes 8 to 11). When its upgrade is staged, it offers to restart the device now, with a 2-minute
                   warning to whoever is signed in there; with /Yes the device restarts by its own policy.
+                  Several names, separated by commas (up to 50), run side by side and always unattended: 5 devices copy the ISO
+                  at a time, or 20 when it's on a share. The first 3 go ahead as a test, the others start when these are ready.
+                  After 3 failures no more are started. Devices that are offline are tried again every 10 minutes while others run.
+                  It ends with a line for each device and the worst exit code. From a file: /Computer ((Get-Content pcs.txt) -join ',')
+  /AllAtOnce      /Computer with several names: don't wait for the first 3 devices.
   /User           /Computer: connect to the device as this account (DOMAIN\user or user@domain); its password is asked
                   for. Like runas /netonly: only the connection to the device uses it. It must be an administrator there.
   /Silent         No window: run in this console, or unattended (ConfigMgr, Intune).
@@ -281,6 +290,8 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                     case "ignorewarnings": o.IgnoreWarnings = true; break;
                     case "skipchecks": o.SkipChecks = true; break;
                     case "ignorefailedchecks": o.IgnoreFailedChecks = true; break;
+                    case "restartbypolicy": o.RestartByPolicy = true; break;
+                    case "allatonce": o.AllAtOnce = true; break;
                     case "computer": if (!Value(args, ref i, out var computer)) return Missing(o, a); o.Computer = computer; break;
                     case "user": if (!Value(args, ref i, out var user)) return Missing(o, a); o.RemoteUser = user.Trim(); break;
                     case "forcecheck": o.ForceCheck = true; break;
@@ -397,6 +408,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
             if (o.IgnoreFailedChecks && o.Command != Command.Upgrade) return "/IgnoreFailedChecks applies to upgrade.";
             if (o.Computer != null && !o.WatchRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
             if (o.RemoteUser != null && o.Computer == null) return "/User applies with /Computer.";
+            if (o.AllAtOnce && RemoteRun.Computers(o.Computer).Count < 2) return "/AllAtOnce applies to several devices (/Computer PC01,PC02,…).";
             if (o.DeleteResults && o.Command != Command.Unshare) return "/DeleteResults applies to unshare.";
             if (o.Command == Command.Unshare && string.IsNullOrWhiteSpace(o.ShareName)) return "/ShareName is required: the share to remove.";
             if (o.ForceCheck && o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade

@@ -59,7 +59,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 if (state.Terminal) return ExitCode.Ok;
                 state.SetupCompleted = true;
-                state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target))} is running");
+                state.Note(TimelineEntry.Done, $"Setup finished: {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())} is running");
                 Save(state);
                 // Windows keeps the previous version only 10 days by default; a restart policy can wait longer than that.
                 if (state.Lane == nameof(Lane.Iso)) ExtendRollbackWindow(state, log);
@@ -299,7 +299,8 @@ namespace WindowsUpgradeTool.Flows
                         return ExitCode.Ok;
 
                     case FinishAction.Fail:
-                        return Terminal(state, "Failed", decision.Reason, log);
+                        // Back on the Windows it came from: setuprollback.cmd reports that too, with Setup's reason, unless it didn't run.
+                        return Terminal(state, lane == Lane.Iso && build == state.SourceBuild && state.TargetBuild != state.SourceBuild ? "RolledBack" : "Failed", decision.Reason, log);
 
                     case FinishAction.InstallBaseLcu:
                         Show(FinishSteps.Install, updates);
@@ -379,9 +380,7 @@ namespace WindowsUpgradeTool.Flows
                             return ExitCode.Ok;
                         }
                         if (decision.Shortfall != null) return Terminal(state, "Partial", decision.Shortfall, log, windowsActivated, esuActivated);
-                        return Terminal(state, "Success", target == Target.Win11
-                                ? "Windows 11 26H2, Windows activated."
-                                : state.EsuRequested ? "22H2, Windows and ESU activated." : "22H2, Windows activated.", log,
+                        return Terminal(state, "Success", Targets.Name(target, state.TargetBuild.ToString()) + (state.EsuRequested ? ", Windows and ESU activated." : ", Windows activated."), log,
                             windowsActivated, esuActivated);
                 }
             }

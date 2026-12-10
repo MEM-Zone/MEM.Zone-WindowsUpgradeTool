@@ -139,6 +139,8 @@ namespace WindowsUpgradeTool.Core
         public TimeSpan? Uptime { get; set; }
         /// <summary>Devices whose driver reports a problem, by name.</summary>
         public List<string> DriverProblems { get; set; }
+        /// <summary>Microsoft's safeguard holds by Windows version ("GE24H2"), from Windows' own compatibility appraisal.</summary>
+        public Dictionary<string, List<string>> SafeguardHolds { get; set; }
         /// <summary>The older SMART flag (MSStorageDriver_FailurePredictStatus), used when SystemDisk couldn't be read.</summary>
         public bool? DiskFailurePredicted { get; set; }
         /// <summary>The disk holding C:, from the storage stack (works for NVMe too); null when it couldn't be read.</summary>
@@ -172,6 +174,9 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>What the media is, from its image builds.</summary>
         public Target Target => Targets.OfImages(Images);
+
+        /// <summary>"Windows 11 24H2": the newest release among the images; null without any.</summary>
+        public string Release => Images.Count == 0 ? null : WindowsReleases.Name(Images.Max(i => i.Build));
 
         /// <summary>Whether the media has an update a 22H2 device at <paramref name="ubr"/> still lacks (newest LCU and KB5072653 only matter with ESU).</summary>
         public bool HasUpdatesFor(int ubr) =>

@@ -16,7 +16,7 @@ namespace WindowsUpgradeTool.Core
         public static readonly string[] Ids =
         {
             "admin", "inprogress", "lock", "os", "oslevel", "edition", "ltsc", "media", "hash", "target", "arch", "setup", "image",
-            "lane", "esu", "prokey", "licence", "kms", "disk", "tempdrive", "reboot", "uptime", "setuprunning", "power", "bitlocker",
+            "release", "safeguard", "lane", "esu", "prokey", "licence", "kms", "disk", "tempdrive", "reboot", "uptime", "setuprunning", "power", "bitlocker",
             "antivirus", "encryption", "privileges", "services", "leftovers", "syspart", "external", "drivers", "profiles",
             "disk-health", "hardware", "win11",
             "tpm", "tpmversion", "uefi", "securebootsupport", "secureboot", "gpt", "cpu", "ram", "storage",
@@ -42,7 +42,7 @@ namespace WindowsUpgradeTool.Core
                     return Device(id, title, detail);
                 case "edition": case "ltsc": case "lane": case "prokey": case "licence": case "kms": case "win11":
                     return Route(id, title, detail);
-                case "media": case "hash": case "target": case "arch": case "setup": case "image": case "esu":
+                case "media": case "hash": case "target": case "arch": case "setup": case "image": case "release": case "safeguard": case "esu":
                     return Media(id, title, detail);
                 case "disk": case "tempdrive": case "reboot": case "uptime": case "bitlocker": case "antivirus": case "encryption":
                     return Setup(id, title, detail);
@@ -85,7 +85,7 @@ namespace WindowsUpgradeTool.Core
                     if (title == "Unsupported Windows 10 build") return Say("Newer than Windows 10 22H2", "This device already runs a newer Windows 10 than the tool installs.");
                     if ((m = Match(title, @"^Windows 10 build (\d+)\.\d+ \((.*), (.*)\)$")) != null)
                     {
-                        var release = int.TryParse(m.Groups[1].Value, out int build) ? Release(build) : null;
+                        var release = int.TryParse(m.Groups[1].Value, out int build) ? WindowsReleases.Of(build) : null;
                         return Say($"Windows 10{(release == null ? "" : " " + release)}, {Bits(m.Groups[2].Value)}, {m.Groups[3].Value}", "");
                     }
                     return null;
@@ -117,8 +117,10 @@ namespace WindowsUpgradeTool.Core
                     if ((m = Match(title, @"^Edition '(.*)' not in scope$")) != null)
                         return Say("This edition of Windows isn't supported",
                             $"This device has {m.Groups[1].Value}. The tool upgrades Home, Pro, Enterprise and LTSC only.");
-                    if ((m = Match(title, @"^(\S+) → (\S+) (\S+)$")) == null) return null;
+                    // Without the comma: a readiness.json from 3.41 or older.
+                    if ((m = Match(title, @"^(\S+) → (\S+?),? (\S+|Windows .+)$")) == null) return null;
                     string from = Edition(m.Groups[1].Value), to = Edition(m.Groups[2].Value), release = m.Groups[3].Value;
+                    if (release.StartsWith("Windows 10 ", StringComparison.Ordinal)) release = release.Substring("Windows 10 ".Length);
                     var already = detail.StartsWith("Already 22H2", StringComparison.Ordinal);
                     return Say(from != to ? $"{from} becomes {to} {release}" : already ? $"{from}, already on {release}" : $"{from} stays {to}, moves to {release}", Way(detail));
                 case "ltsc":
@@ -147,7 +149,7 @@ namespace WindowsUpgradeTool.Core
                 case "win11":
                     if (title == "Device likely meets Windows 11 requirements")
                         return Say("This device can probably run Windows 11",
-                            "Consider Windows 11 26H2 (at the top of the window) instead of Windows 10 with paid security updates.");
+                            "Consider Windows 11 (at the top of the window) instead of Windows 10 with paid security updates.");
                     if (title == "Not Windows 11 capable")
                         return Say("This device can't run Windows 11", "It lacks " + string.Join("; ", detail.Split(new[] { "; " }, StringSplitOptions.None)
                             .Select(p => p == "64-bit OS" ? "64-bit Windows" : p == "supported CPU generation" ? "a newer processor" : p)) + ".");
@@ -206,12 +208,16 @@ namespace WindowsUpgradeTool.Core
                     return title != "setup.exe missing on media" ? null : Say("Windows Setup is missing from the media", "Choose complete Windows installation media.");
                 case "image":
                     if ((m = Match(title, @"^Image #\d+ (\S+) (\S+) 10\.0\.(\d+)\.\d+ (.*)$")) != null)
-                        return Say($"The media has Windows {(int.TryParse(m.Groups[3].Value, out int build) && build >= 22000 ? 11 : 10)} {Edition(m.Groups[1].Value)}, " +
+                        return Say($"The media has {WindowsReleases.Name(int.Parse(m.Groups[3].Value))} {Edition(m.Groups[1].Value)}, " +
                                    $"{Bits(m.Groups[2].Value)}, {m.Groups[4].Value}", "");
                     return title == "No matching Windows image" ? Say("The media has no matching Windows", Image(detail)) : null;
+                case "safeguard":
+                    return (m = Match(detail, "^Safeguard (.+?): ")) == null ? null
+                        : Say(title, $"There's a known problem with its hardware, drivers or apps (safeguard hold {m.Groups[1].Value}). The upgrade isn't stopped: look the number up on Microsoft's Windows release health page first.");
                 case "esu":
                     return EsuWords(title, detail);
                 default:
+                    // release: already plain.
                     return null;
             }
         }
@@ -224,11 +230,6 @@ namespace WindowsUpgradeTool.Core
                 return $"It has no {Edition(m.Groups[1].Value)} edition (it has {List(m.Groups[2].Value, Edition)}). Choose media with {Edition(m.Groups[1].Value)}.";
             if ((m = Match(problem, @"^Media is (.+), the device is (\S+); in-place upgrade can't change architecture\.$")) != null)
                 return $"It's for {List(m.Groups[1].Value, Bits)} devices; this one is {Bits(m.Groups[2].Value)}. Choose media made for this device.";
-            if ((m = Match(problem, @"^Media image is build .+, not \d+ \((.+)\)\.$")) != null)
-            {
-                var name = m.Groups[1].Value.StartsWith("Windows", StringComparison.Ordinal) ? m.Groups[1].Value : "Windows 10 " + m.Groups[1].Value;
-                return $"It holds another version of Windows. Choose {name} media.";
-            }
             if ((m = Match(problem, @"^Media default language (.+) doesn't match the device UI language (\S+); apps and settings would be lost\.$")) != null)
                 return $"Its language is {m.Groups[1].Value} and this device's is {m.Groups[2].Value}, so apps and settings would be lost. Choose media in {m.Groups[2].Value}.";
             if ((m = Match(problem, @"^Media languages .+ don't say which is the default;.* Use media whose default language is (\S+)\.$")) != null)
@@ -438,28 +439,6 @@ namespace WindowsUpgradeTool.Core
                 case "x86": return "32-bit";
                 case "arm64": return "ARM";
                 default: return architecture;
-            }
-        }
-
-        private static string Release(int build)
-        {
-            switch (build)
-            {
-                case 10240: return "1507";
-                case 10586: return "1511";
-                case 14393: return "1607";
-                case 15063: return "1703";
-                case 16299: return "1709";
-                case 17134: return "1803";
-                case 17763: return "1809";
-                case 18362: return "1903";
-                case 18363: return "1909";
-                case 19041: return "2004";
-                case 19042: return "20H2";
-                case 19043: return "21H1";
-                case 19044: return "21H2";
-                case 19045: return "22H2";
-                default: return null;
             }
         }
     }

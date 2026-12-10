@@ -322,7 +322,9 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnUpdateRestart_Click(object sender, RoutedEventArgs e)
         {
-            if (_busy) return;
+            if (_busy || !MayStopBatch("Stop and Restart")) return;
+            _batch?.Dispose();
+            _batch = null;
             Process.Start(new ProcessStartInfo(Paths.RunningExe.EndsWith(".old", StringComparison.OrdinalIgnoreCase)
                 ? Paths.RunningExe.Substring(0, Paths.RunningExe.Length - 4) : Paths.RunningExe) { UseShellExecute = false });
             Close();
