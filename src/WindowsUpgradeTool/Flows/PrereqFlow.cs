@@ -362,7 +362,7 @@ namespace WindowsUpgradeTool.Flows
                 Fs.DeleteFileIfExists(Paths.Mbr2GptMarker);
                 log.Success("BitLocker protects the drive again.");
             }
-            else log.Warn($"BitLocker protection couldn't be turned back on ({enabled.Hex}); it resumes by itself after the remaining restarts.");
+            else log.Warn($"BitLocker protection couldn't be turned back on ({enabled.Hex}); it resumes automatically after the remaining restarts.");
         }
 
         /// <summary>A refused password is never retried: HP locks its firmware after three wrong ones until a restart.</summary>
@@ -383,7 +383,7 @@ namespace WindowsUpgradeTool.Flows
         {
             var r = Proc.Run(Paths.ManageBde, $"-protectors -enable {SystemDrive}", log);
             if (r.ExitCode == 0) log.Info("BitLocker protects the drive again: nothing was converted.");
-            else log.Warn($"BitLocker protection couldn't be turned back on ({r.Hex}); it resumes by itself after 3 restarts.");
+            else log.Warn($"BitLocker protection couldn't be turned back on ({r.Hex}); it resumes automatically after 3 restarts.");
         }
 
         /// <summary>

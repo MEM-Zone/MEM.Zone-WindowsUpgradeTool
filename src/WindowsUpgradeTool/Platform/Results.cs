@@ -17,6 +17,8 @@ namespace WindowsUpgradeTool.Platform
     {
         public const string DetectionKey = @"SOFTWARE\MEM.Zone\WindowsUpgradeTool";
         public const string WentBack = "WentBack";
+        /// <summary>Where Results keeps every computer's results on this one, unless another place is chosen.</summary>
+        public static string DefaultFolder => Path.Combine(Paths.WorkDir, "Results");
 
         /// <summary>The ISO's result share, else a Results folder next to the exe the tool was started from.</summary>
         /// <param name="lasting">For what the post-upgrade stage writes later, as SYSTEM and after restarts.</param>
@@ -50,8 +52,36 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
+        /// <summary>The folders this run's results and logs were copied to, for the line that says where they are.</summary>
+        public static IReadOnlyList<string> Copies
+        {
+            get { lock (CopiesMade) return CopiesMade.ToList(); }
+        }
+        private static readonly List<string> CopiesMade = new List<string>();
+
+        public static void NewRun()
+        {
+            lock (CopiesMade) CopiesMade.Clear();
+        }
+
+        public static void Copied(string folder)
+        {
+            lock (CopiesMade)
+                if (!CopiesMade.Contains(folder, StringComparer.OrdinalIgnoreCase)) CopiesMade.Add(folder);
+        }
+
+        /// <summary>How this process was started; the stages after the restarts take it from state.json instead.</summary>
+        public static string HowStarted()
+        {
+            if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1") return StartedFrom.Remote;
+            if (!Environment.UserInteractive) return StartedFrom.Unattended;
+            if (StickResults.Here() != null) return StartedFrom.Stick;
+            return Fs.IsNetworkPath(Paths.RunningExe) ? StartedFrom.Share : StartedFrom.Device;
+        }
+
         public static void Publish(UpgradeResult result, string root, Logger log)
         {
+            result.StartedFrom = TryRead<FinishState>(Paths.State)?.StartedFrom ?? HowStarted();
             Directory.CreateDirectory(Paths.WorkDir);
             Json.WriteFile(Paths.Result, result);
             LockFile.Write(result, log);
@@ -104,6 +134,7 @@ namespace WindowsUpgradeTool.Platform
         public static void PublishReadiness(ReadinessResult readiness, string root, Logger log)
         {
             readiness.KeepScan(TryRead<ReadinessResult>(Paths.Readiness));
+            readiness.StartedFrom = HowStarted();
             var json = Json.Serialize(readiness);
             if (SystemProbe.IsAdmin())
             {
@@ -115,7 +146,11 @@ namespace WindowsUpgradeTool.Platform
                     key.SetValue("ReadinessUtc", readiness.CheckedUtc ?? "");
                 });
             }
-            Copy(root, readiness.ComputerName, log, target => File.WriteAllText(Path.Combine(target, "readiness.json"), json));
+            Copy(root, readiness.ComputerName, log, target =>
+            {
+                File.WriteAllText(Path.Combine(target, "readiness.json"), json);
+                if (File.Exists(log.File) && Path.GetFileName(log.File) == "WindowsUpgradeTool.log") File.Copy(log.File, Path.Combine(target, "WindowsUpgradeTool.log"), true);
+            });
         }
 
         /// <summary>A start that failed before handing over: the key mustn't stay at InProgress. Setup failures already published.</summary>
@@ -157,7 +192,7 @@ namespace WindowsUpgradeTool.Platform
         public const string ProgressFile = "progress.json";
 
         /// <summary>
-        /// Where the upgrade is, for All Devices while it goes on: progress.json (InProgress, with what it's doing and its
+        /// Where the upgrade is, for Results while it goes on: progress.json (InProgress, with what it's doing and its
         /// timeline) and the tool's log, in the device's folder. Its result.json, written when it ends, is newer and wins.
         /// </summary>
         /// <param name="root">The results location; the state's own when null.</param>
@@ -169,6 +204,7 @@ namespace WindowsUpgradeTool.Platform
             {
                 ComputerName = state.ComputerName, Outcome = "InProgress", Detail = doing, Lane = state.Lane, Target = state.Target,
                 SourceBuild = state.SourceBuild.ToString(), StartedUtc = state.StartedUtc, FinishedUtc = Json.UtcNow(), Timeline = state.Timeline,
+                StartedFrom = state.StartedFrom,
             };
             Copy(root ?? state.ResultShare, state.ComputerName, log, target =>
             {
@@ -178,20 +214,105 @@ namespace WindowsUpgradeTool.Platform
             });
         }
 
+        /// <summary>Into the results location, and onto the stick the tool runs from (or the upgrade was started from) as well.</summary>
         private static void Copy(string root, string computer, Logger log, Action<string> write)
         {
-            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(computer)) return;
-            var target = Path.Combine(root, computer);
-            try
+            if (string.IsNullOrWhiteSpace(computer)) return;
+            foreach (var place in new[] { root, StickResults.Current() }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.TrimEnd('\\'))
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
             {
+                var target = Path.Combine(place, computer);
+                try
+                {
+                    Directory.CreateDirectory(target);
+                    write(target);
+                    Copied(target);
+                    log.Detail("Copied to " + target);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+                {
+                    log.Warn($"Couldn't write to {target}: {ex.Message}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// The tool was opened from a stick on a device whose upgrade ended while the stick was out: the stick gets its result
+        /// and logs now.
+        /// </summary>
+        public static void CatchUpStick(Logger log)
+        {
+            var stick = StickResults.Here();
+            var local = new FileInfo(Paths.Result);
+            if (stick == null || !local.Exists) return;
+            var there = new FileInfo(Path.Combine(stick, Environment.MachineName, "result.json"));
+            // FAT keeps times to two seconds.
+            if (there.Exists && there.LastWriteTimeUtc.AddSeconds(2) >= local.LastWriteTimeUtc) return;
+            Copy(null, Environment.MachineName, log, target =>
+            {
+                File.Copy(Paths.Result, Path.Combine(target, "result.json"), true);
+                if (File.Exists(Paths.Readiness)) File.Copy(Paths.Readiness, Path.Combine(target, "readiness.json"), true);
+                CopyLogs(target);
+            });
+        }
+
+        private static readonly string[] Records = { "result.json", "readiness.json", ProgressFile };
+
+        /// <summary>A device's folder in a results location: it holds one of its records, or nothing yet.</summary>
+        public static bool IsDeviceFolder(string folder) =>
+            Records.Any(r => File.Exists(Path.Combine(folder, r))) || !Directory.EnumerateFileSystemEntries(folder).Any();
+
+        /// <summary>Whether the device's upgrade was going on a short while ago, by what it last reported to <paramref name="root"/>.</summary>
+        public static bool RestartLikely(string root, string computer)
+        {
+            if (string.IsNullOrWhiteSpace(root)) return false;
+            var folder = Path.Combine(root, computer);
+            return FleetResults.RestartLikely(TryRead<UpgradeResult>(Path.Combine(folder, ProgressFile)), TryRead<UpgradeResult>(Path.Combine(folder, "result.json")), DateTime.UtcNow);
+        }
+
+        /// <summary>Deletes a computer's results and logs from a results location. What the computer keeps itself stays.</summary>
+        public static void Delete(string root, string computer)
+        {
+            var record = Path.Combine(root, DeletedDevices.FileName);
+            var deleted = TryRead<DeletedDevices>(record) ?? new DeletedDevices();
+            deleted.Add(computer, DateTime.UtcNow);
+            Json.WriteFileAtomic(record, deleted);
+            var folder = Path.Combine(root, computer);
+            // A link's own entry goes, not what it points to.
+            Directory.Delete(folder, (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0);
+        }
+
+        /// <summary>
+        /// Adds the devices of another results folder (a stick's, another computer's) to this one. Where both have a device,
+        /// the newer report wins. Returns how many were added or updated.
+        /// </summary>
+        public static int Merge(string from, string to, Logger log)
+        {
+            int added = 0;
+            if (Fs.SamePath(to, DefaultFolder)) Fs.EnsureSecureDir(Paths.WorkDir);
+            var there = Directory.Exists(to) ? Read(to).ToDictionary(d => d.Computer, d => d.UpdatedUtc, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, DateTime?>(StringComparer.OrdinalIgnoreCase);
+            var deleted = TryRead<DeletedDevices>(Path.Combine(to, DeletedDevices.FileName)) ?? new DeletedDevices();
+            foreach (var device in Read(from))
+            {
+                if (there.TryGetValue(device.Computer, out var known) && known >= device.UpdatedUtc) continue;
+                if (deleted.Covers(device.Computer, device.UpdatedUtc)) continue;
+                var source = new DirectoryInfo(Path.Combine(from, device.Computer));
+                if ((source.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var target = Path.Combine(to, device.Computer);
                 Directory.CreateDirectory(target);
-                write(target);
-                log.Detail("Copied to " + target);
+                Fs.RefuseLink(target);
+                // The records last: a copy that's cut short isn't taken for a complete one the next time.
+                foreach (var file in source.GetFiles().Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0).OrderBy(f => Records.Contains(f.Name, StringComparer.OrdinalIgnoreCase)))
+                {
+                    var copy = Path.Combine(target, file.Name);
+                    Fs.RefuseLink(copy);
+                    file.CopyTo(copy, true);
+                }
+                added++;
+                log.Info($"{device.Computer}: {device.Label}, added from {from}");
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
-            {
-                log.Warn($"Couldn't write to {target}: {ex.Message}");
-            }
+            return added;
         }
 
         /// <summary>

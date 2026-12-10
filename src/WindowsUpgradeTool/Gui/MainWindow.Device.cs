@@ -14,7 +14,7 @@ using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
 {
-    /// <summary>This Device: who it is, whether it can upgrade (and the one-click fix for what stops it), the media, options.</summary>
+    /// <summary>Upgrade, This Device: who it is, whether it can upgrade (and the one-click fix for what stops it), the media, options.</summary>
     internal partial class MainWindow
     {
         private string _media;
@@ -208,7 +208,11 @@ namespace WindowsUpgradeTool.Gui
             RenderSummary();
         }
 
-        private void UpdateGate() => RenderHero();
+        private void UpdateGate()
+        {
+            RenderHero();
+            RefreshRemote();
+        }
 
         private static readonly Brush HeroGreen = Frozen(Color.FromRgb(0x1E, 0x8E, 0x3E));
         private static readonly Brush HeroOrange = Frozen(Color.FromRgb(0xC4, 0x6A, 0x00));
@@ -267,7 +271,7 @@ namespace WindowsUpgradeTool.Gui
                 var changes = FirmwareChanges(firmware);
                 title = "Windows 11 26H2";
                 text = $"This device needs {(changes.Count == 1 ? "a firmware change" : changes.Count + " firmware changes")} first: " +
-                       $"{string.Join(", ", changes)}. Prepare for Windows 11 makes {(changes.Count == 1 ? "it" : "them")} in one go; the device restarts to apply {(changes.Count == 1 ? "it" : "them")}.";
+                       $"{string.Join(", ", changes)}. Prepare for Windows 11 makes {(changes.Count == 1 ? "it" : "them")} together; the device restarts to apply {(changes.Count == 1 ? "it" : "them")}.";
             }
             else
             {
@@ -338,8 +342,8 @@ namespace WindowsUpgradeTool.Gui
         /// </summary>
         private void AfterDeviceRun(Command command, int exitCode)
         {
-            HeroDevice.Visibility = Visibility.Visible;
-            PnlDeviceSteps.Visibility = Visibility.Collapsed;
+            HeroDevice.Visibility = PnlRemote.Visibility = Visibility.Visible;
+            PnlDeviceSteps.Visibility = PnlRemoteSteps.Visibility = Visibility.Collapsed;
             if (command == Command.Upgrade && exitCode == Core.ExitCode.RestartRequired)
             {
                 // Setup staged it: the main card asks for the restart, counting down only when the sheet's choice and the
@@ -369,7 +373,7 @@ namespace WindowsUpgradeTool.Gui
             RenderHero();
         }
 
-        /// <summary>The device restarts in a minute: the window comes forward on This Device, or flashes when Windows won't let it.</summary>
+        /// <summary>The device restarts in a minute: the window comes forward on Upgrade, or flashes when Windows won't let it.</summary>
         private void CallAttention()
         {
             ShowPage(Page.Device);
@@ -709,7 +713,7 @@ namespace WindowsUpgradeTool.Gui
             if (_media == null && !ChooseMedia()) return;
             if (!File.Exists(_media) && !Directory.Exists(_media))
             {
-                Problem("The media isn't there", _media);
+                Problem("Media not found", _media);
                 return;
             }
             // The flow would prompt for the key; the window has a box for it instead.
@@ -899,15 +903,15 @@ namespace WindowsUpgradeTool.Gui
             disclosure.Checked += (s, e) => technical.Visibility = Visibility.Visible;
             disclosure.Unchecked += (s, e) => technical.Visibility = Visibility.Collapsed;
 
-            var restart = new CheckBox { Content = "Restart by itself when Setup is ready", IsChecked = _restartWhenReady, Margin = new Thickness(2, 14, 0, 0) };
-            var warning = SheetWindow.Note("Save open work: the device restarts by itself.");
+            var restart = new CheckBox { Content = "Restart automatically when Setup is ready", IsChecked = _restartWhenReady, Margin = new Thickness(2, 14, 0, 0) };
+            var warning = SheetWindow.Note("Save open work: the device restarts automatically.");
             warning.Margin = new Thickness(22, 4, 0, 0);
             warning.Visibility = Show(_restartWhenReady);
             restart.Checked += (s, e) => warning.Visibility = Visibility.Visible;
             restart.Unchecked += (s, e) => warning.Visibility = Visibility.Collapsed;
 
             bool go = SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
-                "Nothing changes until you choose Upgrade. Updates and activation follow by themselves.",
+                "Nothing changes until you choose Upgrade. Updates and activation follow automatically.",
                 "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(summary), backup, disclosure, technical, restart, warning } });
             if (go) _restartWhenReady = restart.IsChecked == true;
             return go;

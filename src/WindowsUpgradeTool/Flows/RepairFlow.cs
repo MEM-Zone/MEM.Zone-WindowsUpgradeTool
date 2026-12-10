@@ -112,7 +112,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 if (o.IgnoreFailedChecks) log.Warn($"Not restarting first, as failed checks are ignored: {stale}.");
                 else if (mayAsk) return Asked(marker, boot, stale, log);
-                else log.Warn($"Still waiting after the restart the repair asked for: {stale}. Security software often adds file replacements at every start. The upgrade goes on, but it might fail.");
+                else log.Warn($"Still waiting after the restart the repair asked for: {stale}. Security software often adds file replacements at every start. The upgrade continues, but it might fail.");
             }
 
             // What this run changed needs its restart every time: it can't recur, since the scans run once a day and the

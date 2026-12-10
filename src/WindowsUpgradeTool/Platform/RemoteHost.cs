@@ -153,7 +153,7 @@ namespace WindowsUpgradeTool.Platform
         }
 
         public bool Confirm(string question, string details) => false;
-        public string ReadSecret(string prompt) => throw new ToolException("Nobody can type at the device in a remote run: give it when starting the run.");
+        public string ReadSecret(string prompt) => throw new ToolException("A remote upgrade runs unattended, so this value must be provided when you start it.");
         public void Plan(IList<string> steps) => Send(new RemoteEvent { Kind = RemoteEvents.Plan, Steps = steps.ToList() });
 
         public void Checks(IList<CheckResult> checks) => Send(new RemoteEvent
@@ -291,22 +291,26 @@ namespace WindowsUpgradeTool.Platform
         internal static ToolException Unreachable(string computer, int error)
         {
             var win32 = new Win32Exception(error);
-            switch (error)
-            {
-                case 5:
-                case 1326:
-                    return new ToolException($"Access denied on {computer}: check the account's password, and that it's an administrator there.", win32);
-                case 53:
-                case 67:
-                case 1722:
-                    return new ToolException($"{computer} can't be reached: check it's on and its firewall allows File and Printer Sharing (445).", win32);
-                case 2310:
-                    return new ToolException($"{computer} has no ADMIN$ share: its administrative shares are turned off (AutoShareWks).", win32);
-                case 1072:
-                    return new ToolException($"The last remote run on {computer} is still ending. Try again in a minute.", win32);
-                default:
-                    return new ToolException($"{computer}: {win32.Message} ({error}).", win32);
-            }
+            if (error == 1072) return new ToolException($"The last remote run on {computer} is still ending. Try again in a minute.", win32);
+            var reach = RemoteReach.OfError(error);
+            return new ToolException(reach == Reach.Other ? $"{computer}: {win32.Message} ({error})." : RemoteReach.Words(computer, reach, error), win32);
+        }
+
+        /// <summary>Win32 error of reading the device's ADMIN$ share; 0 when this account may.</summary>
+        internal static int AdminShareError(string computer)
+        {
+            int status = NetShareGetInfo(computer, "ADMIN$", 2, out var buffer);
+            if (buffer != IntPtr.Zero) NetApiBufferFree(buffer);
+            return status;
+        }
+
+        /// <summary>Win32 error of opening the device's service manager as the run will; 0 when it opens.</summary>
+        internal static int ServiceManagerError(string computer)
+        {
+            var scm = OpenSCManager(computer, null, ScManagerConnect | ScManagerCreateService);
+            if (scm == IntPtr.Zero) return Marshal.GetLastWin32Error();
+            CloseServiceHandle(scm);
+            return 0;
         }
 
         internal const uint ScManagerConnect = 0x0001, ScManagerCreateService = 0x0002;

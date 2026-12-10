@@ -13,7 +13,7 @@ using WindowsUpgradeTool.Platform;
 namespace WindowsUpgradeTool.Gui
 {
     /// <summary>
-    /// This device's upgrade, on This Device: how it went, what an operator can still do about it, and its logs. Upgrading
+    /// This device's upgrade, on Upgrade: how it went, what an operator can still do about it, and its logs. Upgrading
     /// again hides while an upgrade runs or is locked.
     /// </summary>
     internal partial class MainWindow
@@ -51,7 +51,7 @@ namespace WindowsUpgradeTool.Gui
 
             if (pending)
                 ShowStatusHero("GlyphRunning", "Upgrade in progress",
-                    state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "Activation and updates finish by themselves at startup and every hour."));
+                    state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "Activation and updates finish automatically at startup and every hour."));
             else if (result?.Outcome == "Success")
                 ShowStatusHero("GlyphPassed", "Upgrade complete",
                     $"{Targets.ProductName(Targets.FromStored(result.Target), result.TargetEdition)} {Targets.Release(Targets.FromStored(result.Target))} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
@@ -66,9 +66,11 @@ namespace WindowsUpgradeTool.Gui
                 // Windows.old with no record of this tool's upgrade: never presented as its own.
                 ShowStatusHero("GlyphInfo", "Not upgraded with this tool yet", $"Previous Windows from {PreviousWindowsCreated:d MMMM yyyy}, not from this tool.");
             else
-                ShowStatusHero("GlyphInfo", "No upgrade on this device yet", "Check it on This Device, then upgrade it from there.");
+                ShowStatusHero("GlyphInfo", "No upgrade on this device yet", "Check it on the Upgrade page, then upgrade it from there.");
             BtnFinish.Visibility = Show(pending);
             RowWarningsStatus.Visibility = Show(result?.Outcome == "Failed" && StoppedByWarnings(result.Detail));
+
+            RowLogsOnlyHere.Visibility = Show(!pending && LogsOnlyHere(state, result));
 
             SecLock.Visibility = Show(locked != null);
             if (locked != null) TxtLockSub.Text = $"Locked since {At(Utc(locked.LockedUtc))} · {Paths.Lock}";
@@ -249,6 +251,18 @@ namespace WindowsUpgradeTool.Gui
                 LogWindow.Open(this, "Logs · " + Environment.MachineName, (List<KeyValuePair<string, string>>)CmbLogs.ItemsSource, log.Value);
         }
 
+        /// <summary>An upgrade that ended, with no share or stick holding its logs: only this device has them.</summary>
+        private bool LogsOnlyHere(FinishState state, UpgradeResult result) =>
+            !_settings.NoLogReminder && result != null && !RemoteRun.IsShare(state?.ResultShare) && string.IsNullOrEmpty(state?.StickVolume)
+            && StickResults.Here() == null && result.StartedFrom != StartedFrom.Remote;
+
+        private void BtnDontRemind_Click(object sender, RoutedEventArgs e)
+        {
+            _settings.NoLogReminder = true;
+            _settings.Save();
+            RowLogsOnlyHere.Visibility = Visibility.Collapsed;
+        }
+
         private void BtnFinish_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Finish });
 
         private void BtnExportLogs_Click(object sender, RoutedEventArgs e)
@@ -271,7 +285,7 @@ namespace WindowsUpgradeTool.Gui
         {
             if (SheetWindow.Ask(this, $"Go back to {_previousWindows}?",
                     "Files stay. Apps and settings changed since are lost, and the device restarts now. " +
-                    "The upgrade is locked afterwards, so it doesn't start again by itself.",
+                    "The upgrade is locked afterwards, so it doesn't start again automatically.",
                     "Go Back", SheetRole.Destructive, Glyph("GlyphWarning")))
                 Start(new Options { Command = Command.GoBack, Yes = true });
         }

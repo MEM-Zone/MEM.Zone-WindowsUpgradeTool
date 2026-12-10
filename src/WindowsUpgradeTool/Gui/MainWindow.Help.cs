@@ -51,6 +51,8 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Check:
                 case Command.Scan:
                 case Command.Repair: return "upgrade-failed";
+                case Command.Remote: return Flows.RemoteFlow.Started ? "upgrade-failed" : "remote-connect";
+                case Command.Update: return "updates";
                 default: return "logs";
             }
         }
@@ -73,12 +75,15 @@ namespace WindowsUpgradeTool.Gui
             {
                 case Page.Device: return PnlStatus.Visibility == Visibility.Visible ? "after-upgrade" : "upgrade";
                 case Page.Results:
-                case Page.DeviceDetail: return "all-devices";
+                case Page.DeviceDetail: return "results";
                 case Page.ResultsSetup: return "results-location";
                 case Page.BuildSetup:
                 case Page.BuildRunning: return "build";
                 case Page.BuildReady: return "keep-build-current";
                 case Page.Esu: return "esu-page";
+                case Page.Remote: return "remote";
+                case Page.Settings: return "branding";
+                case Page.About: return "updates";
                 default: return "welcome";
             }
         }
@@ -174,9 +179,7 @@ namespace WindowsUpgradeTool.Gui
             string note = null;
             if (Enum.TryParse(stop.Page, out Page page) && page != _page)
             {
-                // As the sidebar goes: All Devices needs a results location, a finished build's page needs a build.
-                if (page == Page.Results && !ResultsConfigured) note = "All Devices needs a results location first. The topic Where results are kept explains it.";
-                else if (page == Page.BuildReady && BuildPage() != Page.BuildReady) note = "There's no build yet: this part shows once a build is made.";
+                if (page == Page.BuildReady && BuildPage() != Page.BuildReady) note = "There's no build yet: this part shows once a build is made.";
                 else if (_busy) note = "That's on another page. Show Me goes there once what's running has finished.";
                 else ShowPage(page);
             }

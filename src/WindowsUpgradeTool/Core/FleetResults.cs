@@ -24,6 +24,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 11)] public string ScanUtc { get; set; }
         /// <summary>"Win10" or "Win11", the target checked against; readiness from before 2.1.0 has none and is Windows 10.</summary>
         [DataMember(Order = 12)] public string Target { get; set; }
+        /// <summary>How the run was started (<see cref="Core.StartedFrom"/>); none before 3.40.0.</summary>
+        [DataMember(Order = 13)] public string StartedFrom { get; set; }
 
         /// <summary>A check doesn't scan: it carries the previous scan forward, for the same target only.</summary>
         public void KeepScan(ReadinessResult previous)
@@ -64,6 +66,20 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 4)] public string Detail { get; set; }
     }
 
+    /// <summary>deleted.json in a results location: computers taken off the list, so an older copy on a stick doesn't bring them back.</summary>
+    [DataContract]
+    public sealed class DeletedDevices
+    {
+        public const string FileName = "deleted.json";
+        [DataMember(Order = 1)] public Dictionary<string, string> Devices { get; set; } = new Dictionary<string, string>();
+
+        public void Add(string computer, DateTime nowUtc) => Devices[computer.ToUpperInvariant()] = FinishPlanner.FormatUtc(nowUtc);
+
+        /// <summary>A report from before the deletion; one made after it puts the computer back on the list.</summary>
+        public bool Covers(string computer, DateTime? reportedUtc) =>
+            Devices.TryGetValue(computer.ToUpperInvariant(), out var at) && FleetResults.Parse(at) is DateTime deleted && !(reportedUtc > deleted);
+    }
+
     public sealed class DeviceStatus
     {
         public string Computer { get; set; }
@@ -71,6 +87,8 @@ namespace WindowsUpgradeTool.Core
         public string Detail { get; set; }
         public string Build { get; set; }
         public string Lane { get; set; }
+        /// <summary>How its last run was started, in words; empty when it didn't say.</summary>
+        public string Started { get; set; } = "";
         public DateTime? UpdatedUtc { get; set; }
         public string Label => StatusText.Label(Status);
         public StatusGroup Group => StatusText.Group(Status);
@@ -81,6 +99,16 @@ namespace WindowsUpgradeTool.Core
     /// <summary>One line per device from the results folder. Files come from every device on the share: nothing is trusted.</summary>
     public static class FleetResults
     {
+        /// <summary>An upgrade restarts the device several times over this long at most; after it, not answering means something else.</summary>
+        private static readonly TimeSpan RestartsWithin = TimeSpan.FromHours(3);
+
+        /// <summary>The device last said its upgrade was going on, a short while ago: if it doesn't answer, it's most likely restarting.</summary>
+        public static bool RestartLikely(UpgradeResult progress, UpgradeResult result, DateTime nowUtc)
+        {
+            var at = Parse(progress?.FinishedUtc);
+            return progress?.Outcome == "InProgress" && at != null && nowUtc - at.Value < RestartsWithin && at > (Parse(result?.FinishedUtc) ?? DateTime.MinValue);
+        }
+
         /// <summary>
         /// The newer record wins, so a check run after a failed upgrade shows the device as it is now. <paramref name="progress"/>
         /// is the upgrade going on (progress.json, written after each step): newer than both, the device is upgrading.
@@ -94,10 +122,14 @@ namespace WindowsUpgradeTool.Core
                 return new DeviceStatus
                 {
                     Computer = computer, Status = "InProgress", Detail = progress.Detail ?? "", Build = progress.FinalBuild ?? progress.SourceBuild ?? "",
-                    Lane = progress.Lane, UpdatedUtc = progressAt,
+                    Lane = progress.Lane, UpdatedUtc = progressAt, Started = StartedFrom.Label(progress.StartedFrom),
                 };
             if (result != null && (readiness == null || (resultAt ?? DateTime.MinValue) >= (readinessAt ?? DateTime.MinValue)))
-                return new DeviceStatus { Computer = computer, Status = result.Outcome ?? "Unknown", Detail = result.Detail ?? "", Build = result.FinalBuild ?? "", Lane = result.Lane, UpdatedUtc = resultAt };
+                return new DeviceStatus
+                {
+                    Computer = computer, Status = result.Outcome ?? "Unknown", Detail = result.Detail ?? "", Build = result.FinalBuild ?? "", Lane = result.Lane,
+                    UpdatedUtc = resultAt, Started = StartedFrom.Label(result.StartedFrom),
+                };
             if (readiness == null) return new DeviceStatus { Computer = computer, Status = "Unknown", Detail = "No readable result" };
 
             var stops = (readiness.Checks ?? new List<ReadinessCheck>()).Where(c => c?.Severity == nameof(Severity.Stop)).Select(c => c.Title).ToList();
@@ -110,6 +142,7 @@ namespace WindowsUpgradeTool.Core
                 Build = readiness.SourceBuild ?? "",
                 Lane = readiness.Lane,
                 UpdatedUtc = readinessAt,
+                Started = StartedFrom.Label(readiness.StartedFrom),
             };
         }
 
@@ -118,7 +151,7 @@ namespace WindowsUpgradeTool.Core
                 ? "No results yet."
                 : $"{devices.Count} device(s): " + string.Join(", ", devices.GroupBy(d => d.Label).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
 
-        private static DateTime? Parse(string utc)
+        public static DateTime? Parse(string utc)
         {
             try
             {

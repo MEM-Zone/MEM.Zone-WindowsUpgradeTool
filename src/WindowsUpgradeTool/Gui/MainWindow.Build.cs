@@ -119,8 +119,7 @@ namespace WindowsUpgradeTool.Gui
             TxtOutSub.Text = OutSpace(out bool lowSpace);
             if (lowSpace) TxtOutSub.SetResourceReference(TextBlock.ForegroundProperty, "WarningText");
             else TxtOutSub.ClearValue(TextBlock.ForegroundProperty);
-            TxtBuildResults.Text = !ResultsConfigured ? "Next to the tool · set in All Devices"
-                : _settings.ResultsKind == KindShare ? ResultsRoot + " · set in All Devices" : "Next to the tool on each device · set in All Devices";
+            TxtBuildResults.Text = (_settings.ResultsKind == KindShare ? ResultsRoot : "Next to the tool on each device") + " · change it under Results";
             var lastBuild = LastBuild();
             RowLastBuild.Visibility = Show(lastBuild != null);
             if (lastBuild != null)
@@ -549,7 +548,7 @@ namespace WindowsUpgradeTool.Gui
                     : stored == 0 ? "No keys"
                     : (stored == 1 ? "Year 1 key" : $"Year 1–{stored} keys")
                       + (stored + 1 == yearNow ? $" · Year {yearNow} key missing" : stored < yearNow ? $" · Year {stored + 1}–{yearNow} keys missing" : "");
-                // As This Device's checks: passed, needs attention, or can't tell.
+                // As Upgrade's checks: passed, needs attention, or can't tell.
                 SetGlyph(ImgEsuKeys, stored == null || keysProblem != null ? "GlyphProblem" : stored < Math.Max(1, yearNow) ? "GlyphWarning" : "GlyphPassed");
                 // Always there: with every year so far in place, the keys can still be edited.
                 BtnAddKeys.Content = keysProblem != null || stored == null ? "Fix Keys…" : stored < Math.Max(1, yearNow) ? "Add Keys…" : "Edit Keys…";
@@ -625,7 +624,7 @@ namespace WindowsUpgradeTool.Gui
             if (_readyIso == null || !File.Exists(_readyIso))
             {
                 if (_readyIso != null) RefreshBuildReady();
-                Problem("The ISO isn't there", _readyIso ?? "Build an ISO first.");
+                Problem("ISO not found", _readyIso ?? "Build an ISO first.");
                 return;
             }
             long total, iso;
@@ -831,7 +830,7 @@ namespace WindowsUpgradeTool.Gui
         /// </summary>
         private static EsuCheck CheckEsuUpdates(string iso, Action onMountDone)
         {
-            var log = new Logger(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"));
+            var log = QuietLog();
             var manifestPath = iso + PackageIndex.ManifestSuffix;
             List<PackageEntry> carried;
             string arch;

@@ -194,7 +194,7 @@ namespace WindowsUpgradeTool.Tests
             var low = Device();
             low.SystemFreeBytes = Thresholds.GiB;
             var disk = Words("disk", low, Media());
-            Assert.Equal($"Use {CheckFixes.Label(CheckFix.FreeUpSpace)} to make room on C:. Setup's temporary files go on another drive inside this device by themselves once one has 20 GB free.", disk.Detail, "disk");
+            Assert.Equal($"Use {CheckFixes.Label(CheckFix.FreeUpSpace)} to make room on C:. Setup's temporary files go on another drive inside this device automatically once one has 20 GB free.", disk.Detail, "disk");
             Assert.True(disk.Title.StartsWith("Not enough free space on C: (1.0 GB free", StringComparison.Ordinal), "sizes kept: " + disk.Title);
             Assert.Equal(CheckFix.FreeUpSpace, CheckFixes.For(disk), "the fix stays");
 

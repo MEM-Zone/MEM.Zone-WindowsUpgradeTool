@@ -1,0 +1,106 @@
+# Windows Upgrade Tool
+
+Upgrades Windows 10 devices in place to **Windows 10 22H2 with Extended Security Updates (ESU)** or **Windows 11 26H2**. Apps, files and settings are kept. After the upgrade it installs the latest updates and activates Windows and ESU.
+
+One portable `.exe` for .NET Framework 4.6, which is part of every Windows 10. No installation, no agent.
+
+## Features
+
+- **Upgrade** this device or a remote one, with readiness checks, automatic fixes and live progress
+- **Results** and logs of all devices in one list, whichever way they were upgraded
+- **Build ISO** with the latest updates, and ESU keys stored next to it
+- **ESU and Updates** for devices that are already on Windows 10 22H2
+- Command line for ConfigMgr, Intune and scripts
+- Your own branding: name, logo, colour and support contact
+- Built-in help: press F1
+
+## Get started
+
+1. Download `WindowsUpgradeTool.exe` from [Releases](https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/releases) and [verify it](#verify-a-download).
+2. Open **Build ISO** and create the installation media from a Microsoft ISO.
+3. Open **Upgrade** and choose **Upgrade Now…**
+
+The tool needs administrator rights. `WindowsUpgradeTool help` lists all commands and exit codes.
+
+## Choose how to run upgrades
+
+Every device keeps its own logs in `C:\ProgramData\WindowsUpgradeTool\Logs`. They are lost if the device is reinstalled, so each option also keeps a copy elsewhere.
+
+| Option | Best for | Where you find results and logs |
+|---|---|---|
+| Remotely | Domain-joined devices, unattended | Collected on your computer when the device finishes, or on your server share |
+| From a share | Devices on the network | `Results\<computer>` on the share |
+| From a USB stick | Sites without a network | `Results\<computer>` on the stick; imported when you plug it into your computer |
+| On the device | A single device or a test | Only on that device; the tool reminds you to save a copy |
+| ConfigMgr, Intune | Large rollouts, unattended | The server share you select before you build the ISO |
+
+If you use several options or several computers, select the same server share under **Results** on each computer.
+
+### Remote upgrades
+
+The device must be domain-joined and online, with TCP 445 (File and Printer Sharing) allowed and administrative shares enabled. You need administrator rights on it. The tool checks the connection first and tells you whether the device can't be found, isn't responding, blocks port 445, is restarting or denies access.
+
+```
+WindowsUpgradeTool upgrade /ISO D:\Build\Win11.iso /Target Win11 /Computer PC-0181
+```
+
+## Branding
+
+Set it under **Settings**. It is stored in `branding.json` next to the tool and included in shares, USB sticks, builds and remote upgrades. All fields are optional. The **About** page always shows MEM.Zone.
+
+## Updates
+
+The tool checks GitHub for new versions at startup. You can turn this off under **Settings**. Updates are only installed when you confirm them, under **About** or with `WindowsUpgradeTool update`.
+
+Before it replaces itself, the tool verifies:
+
+1. the release signature, with the MEM.Zone public key built into the tool
+2. the SHA-256 hash and size from the signed manifest
+3. that the version is newer than the installed one
+4. the Windows signature, if the release has one
+
+**Review the code before you update.** The tool runs with administrator rights. The update dialog links to all changes since your version.
+
+### Verify a download
+
+```powershell
+Get-FileHash .\WindowsUpgradeTool.exe -Algorithm SHA256   # compare with SHA256SUMS.txt
+gh attestation verify .\WindowsUpgradeTool.exe --repo MEM-Zone/MEM.Zone-WindowsUpgradeTool
+```
+
+## Security
+
+- **ESU keys:** the `.esu.dat` file next to a built ISO is obfuscated, not encrypted. Anyone who can read it can recover the keys. Limit read access to the deployment share and remove the share when the rollout is complete.
+- **Passwords** for remote connections and firmware are never saved or logged.
+- Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+## Privacy
+
+The tool sends no telemetry. It connects to:
+
+- GitHub, to check for and download updates of the tool
+- Microsoft, to download Windows updates and activate Windows and ESU
+- Dell, to download its firmware tool when you prepare a Dell device for Windows 11
+- devices and shares on your own network that you select
+
+## Code signing policy
+
+Once the project is accepted, releases are signed for Windows: free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Committer, reviewer and approver: [Ioan Popovici](https://github.com/Ioan-Popovici)
+- Every release is built by GitHub Actions from a tag on `main` and approved manually.
+
+## Build
+
+Needs the .NET SDK from `global.json`. It builds on Windows, macOS and Linux.
+
+```
+dotnet run --project tests/WindowsUpgradeTool.Tests -c Release
+dotnet build src/WindowsUpgradeTool -c Release
+```
+
+[docs/releasing.md](docs/releasing.md) describes how releases are made.
+
+## License
+
+[GNU General Public License v3.0](LICENSE) · © [MEM.Zone](https://mem.zone)

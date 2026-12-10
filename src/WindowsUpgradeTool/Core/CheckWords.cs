@@ -67,7 +67,7 @@ namespace WindowsUpgradeTool.Core
                     var started = end > 0
                         ? Regex.Replace(detail.Substring(0, end), @" \(\w+ lane\)", "").Replace("Its state.json is unreadable.", "Its progress file can't be read.") + " "
                         : "";
-                    return Say(title, started + "Let it finish (its progress shows at the top of This Device), or go back to the previous Windows. " +
+                    return Say(title, started + "Let it finish (its progress shows at the top of the Upgrade page), or go back to the previous Windows. " +
                                       "If it stopped and nothing is running, an IT admin can clear it.");
                 case "lock":
                     return (m = Match(detail, @"^(\w+) on (.+?): (.*?)\s*Fix the cause, then remove the lock\.$")) == null ? null
@@ -163,7 +163,7 @@ namespace WindowsUpgradeTool.Core
             if (summary.StartsWith("Already 22H2", StringComparison.Ordinal)) return $"Already on 22H2: only the newest updates and {Esu} are added.";
             if (summary.StartsWith("Fast lane", StringComparison.Ordinal)) return "Quick upgrade: a small update switches it to 22H2.";
             if (summary.IndexOf("technician's Pro key", StringComparison.Ordinal) >= 0)
-                return "Windows Setup upgrades it with the Pro key typed in on This Device.";
+                return "Windows Setup upgrades it with the Pro key entered on the Upgrade page.";
             if (summary.IndexOf("KMS client key", StringComparison.Ordinal) >= 0) return "Windows Setup upgrades it; Windows then activates on the company network.";
             return summary;
         }
@@ -261,7 +261,7 @@ namespace WindowsUpgradeTool.Core
             {
                 case "disk":
                     return title.StartsWith("Not enough free space", StringComparison.Ordinal)
-                        ? Say(title, $"Use {Fix(CheckFix.FreeUpSpace)} to make room on C:. Setup's temporary files go on another drive inside this device by themselves once one has 20 GB free.") : null;
+                        ? Say(title, $"Use {Fix(CheckFix.FreeUpSpace)} to make room on C:. Setup's temporary files go on another drive inside this device automatically once one has 20 GB free.") : null;
                 case "tempdrive":
                     if ((m = Match(title, "^Temp drive (.+?): is removable$")) != null)
                         return Say($"The drive for temporary files ({m.Groups[1].Value}:) is removable",

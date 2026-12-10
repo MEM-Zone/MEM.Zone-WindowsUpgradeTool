@@ -358,7 +358,7 @@ namespace WindowsUpgradeTool.Flows
 
                 if (!changed)
                 {
-                    log.Info($"  {original.EditionId} needs nothing; left as it was.");
+                    log.Info($"  {original.EditionId} needs nothing; left unchanged.");
                     return;
                 }
                 beforeCommit();
@@ -694,6 +694,7 @@ namespace WindowsUpgradeTool.Flows
             else Fs.DeleteFileIfExists(keys);
             var tool = Path.Combine(outDir, "WindowsUpgradeTool.exe");
             if (!Fs.SamePath(Paths.RunningExe, tool)) File.Copy(Paths.RunningExe, tool, true);
+            BrandingFile.CopyTo(outDir);
         }
 
         /// <summary>The ADK's oscdimg.exe: where the ADK says it's installed (KitsRoot10), else its default folder; null without it.</summary>

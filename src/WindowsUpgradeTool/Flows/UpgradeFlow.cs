@@ -434,7 +434,7 @@ namespace WindowsUpgradeTool.Flows
         }
 
         internal const string BackupReminder =
-            "Back up important files first. Setup keeps apps and files and undoes itself if it fails, but only a backup is certain.";
+            "Back up important files first. Setup keeps apps and files and rolls back if it fails, but it doesn't replace a backup.";
 
         private static bool Confirm(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo,
             List<PackageEntry> plan, Logger log, bool quickUpgrade)
@@ -509,7 +509,7 @@ namespace WindowsUpgradeTool.Flows
                 handedOff = true;
                 using (Cancellation.Recovering())
                 {
-                    // All Devices shows it upgrading from here on, step by step after the restarts.
+                    // Results shows it upgrading from here on, step by step after the restarts.
                     Results.PublishProgress(Note(TimelineEntry.Done, "Setup prepared the upgrade"), "Setup is ready; restarts to continue the upgrade", log);
                     // Before the restart the task only waits, and restarts when the ISO's policy allows (e.g. once nobody is
                     // signed in); setupcomplete.cmd registers it again on the new Windows.
@@ -620,6 +620,7 @@ namespace WindowsUpgradeTool.Flows
                 Directory.CreateDirectory(dir);
 
             if (!Fs.SamePath(Paths.RunningExe, Paths.ExeCopy)) File.Copy(Paths.RunningExe, Paths.ExeCopy, true);
+            BrandingFile.CopyTo(Paths.WorkDir);
 
             if (lane == Lane.Iso)
             {
@@ -670,6 +671,8 @@ namespace WindowsUpgradeTool.Flows
                 TargetBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : 0,
                 TempDrive = o.TempDrive,
             };
+            StickResults.Record(state);
+            state.StartedFrom = Results.HowStarted();
             state.Note(TimelineEntry.Done, "Readiness checks passed");
             Json.WriteFileAtomic(Paths.State, state);
             Results.MarkInProgress(lane.ToString(), target, log);

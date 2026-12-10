@@ -73,6 +73,16 @@ namespace WindowsUpgradeTool.Platform
             }
         }
 
+        /// <summary>
+        /// For writing in a folder another computer may write too: a junction or link planted there would send this process's
+        /// files, written as administrator, somewhere else.
+        /// </summary>
+        public static void RefuseLink(string path)
+        {
+            if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"{path} is a link to another place; nothing is written through it.");
+        }
+
         private static void ClearReadOnly(string path)
         {
             var attrs = File.GetAttributes(path);

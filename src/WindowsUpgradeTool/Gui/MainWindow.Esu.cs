@@ -75,7 +75,7 @@ namespace WindowsUpgradeTool.Gui
             LstEsuPassed.Visibility = Visibility.Collapsed;
             TglEsuPassed.IsChecked = false;
             BtnEsuCheck.IsEnabled = false;
-            // Until the device is read, the button doesn't yet know whether it installs or sends to This Device.
+            // Until the device is read, the button doesn't yet know whether it installs or sends to Upgrade.
             BtnEsuInstall.IsEnabled = false;
             Task.Run(() => ReadEsuFacts()).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
             {
@@ -97,7 +97,7 @@ namespace WindowsUpgradeTool.Gui
             _esuFacts = result;
             ShowEsuChecks(result);
             _esuEligible = result.Eligible;
-            BtnEsuInstall.Content = result.Eligible ? "Install ESU and Updates…" : "Go to This Device";
+            BtnEsuInstall.Content = result.Eligible ? "Install ESU and Updates…" : "Go to Upgrade";
             BtnEsuInstall.IsEnabled = !_busy;
             BtnEsuCheck.IsEnabled = !_busy;
         }
@@ -190,7 +190,7 @@ namespace WindowsUpgradeTool.Gui
 
             if (build != Thresholds.TargetBuild)
             {
-                Add(Severity.Stop, $"This device runs Windows 10 build {build}", "ESU is for Windows 10 22H2: upgrade it on This Device first.");
+                Add(Severity.Stop, $"This device runs Windows 10 build {build}", "ESU is for Windows 10 22H2: upgrade it on the Upgrade page first.");
                 page.Headline = "Upgrade to Windows 10 22H2 first";
                 return Logged(page, log);
             }

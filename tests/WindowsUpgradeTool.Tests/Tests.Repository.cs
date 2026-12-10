@@ -25,6 +25,12 @@ namespace WindowsUpgradeTool.Tests
                 int defined = theme.IndexOf($"x:Key=\"{use.Groups[1].Value}\"", StringComparison.Ordinal);
                 if (defined < 0 || defined > use.Index) missing.Add("Theme.xaml uses " + use.Groups[1].Value + " before defining it");
             }
+            foreach (Match use in Regex.Matches(theme, @"\{DynamicResource ([^}\s]+)\}"))
+                if (!themeKeys.Contains(use.Groups[1].Value)) missing.Add("Theme.xaml uses " + use.Groups[1].Value + ", which it doesn't define");
+            // The branding swaps these brushes while the window is open: a static reference would keep the old colour.
+            foreach (var file in Directory.GetFiles(gui, "*.xaml"))
+                foreach (Match use in Regex.Matches(File.ReadAllText(file), @"\{StaticResource (Accent\w*)\}"))
+                    missing.Add($"{Path.GetFileName(file)} refers to {use.Groups[1].Value} as a static resource");
             foreach (var file in Directory.GetFiles(gui, "*.xaml").Where(f => Path.GetFileName(f) != "Theme.xaml"))
             {
                 var xaml = File.ReadAllText(file);

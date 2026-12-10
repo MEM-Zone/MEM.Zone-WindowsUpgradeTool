@@ -29,24 +29,28 @@ namespace WindowsUpgradeTool.Gui
     }
 
     /// <summary>
-    /// All Devices: where every device reports (a share, a USB stick or the folder next to the tool) and what they said.
+    /// Results: every computer's result and logs, however it was upgraded, in one place (this computer, a share or a folder
+    /// such as a stick's). Sticks' results and those of devices upgraded from here are brought together there by themselves.
     /// Everything read from there was written by devices: paths stay under the location, reads are capped.
     /// </summary>
     internal partial class MainWindow
     {
-        public const string KindShare = "Share", KindUsb = "Usb", KindTool = "Tool";
+        /// <summary>"Usb" and "Tool" in settings from before 3.40.0 are folders too.</summary>
+        public const string KindHere = "Here", KindShare = "Share", KindFolder = "Folder";
         private List<DeviceStatus> _devices = new List<DeviceStatus>();
         private string _detailComputer = "";
-        private int _resultsGen, _detailGen, _shareTestGen, _locTestGen;
+        private int _resultsGen, _detailGen, _shareTestGen;
         /// <summary>Set while the share sheet's command runs: the location to use when it succeeds.</summary>
         private string _pendingShare;
 
-        private bool ResultsConfigured => !string.IsNullOrEmpty(_settings.ResultsFolder) || KitResultShare.Length > 0;
+        /// <summary>The location chosen here, else the one the build beside the tool sends its devices' results to, else this computer.</summary>
+        private string ResultsRoot => !string.IsNullOrEmpty(_settings.ResultsFolder) ? _settings.ResultsFolder
+            : KitResultShare.Length > 0 ? KitResultShare : Results.DefaultFolder;
 
-        /// <summary>The location chosen here, else the one the build beside the tool sends its devices' results to.</summary>
-        private string ResultsRoot => !string.IsNullOrEmpty(_settings.ResultsFolder) ? _settings.ResultsFolder : KitResultShare;
+        private string ResultsKind => ResultsFromKit ? KindShare : string.IsNullOrEmpty(_settings.ResultsFolder) || _settings.ResultsKind == KindHere ? KindHere
+            : _settings.ResultsKind == KindShare ? KindShare : KindFolder;
 
-        /// <summary>Nothing was chosen here: All Devices reads where the build beside the tool sends results, without remembering it.</summary>
+        /// <summary>Nothing was chosen here: Results reads where the build beside the tool sends results, without remembering it.</summary>
         private bool ResultsFromKit => string.IsNullOrEmpty(_settings.ResultsFolder) && KitResultShare.Length > 0;
 
         private List<MediaManifest> _kitBuilds;
@@ -65,7 +69,7 @@ namespace WindowsUpgradeTool.Gui
                     .OrderByDescending(File.GetLastWriteTimeUtc)
                     .Select(iso => ReadShared<MediaManifest>(iso + PackageIndex.ManifestSuffix)).Where(m => m != null).ToList();
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
             {
                 return new List<MediaManifest>();
             }
@@ -78,33 +82,36 @@ namespace WindowsUpgradeTool.Gui
 
         private void InitResults()
         {
-            TxtToolResults.Text = Path.Combine(ExeDir, "Results");
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.F5 || _page != Page.Results && _page != Page.Remote || !BtnResultsRefresh.IsEnabled) return;
+                LoadResults();
+                e.Handled = true;
+            };
             TxtSharePath.TextChanged += (s, e) => TxtShareTest.Text = "Not tested yet.";
             UpdateAttentionBadge();
         }
 
         private void PrepareResultsSetup()
         {
-            TxtSetupTitle.Text = ResultsConfigured ? "Change where results are kept" : "No results location yet";
-            BtnResultsSetupCancel.Visibility = Show(ResultsConfigured);
-            CmbResultsUsb.ItemsSource = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady)
-                .Select(d => new ComboBoxItem { Content = $"{d.Name.TrimEnd('\\')} {d.VolumeLabel} · {Text.Gb(d.AvailableFreeSpace)} free", Tag = d.Name }).ToList();
-            CmbResultsUsb.SelectedIndex = CmbResultsUsb.Items.Count > 0 ? 0 : -1;
-            switch (ResultsFromKit ? KindShare : _settings.ResultsKind)
-            {
-                case KindShare: RbResultsShare.IsChecked = true; TxtSharePath.Text = ResultsRoot ?? ""; break;
-                case KindUsb: RbResultsUsb.IsChecked = true; break;
-                default: RbResultsTool.IsChecked = true; break;
-            }
+            var kind = ResultsKind;
+            TxtSharePath.Text = kind == KindShare ? ResultsRoot : "";
+            TxtFolderPath.Text = kind == KindFolder ? ResultsRoot : StickFolders().FirstOrDefault() ?? "";
+            (kind == KindShare ? RbResultsShare : kind == KindFolder ? RbResultsFolder : RbResultsHere).IsChecked = true;
             ResultsKind_Checked(null, null);
         }
 
         private void ResultsKind_Checked(object sender, RoutedEventArgs e)
         {
-            if (RowSharePath == null) return;
-            RowSharePath.IsEnabled = RbResultsShare.IsChecked == true;
-            RowUsb.IsEnabled = RbResultsUsb.IsChecked == true;
-            RowToolResults.IsEnabled = RbResultsTool.IsChecked == true;
+            if (RowFolderPath == null) return;
+            RowSharePath.Visibility = Show(RbResultsShare.IsChecked == true);
+            RowFolderPath.Visibility = Show(RbResultsFolder.IsChecked == true);
+        }
+
+        private void BtnFolderPath_Click(object sender, RoutedEventArgs e)
+        {
+            var folder = PickFolder(TxtFolderPath.Text, "Folder for every computer's results and logs");
+            if (folder != null) TxtFolderPath.Text = folder;
         }
 
         private void BtnSharePath_Click(object sender, RoutedEventArgs e)
@@ -128,55 +135,225 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnUseLocation_Click(object sender, RoutedEventArgs e)
         {
-            string kind, folder;
-            if (RbResultsShare.IsChecked == true)
+            if (RbResultsHere.IsChecked == true)
             {
-                folder = TxtSharePath.Text.Trim();
-                kind = KindShare;
-                if (!folder.StartsWith(@"\\", StringComparison.Ordinal))
-                {
-                    Problem("Enter a share path", @"Devices reach it by its network path, for example \\server\share\Results.");
-                    return;
-                }
+                UseLocation(KindHere, Results.DefaultFolder);
+                return;
             }
-            else if (RbResultsUsb.IsChecked == true)
+            bool share = RbResultsShare.IsChecked == true;
+            var folder = (share ? TxtSharePath : TxtFolderPath).Text.Trim();
+            if (share && !RemoteRun.IsShare(folder))
             {
-                if (!(CmbResultsUsb.SelectedItem is ComboBoxItem usb))
-                {
-                    Problem("Plug in the USB stick", "No USB stick is ready. Plug it in, then choose it here.");
-                    return;
-                }
-                folder = Path.Combine((string)usb.Tag, "Results");
-                kind = KindUsb;
+                Problem("Enter a share path", @"Devices reach it by its network path, for example \\server\share\Results.");
+                return;
             }
-            else
+            if (!share && (folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || !Path.IsPathRooted(folder)))
             {
-                folder = Path.Combine(ExeDir, "Results");
-                kind = KindTool;
+                Problem("Choose a folder", @"Enter its full path, for example E:\Results.");
+                return;
             }
-            UseLocation(kind, folder);
+            UseLocation(share ? KindShare : KindFolder, folder);
         }
 
-        private void UseLocation(string kind, string folder)
+        /// <summary>The computers listed so far come along: changing the place mustn't lose what's known about them.</summary>
+        private async void UseLocation(string kind, string folder)
         {
+            var from = ResultsRoot;
+            BtnUseLocation.IsEnabled = false;
+            string note = null;
+            try
+            {
+                if (!string.Equals(from.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                {
+                    int moved = await Task.Run(() => Directory.Exists(from) ? Results.Merge(from, folder, QuietLog()) : 0);
+                    if (moved > 0) note = $"{Computers(moved)} copied from {from}. The originals were kept.";
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+            {
+                // The old location stays in use: a new one that can't be written would show an empty list.
+                Problem("This location can't be used", ex.Message);
+                return;
+            }
+            finally
+            {
+                BtnUseLocation.IsEnabled = true;
+            }
             _settings.ResultsKind = kind;
             _settings.ResultsFolder = folder;
             _settings.Save();
+            if (note != null) Note(note);
             if (_page == Page.ResultsSetup) ShowPage(Page.Results);
+            else if (_page == Page.Results) LoadResults();
             RefreshBuildSetup();
         }
 
-        private void BtnChangeLocation_Click(object sender, RoutedEventArgs e) => ShowPage(Page.ResultsSetup);
+        private static string Computers(int count) => count == 1 ? "1 computer" : count + " computers";
 
-        private async void BtnTestLocation_Click(object sender, RoutedEventArgs e)
+        private void Note(string text)
         {
-            int gen = ++_locTestGen;
-            TxtLocAccess.Text = "Testing…";
-            var root = ResultsRoot;
-            var access = await Task.Run(() => ResultsAccess.Test(root));
-            if (gen != _locTestGen) return;
-            TxtLocAccess.Text = access.Summary + " · tested just now";
+            TxtResultsNote.Text = BoxResultsNote.Visibility == Visibility.Visible && !TxtResultsNote.Text.Contains(text) ? TxtResultsNote.Text + Environment.NewLine + text : text;
+            BoxResultsNote.Visibility = Visibility.Visible;
         }
+
+        private void BtnResultsNote_Click(object sender, RoutedEventArgs e) => BoxResultsNote.Visibility = Visibility.Collapsed;
+
+        /// <summary>Upgrade sticks plugged in: the tool in their root, and a Results folder beside it.</summary>
+        private static List<string> StickFolders() =>
+            DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady && File.Exists(Path.Combine(d.Name, "WindowsUpgradeTool.exe")))
+                .Select(d => Path.Combine(d.Name, "Results")).Where(Directory.Exists).ToList();
+
+        /// <summary>
+        /// Into the one list: sticks' results, those kept beside the tool or on this computer before another place was chosen,
+        /// and devices upgraded from here that have finished since. Nothing is moved or deleted; the newer report wins.
+        /// Returns what to tell the operator.
+        /// </summary>
+        private static List<string> BringTogether(string root, Logger log)
+        {
+            var notes = new List<string>();
+            var sticks = StickFolders();
+            foreach (var source in sticks.Concat(new[] { Path.Combine(ExeDir, "Results"), Results.DefaultFolder }).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.Equals(source, root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || !Directory.Exists(source)) continue;
+                bool stick = sticks.Contains(source);
+                try
+                {
+                    int added = Results.Merge(source, root, log);
+                    if (added > 0 && stick) notes.Add($"Imported {Computers(added)} from the USB stick {Path.GetPathRoot(source).TrimEnd('\\')}");
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+                {
+                    log.Warn($"{source} wasn't added to {root}: {ex.Message}");
+                    if (stick) notes.Add($"Results on the USB stick {Path.GetPathRoot(source).TrimEnd('\\')} couldn't be imported: {ex.Message}");
+                }
+            }
+            var fetched = RemoteFlow.FetchPending(root, log);
+            if (fetched.Count > 0) notes.Add($"Collected results and logs from {string.Join(", ", fetched)}.");
+            return notes;
+        }
+
+        private async void BtnAddResults_Click(object sender, RoutedEventArgs e)
+        {
+            var picked = PickFolder(StickFolders().FirstOrDefault(), "Another computer's or a stick's Results folder");
+            if (picked == null) return;
+            var root = ResultsRoot;
+            try
+            {
+                var inside = Path.Combine(picked, "Results");
+                int added = await Task.Run(() => Results.Merge(Directory.Exists(inside) ? inside : picked, root, QuietLog()));
+                Note(added > 0 ? $"Imported {Computers(added)} from {picked}." : $"No new results in {picked}.");
+                LoadResults();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+            {
+                Problem("The results weren't imported", ex.Message);
+            }
+        }
+
+        private void BtnDeleteDevice_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is string computer) DeleteDevice(computer);
+        }
+
+        /// <summary>The row's Delete… can't be reached with Tab inside the list.</summary>
+        private void LstDevices_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Delete || !(LstDevices.SelectedItem is DeviceRow row)) return;
+            DeleteDevice(row.Computer);
+            e.Handled = true;
+        }
+
+        private async void DeleteDevice(string computer)
+        {
+            if (DeviceFolder(computer) == null) return;
+            var root = ResultsRoot;
+            if (!SheetWindow.Ask(this, $"Delete {computer}'s results and logs?",
+                    $"They're deleted from {root}{(ResultsKind == KindShare ? ", for everyone who uses it" : "")}. This can't be undone. " +
+                    $"{computer} keeps its own logs, and appears again if it reports a new result.",
+                    "Delete", SheetRole.Destructive, Glyph("GlyphWarning")))
+                return;
+            try
+            {
+                await Task.Run(() => Results.Delete(root, computer));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+            {
+                Problem("Not everything was deleted", ex.Message);
+            }
+            LoadResults();
+        }
+
+        /// <summary>"WindowsUpgradeTool$" when Results reads a share of this very computer, made with Create Share…; else null.</summary>
+        private string OwnShare()
+        {
+            var own = $@"\\{Environment.MachineName}\";
+            return ResultsKind == KindShare && ResultsRoot.StartsWith(own, StringComparison.OrdinalIgnoreCase) ? ResultsRoot.Substring(own.Length).Split('\\')[0] : null;
+        }
+
+        /// <summary>What stops and what stays is said before a share goes; deleting the results is a choice of its own.</summary>
+        private async void BtnRemoveShare_Click(object sender, RoutedEventArgs e)
+        {
+            var share = OwnShare();
+            if (share == null) return;
+            var upgrading = _devices.Where(d => d.Status == "InProgress").Select(d => d.Computer).ToList();
+            var wipe = new CheckBox { Content = "Also delete the results and logs in it. This can't be undone." };
+            var body = new StackPanel();
+            body.Children.Add(SheetWindow.Facts(new[]
+            {
+                new KeyValuePair<string, string>("Effect", "Devices can no longer run the tool from this share or report to it."),
+                new KeyValuePair<string, string>("In progress", upgrading.Count == 0 ? "No device"
+                    : $"{string.Join(", ", upgrading)}: the upgrade continues, but its result won't be reported. Wait until it has finished."),
+                new KeyValuePair<string, string>("Kept", "The folder with the tool and the ISO. Existing results are copied to this computer and stay in the list."),
+            }));
+            body.Children.Add(new Border { Height = 12 });
+            body.Children.Add(SheetWindow.Group(SheetWindow.Row(wipe, true)));
+            if (!SheetWindow.Ask(this, $"Stop sharing {share}?", null, "Remove Share", SheetRole.Destructive, Glyph("GlyphWarning"), body, cancel: "Cancel")) return;
+            bool delete = wipe.IsChecked == true;
+            var root = ResultsRoot;
+            try
+            {
+                if (!delete) await Task.Run(() => Directory.Exists(root) ? Results.Merge(root, Results.DefaultFolder, QuietLog()) : 0);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+            {
+                Problem("The share wasn't removed", "Its results couldn't be copied to this computer: " + ex.Message);
+                return;
+            }
+            _removedShare = share;
+            Start(new Options { Command = Command.Unshare, ShareName = share, DeleteResults = delete, Yes = true });
+        }
+
+        /// <summary>Set while unshare runs: Results goes back to this computer's own list once the share is gone.</summary>
+        private string _removedShare;
+
+        private void AfterUnshare(int exitCode)
+        {
+            if (_removedShare != null && exitCode == Core.ExitCode.Ok)
+            {
+                _settings.ResultsKind = KindHere;
+                _settings.ResultsFolder = Results.DefaultFolder;
+                if (string.Equals(_settings.DeployShareName, _removedShare, StringComparison.OrdinalIgnoreCase)) _settings.DeployShareName = _settings.DeployShareFolder = null;
+                _settings.Save();
+            }
+            _removedShare = null;
+        }
+
+        /// <summary>The tool's log without the window: for what it does in the background.</summary>
+        private static Logger QuietLog()
+        {
+            try
+            {
+                Fs.EnsureSecureDir(Paths.WorkDir);
+                return new Logger(Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"), echo: false);
+            }
+            catch (ToolException)
+            {
+                // The work folder belongs to another account: every run says so when it starts; nothing is written there.
+                return new Logger(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"), echo: false);
+            }
+        }
+
+        private void BtnChangeLocation_Click(object sender, RoutedEventArgs e) => ShowPage(Page.ResultsSetup);
 
         /// <summary>A share on this computer for results only, or the whole deployment folder when a build is ready.</summary>
         private void BtnCreateShare_Click(object sender, RoutedEventArgs e)
@@ -206,8 +383,8 @@ namespace WindowsUpgradeTool.Gui
                 new KeyValuePair<string, string>("Administrators", "Full control"),
             }));
             body.Children.Add(SheetWindow.Note(iso != null
-                ? "Copies the deployment folder. Anyone who can read the share can recover the ESU keys with this tool. All Devices reads results from the new share."
-                : "All Devices reads results from the new share; builds made afterwards point devices at it."));
+                ? "Copies the deployment folder. Anyone who can read the share can recover the ESU keys with this tool. Results reads from the new share."
+                : "Results reads from the new share; builds made afterwards point devices at it. Remove Share… on Results stops sharing it."));
             if (!SheetWindow.Ask(this, $"Share {(iso != null ? "the deployment folder" : "a results folder")} from {Environment.MachineName}?",
                     "Devices reach it by its network path and write their results back to it.", "Create Share", body: body,
                     validate: () =>
@@ -243,26 +420,35 @@ namespace WindowsUpgradeTool.Gui
 
         private async void LoadResults()
         {
-            if (!ResultsConfigured) return;
             int gen = ++_resultsGen;
+            _resultsRead = DateTime.UtcNow;
             var root = ResultsRoot;
-            TxtLocKind.Text = "Results location · " + (ResultsFromKit ? "named by the build beside the tool"
-                : _settings.ResultsKind == KindShare ? "network share" : _settings.ResultsKind == KindUsb ? "USB stick" : "next to the tool");
-            TxtLocPath.Text = root;
-            TxtLocAccess.Text = "Reading…";
+            var kind = ResultsKind;
+            TxtLocPath.Text = kind == KindHere ? "Kept on this computer" : "Kept in " + root;
+            BtnRemoveShare.Visibility = Show(OwnShare() != null);
+            BtnAddResults.IsEnabled = !ResultsFromKit;
+            TxtLocAccess.Text = "Refreshing…";
+            BtnResultsRefresh.IsEnabled = BtnRemoteRefresh.IsEnabled = false;
+            bool unchanged = false;
             try
             {
+                // The build's share is only read: nothing was chosen here that other results may be added to.
+                if (!ResultsFromKit && !_busy)
+                    foreach (var note in await Task.Run(() => BringTogether(root, QuietLog()))) Note(note);
+                if (gen != _resultsGen) return;
                 bool exists = await Task.Run(() => Directory.Exists(root));
                 if (gen != _resultsGen) return;
                 // A missing Results folder is normal before the first report; a share that can't be reached isn't.
                 var parent = Path.GetDirectoryName(root.TrimEnd('\\'));
-                bool reachable = exists || string.IsNullOrEmpty(parent) || await Task.Run(() => Directory.Exists(parent));
+                bool reachable = exists || kind == KindHere || string.IsNullOrEmpty(parent) || await Task.Run(() => Directory.Exists(parent));
                 if (gen != _resultsGen) return;
                 var devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
                 if (gen != _resultsGen) return;
+                unchanged = LstDevices.ItemsSource != null && devices.Select(Shown).SequenceEqual(_devices.Select(Shown));
                 _devices = devices;
-                TxtLocAccess.Text = exists ? $"{_devices.Count} result(s) · read just now"
-                    : reachable ? "No results yet: devices create the folder when they first report."
+                TxtLocAccess.Text = exists || reachable ? Computers(_devices.Count)
+                                                          + (OwnShare() != null && _devices.Count > 0 && _devices.All(d => d.Status != "InProgress")
+                                                              ? " · no upgrades in progress, so you can remove the share if it's no longer needed" : "")
                     : $"Can't reach {parent}: check the network, the share's name and its permissions, then Refresh.";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
@@ -272,9 +458,14 @@ namespace WindowsUpgradeTool.Gui
                 _devices = new List<DeviceStatus>();
                 TxtLocAccess.Text = "Can't read it: " + ex.Message;
             }
+            BtnResultsRefresh.IsEnabled = BtnRemoteRefresh.IsEnabled = true;
             UpdateAttentionBadge();
-            ShowDevices();
+            // Read again in the background: without news, the device someone is reading stays as it is.
+            if (!unchanged) ShowDevices();
+            ShowRemoteRuns();
         }
+
+        private static string Shown(DeviceStatus d) => $"{d.Computer}|{d.Status}|{d.Detail}|{d.Build}|{d.UpdatedUtc:o}";
 
         private void UpdateAttentionBadge()
         {
@@ -298,14 +489,15 @@ namespace WindowsUpgradeTool.Gui
                 .OrderBy(d => d.Group).ThenBy(d => d.Computer, StringComparer.OrdinalIgnoreCase)
                 .Select(d => new DeviceRow { Status = d, Glyph = Glyph(StatusGlyph(d.Status)), Updated = Ago(d.UpdatedUtc) })
                 .ToList();
+            var selected = (LstDevices.SelectedItem as DeviceRow)?.Computer;
             LstDevices.ItemsSource = shown;
             TxtNoDevices.Text = _devices.Count == 0
-                ? "No device has reported yet. Devices report here when the tool runs from a build that names this location (Build ISO › On Each Device)."
+                ? "No results yet. Every device you upgrade is listed here, whether remotely, from a share or from a USB stick."
                 : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
             TxtResultsHint.Text = shown.Count > 0 ? "Select a device to see what happened" : "";
             // Selecting opens the device; nothing selected clears the pane.
-            if (shown.Count > 0) LstDevices.SelectedIndex = 0;
+            if (shown.Count > 0) LstDevices.SelectedIndex = Math.Max(0, shown.FindIndex(d => d.Computer == selected));
             else ShowSelected();
         }
 
@@ -364,10 +556,10 @@ namespace WindowsUpgradeTool.Gui
             try
             {
                 // Off the window's thread: the share can be slow.
-                await Task.Run(() => LogBundle.ExportFolder(folder, zip, new Logger(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"))));
+                await Task.Run(() => LogBundle.ExportFolder(folder, zip, QuietLog()));
                 ShowInExplorer(zip);
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
             {
                 Problem("The logs weren't exported", ex.Message);
             }
@@ -394,6 +586,7 @@ namespace WindowsUpgradeTool.Gui
             // While it upgrades, its story is the one it writes as it goes.
             if (status.Status == "InProgress" && progress != null) result = progress;
 
+            BtnDeviceWatch.Visibility = Show(status.Status == "InProgress");
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
             TxtDetailComputer.Text = computer;
             TxtDetailTitle.Text = DetailTitle(status.Status);
@@ -419,16 +612,17 @@ namespace WindowsUpgradeTool.Gui
                 : new List<CheckResult>();
             Add(failed ? "What happened" : "Detail", stops.Count > 0 ? string.Join("; ", stops.Select(c => c.Title)) : status.Detail);
             Add("Method", status.Method);
+            Add("Started", status.Started);
             if (failed) Add("Next step", $"Fix the cause on {computer} (the SetupDiag summary in the logs names it), then remove the lock there and try again.");
             foreach (var stop in stops)
                 Add("Problem", stop.Detail.Length > 0 ? $"{stop.Title}. {stop.Detail}" : stop.Title);
             // The fixes the problems name are buttons in the tool on that device, not here.
-            if (stops.Count > 0) Add("Next step", $"Open Windows Upgrade Tool on {computer}: its This Device page offers each fix.");
+            if (stops.Count > 0) Add("Next step", $"Open {Branding.Current.Tool} on {computer}: its Upgrade page offers each fix.");
             LstDetailFacts.ItemsSource = facts;
 
             SecDetailLock.Visibility = Show(UpgradeLock.Locks(result?.Outcome) && status.Status != "Ready" && status.Status != "Blocked");
             TxtDetailLock.Text = $"Locked since {At(Utc(result?.FinishedUtc))}.";
-            TxtDetailLockSub.Text = $"To try again, open Windows Upgrade Tool on {computer} and remove the lock there.";
+            TxtDetailLockSub.Text = $"To try again, open {Branding.Current.Tool} on {computer} and remove the lock there.";
 
             LstDetailTimeline.ItemsSource = Timeline(result?.Timeline);
             TxtDetailFrom.Text = "From " + folder;

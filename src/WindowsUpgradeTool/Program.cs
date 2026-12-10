@@ -15,10 +15,14 @@ namespace WindowsUpgradeTool
         public static readonly string Version =
             Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
+        /// <summary>Why branding.json beside the tool isn't used; null when it is, or there's none.</summary>
+        public static string BrandingProblem { get; private set; }
+
         [STAThread]
         private static int Main(string[] args)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            BrandingProblem = BrandingFile.Load();
             // Started by the SCM for a remote run: no window, no log of its own (the tool it starts writes both).
             if (args.Length == 1 && args[0] == RemoteRun.ServiceVerb) return RemoteService.Run();
             // The tool the remote service started: its window is the launcher's, which reads these events.
@@ -53,6 +57,7 @@ namespace WindowsUpgradeTool
                 return ExitCode.Error;
             }
             log.Detail($"Windows Upgrade Tool {Version} '{string.Join(" ", MaskedArgs(args))}' on {Environment.MachineName}");
+            if (BrandingProblem != null) log.Detail($"{Branding.FileName} isn't used: {BrandingProblem}");
             // Ctrl+C cancels like the window's Cancel: stop what can stop, clean up, exit 4.
             Cancellation.Reset();
             Console.CancelKeyPress += (s, e) =>
@@ -106,6 +111,7 @@ namespace WindowsUpgradeTool
         public static int Execute(Options o, Logger log)
         {
             Transfer.NewRun();
+            Results.NewRun();
             // Builds, copies and upgrades run for an hour or more: the computer mustn't sleep under them.
             using (new KeepAwake())
             try
@@ -153,6 +159,10 @@ namespace WindowsUpgradeTool
                         return DeployFlow.Stick(o, log);
                     case Command.BootStick:
                         return DeployFlow.BootStick(o, log);
+                    case Command.Unshare:
+                        return DeployFlow.Unshare(o, log);
+                    case Command.Update:
+                        return UpdateFlow.Run(o, log);
                     case Command.ExportLogs:
                         LogBundle.ExportThisDevice(Path.GetFullPath(o.Out), log);
                         return ExitCode.Ok;

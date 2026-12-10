@@ -30,7 +30,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 if (File.Exists(Paths.State) && !Json.ReadFile<FinishState>(Paths.State).Terminal)
                 {
-                    log.Error("An upgrade or ESU run started by this tool isn't finished. It continues by itself at startup and every hour; 'finish' runs it now.");
+                    log.Error("An upgrade or ESU run started by this tool isn't finished. It continues automatically at startup and every hour; 'finish' runs it now.");
                     return ExitCode.Blocked;
                 }
             }
@@ -196,7 +196,7 @@ namespace WindowsUpgradeTool.Flows
                 $"Device: {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}",
                 "ESU keys: " + string.Join(", ", keys),
                 "Updates: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "none needed"),
-                "Restarts: as the updates need them; it continues by itself after each",
+                "Restarts: as the updates need them; it continues automatically after each",
             };
             foreach (var line in lines) log.Info(line);
             if (o.Yes) return true;

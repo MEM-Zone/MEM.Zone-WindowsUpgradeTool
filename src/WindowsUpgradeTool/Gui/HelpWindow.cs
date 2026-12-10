@@ -51,7 +51,7 @@ namespace WindowsUpgradeTool.Gui
         private HelpWindow(MainWindow main, HelpTopic first)
         {
             _main = main;
-            Title = "Windows Upgrade Tool Help";
+            Title = Branding.Current.Tool + " Help";
             Width = 1040;
             Height = 720;
             MinWidth = 760;
@@ -84,8 +84,12 @@ namespace WindowsUpgradeTool.Gui
             var left = new DockPanel();
             DockPanel.SetDock(searchLabel, Dock.Top);
             DockPanel.SetDock(_search, Dock.Top);
+            var support = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 10, 12, 14) };
+            BrandingLook.ShowContacts(support, Branding.Current);
+            DockPanel.SetDock(support, Dock.Bottom);
             left.Children.Add(searchLabel);
             left.Children.Add(_search);
+            left.Children.Add(support);
             left.Children.Add(_list);
             var sidebar = new Border { Background = (Brush)FindResource("Sidebar"), BorderBrush = (Brush)FindResource("SidebarBorder"), BorderThickness = new Thickness(0, 0, 1, 0), Child = left };
 
@@ -442,7 +446,7 @@ namespace WindowsUpgradeTool.Gui
             panel.Children.Add(new TextBlock { Text = "Upgrade PC-0127 to Windows 10?", Style = StyleOf("Title2") });
             panel.Children.Add(new TextBlock
             {
-                Text = "Nothing changes until you choose Upgrade. Updates and activation follow by themselves.", Style = StyleOf("Sub"), TextWrapping = TextWrapping.Wrap,
+                Text = "Nothing changes until you choose Upgrade. Updates and activation follow automatically.", Style = StyleOf("Sub"), TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 12),
             });
             panel.Children.Add(SheetWindow.Facts(new[]
@@ -459,7 +463,7 @@ namespace WindowsUpgradeTool.Gui
             backup.Children.Add(new TextBlock { Text = Flows.UpgradeFlow.BackupReminder, TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(backup);
             panel.Children.Add(new ToggleButton { Style = StyleOf("Disclosure"), Content = "Technical Details" });
-            panel.Children.Add(new CheckBox { Content = "Restart by itself when Setup is ready", IsChecked = true, Margin = new Thickness(2, 10, 0, 0) });
+            panel.Children.Add(new CheckBox { Content = "Restart automatically when Setup is ready", IsChecked = true, Margin = new Thickness(2, 10, 0, 0) });
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
             buttons.Children.Add(new Button { Style = StyleOf("Btn"), Content = "Cancel", MinWidth = 80 });
             buttons.Children.Add(new Button { Style = StyleOf("BtnDefault"), Content = "Upgrade", MinWidth = 80, Margin = new Thickness(10, 0, 0, 0) });

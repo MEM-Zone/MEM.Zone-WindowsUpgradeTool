@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace WindowsUpgradeTool.Core
 {
-    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair, Esu,
+    public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair, Esu, Unshare, Update,
         /// <summary>The window's name for a run on another device (Options.Computer); never parsed.</summary>
         Remote }
 
@@ -20,6 +20,12 @@ namespace WindowsUpgradeTool.Core
         public const int BiosPasswordNeeded = 6;
         /// <summary>prepare-win11: only the firmware's own settings can make the change (Secure Boot on an unsupported model).</summary>
         public const int FirmwareSetupNeeded = 7;
+        /// <summary>/Computer: the name isn't known or nothing answers; nothing was started there.</summary>
+        public const int DeviceNoAnswer = 8;
+        /// <summary>/Computer: the device is on, but port 445, its admin shares or its service manager isn't open to this computer.</summary>
+        public const int DevicePortsClosed = 9;
+        public const int DeviceRestarting = 10;
+        public const int DeviceAccessDenied = 11;
         public const int RestartRequired = 3010;
     }
 
@@ -59,7 +65,7 @@ namespace WindowsUpgradeTool.Core
         /// <summary>RemoteUser's password: typed at a hidden prompt or in the window, never on the command line or in a log.</summary>
         public string RemotePassword { get; set; }
         /// <summary>
-        /// The window's Show Remote Run: follow a remote run already going, on Computer, or here when this device is the one
+        /// The window's Follow: shows a remote run already going, on Computer, or here when this device is the one
         /// running it. No command-line switch.
         /// </summary>
         public bool WatchRemote { get; set; }
@@ -80,6 +86,12 @@ namespace WindowsUpgradeTool.Core
         /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
         public bool Updates { get; set; }
         public string ResultShare { get; set; }
+        /// <summary>/Computer from the window: the folder its Results page reads when that isn't a share. What's fetched from the device goes there too.</summary>
+        public string ResultsCopyTo { get; set; }
+        /// <summary>unshare: also delete the devices' results and logs in the shared folder.</summary>
+        public bool DeleteResults { get; set; }
+        /// <summary>update from the window: the release its sheet showed, so what's installed is what was agreed to.</summary>
+        public UpdateManifest Release { get; set; }
         /// <summary>RestartPolicy written into the ISO for the post-upgrade stage.</summary>
         public string Restarts { get; set; }
         public bool Silent { get; set; }
@@ -142,6 +154,10 @@ Usage:
                                                                           Share a results folder, or with /ISO the deployment folder,
                                                                           from this computer (default C:\WindowsUpgradeTool as
                                                                           WindowsUpgradeTool$); devices report to its Results folder
+  WindowsUpgradeTool unshare /ShareName <name> [/DeleteResults] [/Yes]    Stop sharing a folder this tool shared; the results and logs
+                                                                          in it stay, unless /DeleteResults
+  WindowsUpgradeTool update [/Yes]                                        Update this tool from its GitHub releases, after checking the
+                                                                          release's signature and SHA-256
   WindowsUpgradeTool stick /ISO <built iso> /Drive <X>                    Copy the deployment folder to a USB stick (not bootable)
   WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
   WindowsUpgradeTool update-boot /ISO <built iso>                          Service a built ISO's boot image only, for the bootable stick
@@ -191,8 +207,11 @@ Usage:
                   administrator there, and an elevated prompt here. An ISO on this computer is copied to the device first
                   (not again while the same one is there); one on a \\server\share is read by the device's computer account,
                   as is /ReflectDrivers, which must be on a share. Its logs are copied
-                  to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>; results after its restarts go to the
-                  ISO's result share. When its upgrade is staged, it offers to restart the device now, with a 2-minute
+                  to this computer under ProgramData\WindowsUpgradeTool\Remote\<name>. The device
+                  reports to /ResultShare, else the ISO's result share. Without one, nothing is shared: this computer fetches its
+                  results and logs into ProgramData\WindowsUpgradeTool\Results (another folder: /ResultShare D:\Results) when it's
+                  done, or the next time the tool opens here. Before anything is copied, the device's name, port 445, sign-in and
+                  service manager are checked (exit codes 8 to 11). When its upgrade is staged, it offers to restart the device now, with a 2-minute
                   warning to whoever is signed in there; with /Yes the device restarts by its own policy.
   /User           /Computer: connect to the device as this account (DOMAIN\user or user@domain); its password is asked
                   for. Like runas /netonly: only the connection to the device uses it. It must be an administrator there.
@@ -212,9 +231,10 @@ Usage:
                   /MsuFolder only the cumulative update is taken, unless the folder's updates.json names a LatestDotNet.
   /ResultShare    Share where each device copies result.json, readiness.json and its logs (share\COMPUTERNAME).
                   patch-iso puts it in the ISO; check, scan and upgrade use it instead of the ISO's.
-                  Default: a Results folder next to the exe the tool was started from.
-  /Restarts       When devices restart by themselves for the updates after the upgrade: WhenSignedOut (default,
-                  only while nobody is signed in), AnyTime (2-minute warning) or Never.
+                  Default: a Results folder next to the exe the tool was started from. Started from a USB stick, the stick's
+                  Results folder gets a copy as well. The device always keeps its own logs in ProgramData\WindowsUpgradeTool\Logs.
+  /Restarts       When devices restart automatically for the updates after the upgrade: WhenSignedOut (default,
+                  only while no user is signed in), AnyTime (2-minute warning) or Never.
   /MsuFolder      A folder of .msu packages, for networks without the Catalog. Windows 11: one cumulative update with its
                   checkpoints and nothing else, as Microsoft requires; the Catalog, when reachable, confirms the checkpoints.
   /BootImage      patch-iso: also service the boot image (boot.wim) as Microsoft's media script does, for the bootable
@@ -225,7 +245,8 @@ Usage:
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
-(prepare-win11), 7 change it in the firmware settings (prepare-win11), 3010 restart required.";
+(prepare-win11), 7 change it in the firmware settings (prepare-win11), 3010 restart required. /Computer, nothing started
+there: 8 unknown name or no answer, 9 on but port 445, file sharing or services closed, 10 restarting, 11 access denied.";
 
         public static Options Parse(string[] args)
         {
@@ -284,6 +305,7 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                     case "updates": o.Updates = true; break;
                     case "replacekeys": o.ReplaceKeys = true; break;
                     case "silent": o.Silent = true; break;
+                    case "deleteresults": o.DeleteResults = true; break;
                     case "frommicrosoft": o.FromMicrosoft = true; break;
                     case "language": if (!Value(args, ref i, out var language)) return Missing(o, a); o.Language = language.Trim(); break;
                     case "arch":
@@ -375,6 +397,8 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
             if (o.IgnoreFailedChecks && o.Command != Command.Upgrade) return "/IgnoreFailedChecks applies to upgrade.";
             if (o.Computer != null && !o.WatchRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
             if (o.RemoteUser != null && o.Computer == null) return "/User applies with /Computer.";
+            if (o.DeleteResults && o.Command != Command.Unshare) return "/DeleteResults applies to unshare.";
+            if (o.Command == Command.Unshare && string.IsNullOrWhiteSpace(o.ShareName)) return "/ShareName is required: the share to remove.";
             if (o.ForceCheck && o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade
                 && o.Command != Command.Repair && o.Command != Command.PrepareWin11) return "/ForceCheck applies to check, scan, upgrade, repair and prepare-win11.";
             if (o.SkipRepair && o.Command != Command.Upgrade) return "/SkipRepair applies to upgrade.";
@@ -418,6 +442,8 @@ Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 
                 case "esu": command = Command.Esu; return true;
                 case "export-logs": command = Command.ExportLogs; return true;
                 case "prepare-win11": command = Command.PrepareWin11; return true;
+                case "unshare": command = Command.Unshare; return true;
+                case "update": command = Command.Update; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

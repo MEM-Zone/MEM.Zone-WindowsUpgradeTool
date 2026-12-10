@@ -41,6 +41,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 log.Step("Copy the deployment folder");
                 Copy(kit, folder, log);
+                BrandingFile.CopyTo(folder);
                 RemoveOlderBuilds(folder, o.Iso, log);
                 // Devices run from the share and report to it, after restarts too.
                 var manifestPath = Path.Combine(folder, Path.GetFileName(o.Iso) + PackageIndex.ManifestSuffix);
@@ -68,6 +69,47 @@ if ($existing) {{
             return ExitCode.Ok;
         }
 
+        /// <summary>The folder a share of this computer points to; null when there's no such share.</summary>
+        private static string SharedFolder(string name, Logger log)
+        {
+            var path = Proc.PowerShell($"(Get-SmbShare -Name {Proc.Ps(name)} -ErrorAction SilentlyContinue).Path", log).Trim();
+            return path.Length > 0 ? path.TrimEnd('\\') : null;
+        }
+
+        /// <summary>
+        /// unshare: stops sharing a folder this tool shared. Its files stay, unless /DeleteResults: then the devices' result
+        /// folders go, and only those; the tool, the ISO and the keys stay.
+        /// </summary>
+        public static int Unshare(Options o, Logger log)
+        {
+            RequireAdmin();
+            var folder = SharedFolder(o.ShareName, log) ?? throw new ToolException($"This computer has no share named {o.ShareName}.");
+            if (!EmptyOrOurs(folder)) throw new ToolException($"{o.ShareName} shares {folder}, which holds files that aren't this tool's. Remove that share in Windows.");
+            if (!o.Yes && !Ui.Confirm($@"Stop sharing \\{Environment.MachineName}\{o.ShareName}?",
+                    "Devices can't run the tool from it or report to it any more. " +
+                    (o.DeleteResults ? "The results and logs in it are deleted, which can't be undone." : "The results and logs in it stay on this computer.")))
+            {
+                log.Info("Still shared.");
+                return ExitCode.Cancelled;
+            }
+            log.Step("Stop sharing");
+            Proc.PowerShell($"Remove-SmbShare -Name {Proc.Ps(o.ShareName)} -Force", log);
+            log.Success($"{o.ShareName} is no longer shared; {folder} stays on this computer.");
+            var results = Path.Combine(folder, "Results");
+            if (!o.DeleteResults || !Directory.Exists(results)) return ExitCode.Ok;
+            log.Step("Delete the results and logs");
+            int deleted = 0;
+            foreach (var device in Directory.GetDirectories(results).Where(Results.IsDeviceFolder))
+            {
+                // Devices could write there: a link's own entry goes, not what it points to.
+                bool link = (File.GetAttributes(device) & FileAttributes.ReparsePoint) != 0;
+                Directory.Delete(device, !link);
+                deleted++;
+            }
+            log.Success($"Deleted the results and logs of {deleted} device(s) in {results}.");
+            return ExitCode.Ok;
+        }
+
         /// <summary>The deployment folder on a USB stick. Not bootable: the tool mounts the ISO from it.</summary>
         public static int Stick(Options o, Logger log)
         {
@@ -82,6 +124,7 @@ if ($existing) {{
 
             log.Step("Copy the deployment folder");
             Copy(kit, root, log);
+            BrandingFile.CopyTo(root);
             RemoveOlderBuilds(root, o.Iso, log);
             Directory.CreateDirectory(Path.Combine(root, "Results"));
             log.Success($"Upgrade stick ready on {o.Drive}:. On each device run {root}WindowsUpgradeTool.exe; it isn't needed after Setup has staged.");

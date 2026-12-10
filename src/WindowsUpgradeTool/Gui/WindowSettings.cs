@@ -27,10 +27,10 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 11)] public bool Esu { get; set; }
         [DataMember(Order = 12)] public string ResultShare { get; set; }
         [DataMember(Order = 13)] public string Restarts { get; set; }
-        /// <summary>Where All Devices reads and builds point devices: a share, a USB stick's Results folder, or next to the tool.</summary>
+        /// <summary>Where Results reads and builds point devices: a share, or a folder such as a stick's. Empty: this computer's own.</summary>
         [DataMember(Order = 14)] public string ResultsFolder { get; set; }
         [DataMember(Order = 15)] public string ResultsKind { get; set; }
-        /// <summary>This Device's target, "Win10" (the default) or "Win11", and the media chosen for each.</summary>
+        /// <summary>Upgrade's target, "Win10" (the default) or "Win11", and the media chosen for each.</summary>
         [DataMember(Order = 16)] public string Target { get; set; }
         [DataMember(Order = 17)] public string MediaWin11 { get; set; }
         /// <summary>Build ISO's Windows version and the stock ISO chosen for each.</summary>
@@ -41,6 +41,10 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 22)] public string DeployShareName { get; set; }
         /// <summary>Build ISO's "Update the boot image" switch.</summary>
         [DataMember(Order = 23)] public bool BootImage { get; set; }
+        /// <summary>Settings' "Look for updates when the tool opens", the other way round: settings from before it have it on.</summary>
+        [DataMember(Order = 24)] public bool NoUpdateCheck { get; set; }
+        /// <summary>"Don't Remind Me" that a device's logs have no second copy.</summary>
+        [DataMember(Order = 25)] public bool NoLogReminder { get; set; }
 
         public static WindowSettings Load()
         {

@@ -222,6 +222,12 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 21)] public int TargetBuild { get; set; }
         /// <summary>The /TempDrive letter Setup used, where its $WINDOWS.~BT and logs are; null for C:.</summary>
         [DataMember(Order = 22)] public string TempDrive { get; set; }
+        /// <summary>The stick the upgrade was started from: its volume serial number and the Results folder on it, without the
+        /// drive letter, which may change over the restarts. Null when it wasn't started from a stick.</summary>
+        [DataMember(Order = 23)] public string StickVolume { get; set; }
+        [DataMember(Order = 24)] public string StickFolder { get; set; }
+        /// <summary>How the upgrade was started (<see cref="Core.StartedFrom"/>), for the results it writes after its restarts.</summary>
+        [DataMember(Order = 25)] public string StartedFrom { get; set; }
 
         public void Note(string kind, string text) => (Timeline ??= new List<TimelineEntry>()).Add(TimelineEntry.Now(kind, text));
 
@@ -253,6 +259,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 14)] public List<TimelineEntry> Timeline { get; set; } = new List<TimelineEntry>();
         /// <summary>"Win10" or "Win11"; results from before 2.1.0 have none and are Windows 10.</summary>
         [DataMember(Order = 15)] public string Target { get; set; }
+        /// <summary>How the run was started (<see cref="Core.StartedFrom"/>); none before 3.40.0.</summary>
+        [DataMember(Order = 16)] public string StartedFrom { get; set; }
     }
 
     /// <summary>One line of "What happened": kept in state.json across restarts and copied into result.json.</summary>

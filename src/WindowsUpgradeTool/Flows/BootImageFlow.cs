@@ -87,7 +87,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 using (Cancellation.Recovering())
                 {
-                    log.Warn("Cancelled: discarding the mounted image; the ISO is as it was.");
+                    log.Warn("Cancelled: discarding the mounted image; the ISO is unchanged.");
                     Proc.Dism($"/Unmount-Image /MountDir:\"{mount}\" /Discard", log);
                     Proc.Dism("/Cleanup-Mountpoints", log);
                 }

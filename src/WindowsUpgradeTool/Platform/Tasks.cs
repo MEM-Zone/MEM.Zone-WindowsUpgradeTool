@@ -51,7 +51,7 @@ namespace WindowsUpgradeTool.Platform
         {
             log.Info($"Restarting in {delaySeconds} seconds: {reason}");
             // The comment is what a signed-in user sees: how long it may take too.
-            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"Windows Upgrade Tool: {reason}.{RestartWords.HowLong(reason)}\"", log);
+            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"{RestartWords.Comment(reason, Branding.Current)}\"", log);
             if (r.ExitCode != 0) throw new ToolException($"Restart request failed ({r.Hex}).");
         }
     }

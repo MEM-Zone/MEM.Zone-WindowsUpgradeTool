@@ -8,6 +8,11 @@ namespace WindowsUpgradeTool.Core
         public const string UpgradeTakes = "It can take 30–90 minutes, with a few restarts. Leave the PC on and plugged in.";
         public const string RepairsTake = "It may take longer than usual.";
 
+        /// <summary>
+        /// shutdown.exe's comment, 512 characters at most: who restarts the PC, why, how long it takes and who to ask.
+        /// </summary>
+        public static string Comment(string reason, Branding branding) => $"{branding.Sender}: {reason}.{HowLong(reason)}{branding.ContactLine()}";
+
         /// <summary>" It can take 30–90 minutes…" for an upgrade's restart, a shorter note for the repairs', nothing otherwise.</summary>
         public static string HowLong(string reason)
         {

@@ -124,7 +124,7 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(PrereqPlanner.Plan(new PrereqInputs { Hardware = Tweak(f => f.SystemDiskGpt = null), Firmware = hp, Fix = PrereqFix.Gpt }).Refusals.Any(), "unknown disk is never converted");
             Assert.Equal(PrereqOutcome.NothingToDo, PrereqPlanner.Plan(new PrereqInputs { Hardware = CapableHardware(), Firmware = hp, Fix = PrereqFix.All }).Outcome, "capable device: nothing");
 
-            Assert.True(!PrereqPlanner.AfterConversion(false).RestartAllowed, "converted but not switched: never restart by itself");
+            Assert.True(!PrereqPlanner.AfterConversion(false).RestartAllowed, "converted but not switched: never restart automatically");
             Assert.True(PrereqPlanner.AfterConversion(false).Message.Contains("UEFI"), "tells how to switch");
             Assert.True(PrereqPlanner.AfterConversion(true).RestartAllowed, "switched: restart");
             Assert.True(Mbr2GptCodes.Describe(6).Contains("encrypted"), "MBR2GPT code 6");

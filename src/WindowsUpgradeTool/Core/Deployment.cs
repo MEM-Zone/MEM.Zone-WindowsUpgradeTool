@@ -50,6 +50,7 @@ namespace WindowsUpgradeTool.Core
             entryNames.All(n =>
                 string.Equals(n, "WindowsUpgradeTool.exe", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(n, "WindowsUpgradeTool.exe.config", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, Branding.FileName, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(n, "Results", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(n, "desktop.ini", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(n, "Thumbs.db", StringComparison.OrdinalIgnoreCase)

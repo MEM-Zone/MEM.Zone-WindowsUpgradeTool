@@ -33,12 +33,12 @@ namespace WindowsUpgradeTool.Flows
 
             log.Info(policy == RestartPolicy.Never
                 ? $"Waiting for a restart to {reason}; this device isn't restarted by the tool."
-                : $"Someone is signed in: the device restarts to {reason} once nobody is (checked hourly), or at the next restart.");
+                : $"Someone is signed in: the device restarts to {reason} when no user is signed in (checked hourly), or at the next restart.");
             var last = FinishPlanner.ParseUtc(state.LastNoticeUtc);
             if (users.Count > 0 && (last == null || DateTime.UtcNow - last.Value >= NoticeEvery))
             {
                 Native.Notify(users, title, $"Please restart this PC when you can, to {reason}." +
-                    (policy == RestartPolicy.Never ? "" : " If you sign out instead, it restarts by itself.") + RestartWords.HowLong(reason));
+                    (policy == RestartPolicy.Never ? "" : " If you sign out instead, it restarts automatically.") + RestartWords.HowLong(reason));
                 state.LastNoticeUtc = Json.UtcNow();
                 if (File.Exists(Paths.State)) Json.WriteFileAtomic(Paths.State, state);
             }
