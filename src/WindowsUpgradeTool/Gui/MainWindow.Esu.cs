@@ -64,8 +64,8 @@ namespace WindowsUpgradeTool.Gui
             TxtEsuSource.Text = source != null ? "Build: " + Path.GetFileName(source) : "Microsoft Update Catalog";
             TxtEsuSourceSub.Text = source == null
                 ? "No Windows 10 build beside the tool: the updates are downloaded from Microsoft, and you type the keys if ESU isn't active yet."
-                : File.Exists(source + PackageIndex.EsuSuffix) ? "Its ESU keys and updates are used."
-                : "Its updates are used; you type the keys if ESU isn't active yet.";
+                : File.Exists(source + PackageIndex.EsuSuffix) ? "Its ESU keys are used, and its updates unless Microsoft has newer ones."
+                : "Its updates are used unless Microsoft has newer ones; you type the keys if ESU isn't active yet.";
             var kept = force ? null : _esuFacts ?? ReadEsuCheck();
             if (kept != null && EsuCheckHolds(kept))
             {

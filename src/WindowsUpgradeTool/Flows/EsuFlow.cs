@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Platform;
 
@@ -105,6 +106,18 @@ namespace WindowsUpgradeTool.Flows
                     if (media.Facts.Images.Count > 0 && !media.Facts.Images.Any(i => string.Equals(i.Architecture, d.Architecture, StringComparison.OrdinalIgnoreCase)))
                         throw new ToolException($"{Path.GetFileName(iso)} is {media.Facts.Images[0].Architecture}; this device is {d.Architecture}.");
                     if (!media.Facts.EsuKeyOnMedia && !esuActive) UseTypedKeys(media, o);
+                    // A build's updates are those of the month it was made: Microsoft's newer ones are downloaded, and the
+                    // build still gives the keys and its settings.
+                    if (CatalogIsNewer(media, d, log))
+                    {
+                        var build = media;
+                        media = Download(o, d, log);
+                        media.Manifest = build.Manifest;
+                        media.EsuPath = build.EsuPath;
+                        media.Facts.EsuKeyOnMedia = build.Facts.EsuKeyOnMedia;
+                        media.Facts.EsuYears = build.Facts.EsuYears;
+                        build.Dispose();
+                    }
                 }
                 else
                 {
@@ -147,6 +160,26 @@ namespace WindowsUpgradeTool.Flows
             }
             catch (System.Runtime.Serialization.SerializationException)
             {
+                return false;
+            }
+        }
+
+        /// <summary>Microsoft's newest cumulative update is newer than the build's and this device's; false when the Catalog can't say.</summary>
+        private static bool CatalogIsNewer(MediaSession build, DeviceFacts d, Logger log)
+        {
+            try
+            {
+                var catalog = new CatalogClient(log);
+                var newest = UpdateResolver.NewestLcu(catalog, d.Architecture);
+                int ubr = newest == null ? 0 : catalog.OsBuild(newest.Kb);
+                int have = Math.Max(build.Facts.LatestLcuUbr, d.Ubr);
+                if (ubr <= have) return false;
+                log.Info($"Microsoft's newest update, KB{newest.Kb} ({d.Build}.{ubr}), is newer than the build's ({d.Build}.{have}): the updates are downloaded from the Microsoft Update Catalog.");
+                return true;
+            }
+            catch (WebException ex)
+            {
+                log.Warn($"Microsoft's newest updates couldn't be checked ({ex.Message}); the build's updates are used.");
                 return false;
             }
         }
