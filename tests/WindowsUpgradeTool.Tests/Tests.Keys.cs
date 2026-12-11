@@ -141,6 +141,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("new-lcu.msu", swapped.Find(PackageRoles.LatestLcu).File, "newer cumulative update in");
             Assert.Equal("base.msu", swapped.Find(PackageRoles.BaseLcu).File, "the image's updates stay");
             Assert.Equal(3, swapped.Packages.Count, "same .NET update kept once");
+            Assert.Equal("old-lcu.msu", string.Join(",", EsuRefresh.ReplacedFiles(dropped, swapped)), "the replaced download goes");
+            Assert.Equal(0, EsuRefresh.ReplacedFiles(onMedia.Packages, swapped).Count(f => f != "old-lcu.msu"), "a file the ISO still carries stays");
 
             var older = new PackageIndex { Packages = { new PackageEntry { Role = PackageRoles.LatestLcu, Kb = "5060000", File = "older.msu", Ubr = 6400 } } };
             EsuRefresh.Swap(onMedia, older, out dropped);
