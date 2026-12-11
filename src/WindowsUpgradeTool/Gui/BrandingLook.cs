@@ -77,15 +77,14 @@ namespace WindowsUpgradeTool.Gui
 
         /// <summary>
         /// The window's icon: the brand's app icon; else its logo when that's about square; else a tile in the brand's
-        /// colour; MEM.Zone's own without branding.
+        /// colour. Null without branding: the window then shows the .exe's own icon, at every size the .ico has.
         /// </summary>
         public static ImageSource Icon(Branding branding)
         {
             if (Logo(branding.Icon) is ImageSource icon) return icon;
             var aspect = Branding.Aspect(branding.Logo);
             if (aspect > 0.8 && aspect < 1.25 && Logo(branding.Logo) is ImageSource logo) return logo;
-            if (branding.IsDefault || string.IsNullOrWhiteSpace(branding.Accent))
-                return System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico"));
+            if (branding.IsDefault || string.IsNullOrWhiteSpace(branding.Accent)) return null;
             return Tile(branding.Palette());
         }
 

@@ -227,7 +227,8 @@ namespace WindowsUpgradeTool.Gui
                 else Add(Severity.Warn, $"{unreachable.Count} of {endpoints.Count} activation addresses can't be reached",
                     string.Join("; ", unreachable.Select(e => $"{e.Host}: {e.Status}")) + ". Allow them through the firewall or proxy.");
             }
-            if (Licensing.HotfixInstalled(Thresholds.EsuPrepKb)) Add(Severity.Pass, $"ESU preparation update installed (KB{Thresholds.EsuPrepKb})");
+            // Activation needs it: an active ESU year shows it did its job, whatever Windows lists.
+            if (Licensing.HotfixInstalled(Thresholds.EsuPrepKb) || active.Values.Any(on => on)) Add(Severity.Pass, $"ESU preparation update installed (KB{Thresholds.EsuPrepKb})");
             else Add(Severity.Warn, $"ESU preparation update missing (KB{Thresholds.EsuPrepKb})", "Install ESU and Updates installs it first.");
 
             bool upToDate = false;
@@ -241,7 +242,8 @@ namespace WindowsUpgradeTool.Gui
                 if (upToDate)
                     Add(Severity.Pass, "Windows is up to date", newest == null ? null
                         : newestUbr > 0 ? $"Build {build}.{ubr}; Microsoft's newest is KB{newest.Kb}, {build}.{newestUbr}" : $"KB{newest.Kb} is installed");
-                else Add(Severity.Warn, $"KB{newest.Kb} from Microsoft isn't installed", "Install ESU and Updates installs it.");
+                else Add(Severity.Warn, $"KB{newest.Kb} from Microsoft isn't installed",
+                    (newestUbr > 0 ? $"It brings {build}.{newestUbr}; this device is on {build}.{ubr}. " : "") + "Install ESU and Updates installs it.");
             }
             catch (WebException ex)
             {
