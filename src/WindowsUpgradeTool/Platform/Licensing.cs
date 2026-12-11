@@ -1,6 +1,7 @@
 using System;
 using System.Management;
 using System.Runtime.InteropServices;
+using WindowsUpgradeTool.Core;
 
 namespace WindowsUpgradeTool.Platform
 {
@@ -151,11 +152,38 @@ namespace WindowsUpgradeTool.Platform
             throw new ToolException("SoftwareLicensingService is unavailable.");
         }
 
+        /// <summary>
+        /// The update is on Windows: in its list of updates (Win32_QuickFixEngineering), or in component servicing, which
+        /// also knows the packages that list leaves out (one installed with DISM, or one a later cumulative update replaced).
+        /// </summary>
         public static bool HotfixInstalled(string kb)
         {
             using (var searcher = new ManagementObjectSearcher(Scope, $"SELECT HotFixID FROM Win32_QuickFixEngineering WHERE HotFixID='KB{kb}'"))
             using (var results = searcher.Get())
-                return results.Count > 0;
+                if (results.Count > 0) return true;
+            return ServicingInstalled(kb);
+        }
+
+        private static bool ServicingInstalled(string kb)
+        {
+            try
+            {
+                using (var hklm = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64))
+                using (var packages = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages"))
+                {
+                    foreach (var name in packages?.GetSubKeyNames() ?? new string[0])
+                    {
+                        if (!CbsPackages.IsFor(name, kb)) continue;
+                        using (var package = packages.OpenSubKey(name))
+                            if (package?.GetValue("CurrentState") is int state && CbsPackages.Installed(state)) return true;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException || ex is System.IO.IOException)
+            {
+                // Without access the list of updates is all there is.
+            }
+            return false;
         }
     }
 }

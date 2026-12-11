@@ -1586,7 +1586,7 @@
           <StackPanel Margin="32,20,32,24" MaxWidth="760" HorizontalAlignment="Left" Width="720">
             <Border Style="{StaticResource Group}" Padding="20">
               <DockPanel>
-                <Image Source="pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico" Width="56" Height="56" Margin="0,0,18,0" AutomationProperties.Name="MEM.Zone"/>
+                <Image Source="{StaticResource MemZoneIcon}" Width="56" Height="56" Margin="0,0,18,0" AutomationProperties.Name="MEM.Zone"/>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock Text="Windows Upgrade Tool" Style="{StaticResource Title1}"/>
                   <TextBlock x:Name="TxtAboutVersion" Foreground="{StaticResource Secondary}"/>

@@ -128,7 +128,7 @@ namespace WindowsUpgradeTool.Gui
             TxtPreviewTool.Text = typed.Tool;
             // With a problem the last usable preview stays: half a colour or address can't be shown.
             if (problem != null) return;
-            ImgPreviewLogo.Source = BrandingLook.Icon(typed);
+            ImgPreviewLogo.Source = BrandingLook.Icon(typed) ?? (ImageSource)FindResource("MemZoneIcon");
             ShowBrand(typed, ImgPreviewBrand, null, PreviewMark);
             var palette = typed.Palette();
             PreviewBar.Background = BrandingLook.Brush(palette.Strong);

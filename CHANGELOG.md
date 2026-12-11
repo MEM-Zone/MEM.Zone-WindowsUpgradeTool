@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.43.1] - 2026-12-11
+
+### Fixed
+
+- The MEM.Zone icon on the About page was blurry.
+- ESU and Updates said the ESU preparation update (KB5072653) was missing on devices that have it, or whose ESU is already active.
+- ESU and Updates now shows the build a missing update brings next to the device's own.
+
 ## [3.43.0] - 2026-12-11
 
 ### Added
@@ -82,6 +90,7 @@ First public release.
 - Signed updates from GitHub releases, installed only after confirmation.
 - Command line for ConfigMgr, Intune and scripts, and built-in help.
 
+[3.43.1]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.43.0...v3.43.1
 [3.43.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.42.0...v3.43.0
 [3.42.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.41.0...v3.42.0
 [3.41.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.40.0...v3.41.0

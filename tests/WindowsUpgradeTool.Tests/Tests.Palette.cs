@@ -46,6 +46,14 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(EsuStatus.UpToDate(6456, 0, true) && !EsuStatus.UpToDate(9999, 0, false), "without the build, its number decides");
         }
 
+        public static void ServicingKnowsThePreparationUpdate()
+        {
+            Assert.True(CbsPackages.IsFor("Package_for_KB5072653~31bf3856ad364e35~amd64~~19041.6574.1.0", "5072653"), "its package");
+            Assert.True(CbsPackages.IsFor("Package_1_for_KB5072653~31bf3856ad364e35~amd64~~19041.6574.1.0", "5072653"), "a part of it");
+            Assert.True(!CbsPackages.IsFor("Package_for_KB50726530~31bf3856ad364e35~amd64~~1.0", "5072653"), "another KB that starts the same");
+            Assert.True(CbsPackages.Installed(112) && CbsPackages.Installed(80) && !CbsPackages.Installed(96) && !CbsPackages.Installed(0), "installed or replaced, not pending");
+        }
+
         public static void PaletteFitsTheTwoBrands()
         {
             var memZone = BrandPalette.From("#14F0C5", "#0D211D");
