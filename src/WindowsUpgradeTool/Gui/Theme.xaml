@@ -19,11 +19,27 @@
   <SolidColorBrush x:Key="SidebarBorder" Color="#D9D9DE"/>
   <SolidColorBrush x:Key="NavSelected" Color="#DCDCE1"/>
   <SolidColorBrush x:Key="NavHover" Color="#E6E6EA"/>
-  <!-- The branding replaces these four at run time (BrandingLook): use them as DynamicResource. -->
-  <SolidColorBrush x:Key="Accent" Color="#0063D1"/>
-  <SolidColorBrush x:Key="AccentHover" Color="#0058BA"/>
-  <SolidColorBrush x:Key="AccentPressed" Color="#004FA8"/>
-  <SolidColorBrush x:Key="AccentTint" Color="#EEF5FD"/>
+  <!-- The branding's colours (BrandPalette), replaced at run time by BrandingLook: use them as DynamicResource. These are MEM.Zone's.
+       Accent fills main buttons and tiles, OnAccent is the text on it, AccentStrong draws thin lines (progress, switches, focus,
+       the selected page's marker), AccentText is for links, AccentTint behind a selected row. -->
+  <SolidColorBrush x:Key="Accent" Color="#14F0C5"/>
+  <SolidColorBrush x:Key="AccentHover" Color="#04DEB6"/>
+  <SolidColorBrush x:Key="AccentPressed" Color="#07CBA6"/>
+  <SolidColorBrush x:Key="AccentBorder" Color="#008C72"/>
+  <SolidColorBrush x:Key="OnAccent" Color="#0D211D"/>
+  <SolidColorBrush x:Key="AccentStrong" Color="#008C72"/>
+  <SolidColorBrush x:Key="AccentText" Color="#007A63"/>
+  <SolidColorBrush x:Key="AccentTextHover" Color="#005F4C"/>
+  <SolidColorBrush x:Key="AccentTint" Color="#DDF7EF"/>
+  <SolidColorBrush x:Key="Info" Color="#F2F2F5"/>
+  <!-- Links in a colour close to the text's (a red brand's) are underlined; others are told apart by their colour. -->
+  <TextDecorationCollection x:Key="LinkDecorations"/>
+  <!-- MEM.Zone's fonts: Archia for titles (Regular only: no bold is made up), JetBrains Mono for logs, keys and paths. -->
+  <FontFamily x:Key="DisplayFont">pack://application:,,,/WindowsUpgradeTool;component/Assets/Fonts/#Archia</FontFamily>
+  <FontFamily x:Key="MonoFont">pack://application:,,,/WindowsUpgradeTool;component/Assets/Fonts/#JetBrains Mono</FontFamily>
+  <!-- MEM.Zone's wordmark and monogram, from its brand book: sharp at any scaling. -->
+  <Geometry x:Key="MemZoneWordmark">F1 M724.967 170.421C712.766 179.728 697.282 182.815 682.431 178.849L443.584 115.14V221.262C443.584 221.6 443.856 221.87 444.195 221.87H744.141V270.052H444.195C417.166 270.052 395.163 248.147 395.163 221.239V48.8175C395.163 21.9097 417.166 0.00488281 444.195 0.00488281H695.108C722.138 0.00488281 744.141 21.9097 744.141 48.8175V131.704C744.141 147.006 737.146 161.113 724.967 170.421ZM444.195 48.209C443.856 48.209 443.584 48.4794 443.584 48.8175H443.562V65.2686L694.927 132.313C695.108 132.358 695.222 132.38 695.471 132.2C695.72 131.997 695.72 131.885 695.72 131.704V48.8175C695.72 48.4794 695.448 48.209 695.108 48.209H444.195ZM1585.62 0.00488281H1285.67V48.1865H1585.62C1585.96 48.1865 1586.23 48.4569 1586.23 48.7949V87.1509C1586.23 87.4213 1586.05 87.6692 1585.78 87.7368L1322.01 158.094C1300.61 163.795 1285.67 183.199 1285.67 205.239V221.217C1285.67 248.124 1307.68 270.029 1334.71 270.029H1634.65V221.848H1334.71C1334.37 221.848 1334.09 221.577 1334.09 221.239V205.261C1334.09 204.991 1334.28 204.743 1334.55 204.675L1598.32 134.318C1619.71 128.617 1634.65 109.213 1634.65 87.1734V48.8175C1634.65 21.9097 1612.65 0.00488281 1585.62 0.00488281ZM1984.94 221.239C1984.94 221.577 1984.67 221.848 1984.33 221.848H1733.42C1733.08 221.848 1732.81 221.577 1732.81 221.239V48.8175C1732.81 48.4794 1733.08 48.209 1733.42 48.209H1936.66V0.00488281H1733.42C1706.39 0.00488281 1684.38 21.9097 1684.38 48.8175V221.239C1684.38 248.147 1706.39 270.052 1733.42 270.052H1984.33C2011.36 270.052 2033.36 248.147 2033.36 221.239V96.4131H1984.96V221.239H1984.94ZM2681.09 0.00488281H2430.17C2403.15 0.00488281 2381.14 21.9097 2381.14 48.8175V221.239C2381.14 248.147 2403.15 270.052 2430.17 270.052H2657.48V221.87H2430.17C2429.83 221.87 2429.56 221.6 2429.56 221.262V115.14L2668.41 178.849C2683.26 182.815 2698.74 179.728 2710.95 170.421C2723.12 161.113 2730.12 147.006 2730.12 131.704V48.8175C2730.12 21.9097 2708.12 0.00488281 2681.09 0.00488281ZM2681.7 131.704C2681.7 131.885 2681.7 131.997 2681.45 132.2C2681.2 132.38 2681.06 132.358 2680.91 132.313L2429.54 65.2686V48.8175C2429.54 48.4794 2429.81 48.209 2430.15 48.209H2681.06C2681.4 48.209 2681.68 48.4794 2681.68 48.8175V131.704H2681.7ZM0.139674 96.4132H48.5385V270.052H0.139674V96.4132ZM149.773 0.00491265H0.139648V48.1865H149.796C150.135 48.1865 150.407 48.4569 150.407 48.795V270.029H198.806V48.8175C198.806 21.9097 176.802 0.00491265 149.773 0.00491265ZM198.828 0.00488281H297.686C324.715 0.00488281 346.719 21.9097 346.719 48.8175V270.029H298.32V48.7949C298.32 48.4569 298.048 48.1865 297.709 48.1865H198.828V0.00488281ZM1091.42 0.00488281H991.636V39.4651C987.244 17.0194 967.346 0.00488281 943.532 0.00488281H793.876V48.1865H943.532C943.871 48.1865 944.143 48.4569 944.143 48.7949V270.029H992.542V48.8175V48.209H1091.44C1091.78 48.209 1092.06 48.4794 1092.06 48.8175V270.029H1140.45V48.8175C1140.45 21.9097 1118.45 0.00488281 1091.42 0.00488281ZM793.85 96.4132H842.249V270.052H793.85V96.4132ZM2282.38 0.00488281H1984.92V48.1865H2282.4C2282.74 48.1865 2283.01 48.4569 2283.01 48.7949V270.029H2331.41V48.8175C2331.41 21.9097 2309.4 0.00488281 2282.38 0.00488281ZM2696.23 268.226C2699.2 269.443 2702.41 270.029 2705.92 270.029C2709.43 270.029 2712.64 269.42 2715.61 268.226C2718.57 267.032 2721.13 265.341 2723.28 263.201C2725.43 261.037 2727.13 258.491 2728.33 255.561C2729.55 252.609 2730.14 249.409 2730.14 245.916C2730.14 242.423 2729.53 239.222 2728.33 236.27C2727.13 233.318 2725.43 230.772 2723.28 228.631C2721.11 226.49 2718.55 224.8 2715.61 223.605C2712.64 222.388 2709.43 221.802 2705.92 221.802C2702.41 221.802 2699.2 222.411 2696.23 223.605C2693.27 224.8 2690.71 226.49 2688.56 228.631C2686.41 230.794 2684.71 233.341 2683.51 236.27C2682.31 239.222 2681.7 242.423 2681.7 245.916C2681.7 249.409 2682.31 252.609 2683.51 255.561C2684.71 258.513 2686.41 261.06 2688.56 263.201C2690.73 265.341 2693.29 267.032 2696.23 268.226ZM2715.93 262.885C2713.03 264.575 2709.68 265.409 2705.92 265.409C2702.14 265.409 2698.81 264.553 2695.87 262.885C2692.95 261.195 2690.64 258.896 2688.99 255.944C2687.33 253.014 2686.5 249.657 2686.5 245.916C2686.5 242.175 2687.31 238.839 2688.99 235.91C2690.64 232.98 2692.93 230.681 2695.87 229.014C2698.81 227.324 2702.16 226.49 2705.92 226.49C2709.68 226.49 2713.01 227.324 2715.93 229.014C2718.85 230.681 2721.13 232.98 2722.78 235.91C2724.44 238.839 2725.27 242.175 2725.27 245.916C2725.27 249.657 2724.44 252.992 2722.78 255.944C2721.13 258.896 2718.85 261.195 2715.93 262.885ZM2696.73 233.048V258.693H2701.39V248.913H2707.84L2712.71 258.693H2717.78L2712.35 248.102C2713.8 247.448 2714.91 246.479 2715.63 245.217C2716.36 243.955 2716.72 242.49 2716.72 240.822C2716.72 238.501 2716.06 236.631 2714.73 235.189C2713.39 233.769 2711.4 233.048 2708.73 233.048H2696.73ZM2708.12 244.924H2701.41L2701.39 244.947V236.969H2708.09C2709.32 236.969 2710.24 237.307 2710.95 237.938C2711.65 238.569 2711.99 239.538 2711.99 240.822C2711.99 242.107 2711.62 243.121 2710.9 243.842C2710.18 244.563 2709.25 244.924 2708.12 244.924Z</Geometry>
+  <Geometry x:Key="MemZoneMonogram">M285.434 407.277H218.699V647.984H285.434V407.277Z M425.903 271.769H218.699V338.911H425.903C426.379 338.911 426.718 339.251 426.718 339.727V647.916H493.725V339.727C493.725 302.214 463.28 271.701 425.835 271.701L425.903 271.769Z M631.745 271.769H493.79V338.911H631.745C632.22 338.911 632.628 339.251 632.628 339.727V647.916H700.11V339.727C700.11 302.214 669.393 271.701 631.677 271.701L631.745 271.769Z</Geometry>
   <SolidColorBrush x:Key="Destructive" Color="#C4001A"/>
   <SolidColorBrush x:Key="Track" Color="#E5E5EA"/>
   <SolidColorBrush x:Key="FieldDisabled" Color="#F2F2F5"/>
@@ -226,8 +242,9 @@
     <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
   </Style>
   <Style x:Key="Title1" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="20"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="FontWeight" Value="Normal"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style x:Key="Key" TargetType="TextBlock">
@@ -235,7 +252,7 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <Style x:Key="Mono" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="Consolas"/>
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
     <Setter Property="FontSize" Value="12"/>
   </Style>
 
@@ -273,7 +290,7 @@
       <Setter.Value>
         <ControlTemplate>
           <!-- Keyboard navigation only (FocusCues): a click never leaves a ring behind. -->
-          <Rectangle x:Name="Ring" Margin="-3" RadiusX="8" RadiusY="8" Stroke="#990063D1" StrokeThickness="3" SnapsToDevicePixels="True" Visibility="Collapsed"/>
+          <Rectangle x:Name="Ring" Margin="-3" RadiusX="8" RadiusY="8" Stroke="{DynamicResource AccentStrong}" StrokeThickness="2" SnapsToDevicePixels="True" Visibility="Collapsed"/>
           <ControlTemplate.Triggers>
             <Trigger Property="gui:FocusCues.Keyboard" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
@@ -336,7 +353,7 @@
               <Setter TargetName="Bd" Property="Background" Value="#E8E8ED"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource FieldDisabled}"/>
@@ -351,8 +368,8 @@
   </Style>
   <Style x:Key="BtnDefault" TargetType="Button" BasedOn="{StaticResource Btn}">
     <Setter Property="Background" Value="{DynamicResource Accent}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -369,7 +386,7 @@
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentPressed}"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentPressed}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource OnAccent}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource FieldDisabled}"/>
@@ -386,7 +403,7 @@
     <Setter Property="Foreground" Value="{StaticResource Destructive}"/>
   </Style>
   <Style x:Key="BtnLink" TargetType="Button">
-    <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
     <!-- A clear background and padding: the link takes clicks around its text, not only on the letters. -->
@@ -397,14 +414,18 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-            <ContentPresenter x:Name="Cp" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            <ContentPresenter x:Name="Cp" VerticalAlignment="Center" RecognizesAccessKey="True">
+              <ContentPresenter.Resources>
+                <Style TargetType="TextBlock"><Setter Property="TextDecorations" Value="{DynamicResource LinkDecorations}"/></Style>
+              </ContentPresenter.Resources>
+            </ContentPresenter>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter Property="Foreground" Value="{DynamicResource AccentPressed}"/>
+              <Setter Property="Foreground" Value="{DynamicResource AccentTextHover}"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter Property="Foreground" Value="{DynamicResource AccentPressed}"/>
+              <Setter Property="Foreground" Value="{DynamicResource AccentTextHover}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{StaticResource Tertiary}"/>
@@ -415,7 +436,7 @@
     </Setter>
   </Style>
   <Style x:Key="LinkToggle" TargetType="ToggleButton">
-    <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
@@ -430,7 +451,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -457,7 +478,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Chevron" Property="RenderTransform">
@@ -481,9 +502,13 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="8,0">
-            <ContentPresenter VerticalAlignment="Center"/>
-          </Border>
+          <Grid>
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="8,0">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <!-- The selected page: the brand's colour on a marker only, as Windows' own navigation does. -->
+            <Border x:Name="Marker" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource AccentStrong}" Visibility="Hidden"/>
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource NavHover}"/>
@@ -493,6 +518,7 @@
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource NavSelected}"/>
+              <Setter TargetName="Marker" Property="Visibility" Value="Visible"/>
               <Setter Property="FontWeight" Value="SemiBold"/>
             </Trigger>
           </ControlTemplate.Triggers>
@@ -526,8 +552,9 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <!-- Sidebar icons on coloured tiles, as in Apple's System Settings -->
+  <!-- Sidebar icons: grey whatever the brand; the selected page's marker carries the colour. -->
   <Style x:Key="NavTile" TargetType="Border">
+    <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Width" Value="22"/>
     <Setter Property="Height" Value="22"/>
     <Setter Property="CornerRadius" Value="6"/>
@@ -535,10 +562,10 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <Style x:Key="NavTileIcon" TargetType="Path">
-    <Setter Property="Width" Value="13"/>
-    <Setter Property="Height" Value="13"/>
+    <Setter Property="Width" Value="16"/>
+    <Setter Property="Height" Value="16"/>
     <Setter Property="Stretch" Value="Uniform"/>
-    <Setter Property="Stroke" Value="White"/>
+    <Setter Property="Stroke" Value="#55555B"/>
     <Setter Property="StrokeThickness" Value="2"/>
     <Setter Property="StrokeStartLineCap" Value="Round"/>
     <Setter Property="StrokeEndLineCap" Value="Round"/>
@@ -579,7 +606,7 @@
               <Setter Property="FontWeight" Value="SemiBold"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
               <Setter TargetName="Bd" Property="BorderThickness" Value="1"/>
             </Trigger>
           </ControlTemplate.Triggers>
@@ -604,7 +631,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource FieldDisabled}"/>
@@ -630,7 +657,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource FieldDisabled}"/>
@@ -660,7 +687,7 @@
               <Setter TargetName="Masked" Property="Visibility" Value="Collapsed"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
               <Setter TargetName="Masked" Property="Visibility" Value="Collapsed"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
@@ -753,7 +780,7 @@
   </Style>
   <Style x:Key="LogBox" TargetType="TextBox">
     <Setter Property="IsReadOnly" Value="True"/>
-    <Setter Property="FontFamily" Value="Consolas"/>
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
     <Setter Property="FontSize" Value="11.5"/>
     <Setter Property="Foreground" Value="#3A3A3C"/>
     <Setter Property="Background" Value="{StaticResource Content}"/>
@@ -779,11 +806,11 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentStrong}"/>
               <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentPressed}"/>
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentText}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Track" Property="Opacity" Value="0.5"/>
@@ -815,8 +842,8 @@
               </VisualStateGroup>
             </VisualStateManager.VisualStateGroups>
             <Border x:Name="PART_Track" Background="{StaticResource Track}" CornerRadius="3"/>
-            <Border x:Name="PART_Indicator" Background="{DynamicResource Accent}" CornerRadius="3" HorizontalAlignment="Left"/>
-            <Border x:Name="Pulse" Background="{DynamicResource Accent}" CornerRadius="3" Opacity="0"/>
+            <Border x:Name="PART_Indicator" Background="{DynamicResource AccentStrong}" CornerRadius="3" HorizontalAlignment="Left"/>
+            <Border x:Name="Pulse" Background="{DynamicResource AccentStrong}" CornerRadius="3" Opacity="0"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsIndeterminate" Value="False">
@@ -849,10 +876,10 @@
               <Setter TargetName="Bd" Property="Background" Value="#F0F0F3"/>
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="#E3EDFA"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentTint}"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -878,11 +905,10 @@
               <Setter TargetName="Bd" Property="Background" Value="#F0F0F3"/>
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/>
-              <Setter Property="Foreground" Value="White"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentTint}"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentPressed}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

@@ -61,7 +61,7 @@ A device restarts only after its logs are copied. Windows Setup turns off locall
 
 ## Branding
 
-Set it under **Settings**. It is stored in `branding.json` next to the tool and included in shares, USB sticks, builds and remote upgrades. All fields are optional. The **About** page always shows MEM.Zone.
+Set it under **Settings**: company and tool name, a logo (wide or square), an app icon, your main colour and, optionally, your dark colour, and the support contacts. The tool makes the shades it needs from your colour, each readable on the window; error, warning and success colours never change. It is stored in `branding.json` next to the tool and included in shares, USB sticks, builds and remote upgrades. **Export…** and **Import…** move it to another copy of the tool. The **About** page always shows MEM.Zone.
 
 ## Updates
 

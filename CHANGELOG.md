@@ -3,6 +3,29 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.43.0] - 2026-12-11
+
+### Added
+
+- Branding: an app icon for the title bar and taskbar, and the brand's dark colour.
+- Branding: Export and Import, to give another copy of the tool the same branding in one file.
+
+### Changed
+
+- MEM.Zone's own look by default: its turquoise, logo, icon and fonts (Archia for titles, JetBrains Mono for logs).
+- The brand colour is used for the main button, progress, the selected page and links, each in a shade that stays readable. Light colours are allowed now; their text turns dark.
+- Red brand colours aren't used for links or focus, which would look like errors and Delete.
+- The sidebar icons are grey for every brand; the selected page is marked in the brand colour.
+- A wide logo is shown on its own in the sidebar, a square one with the company name.
+- Support contacts are listed one per line, with their labels.
+
+### Fixed
+
+- Results: hovering over a computer no longer moves its text, and dates are short.
+- A start time in a check showed as 2026-11-26T09:38:28Z.
+- The restart notice on a device showed the Teams address before the email.
+- ESU and Updates said Microsoft's newest update was missing on a device that already had it, or a newer one.
+
 ## [3.42.0] - 2026-12-10
 
 ### Added
@@ -59,6 +82,7 @@ First public release.
 - Signed updates from GitHub releases, installed only after confirmation.
 - Command line for ConfigMgr, Intune and scripts, and built-in help.
 
+[3.43.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.42.0...v3.43.0
 [3.42.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.41.0...v3.42.0
 [3.41.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.40.0...v3.41.0
 [3.40.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/releases/tag/v3.40.0

@@ -19,10 +19,11 @@ namespace WindowsUpgradeTool.Gui
     {
         private static readonly string[][] Swatches =
         {
-            new[] { "Blue", Branding.DefaultAccent }, new[] { "Teal", "#0F766E" }, new[] { "Green", "#1B7F3B" }, new[] { "Purple", "#6D3FC4" }, new[] { "Red", "#B3261E" },
+            // No red or green: here they mean errors and success.
+            new[] { "MEM.Zone turquoise", Branding.DefaultAccent }, new[] { "Blue", "#0063D1" }, new[] { "Teal", "#0F766E" }, new[] { "Purple", "#6D3FC4" },
         };
 
-        private string _brandLogo;
+        private string _brandLogo, _brandIcon;
         private bool _fillingBrand;
         private UpdateManifest _release;
 
@@ -56,14 +57,26 @@ namespace WindowsUpgradeTool.Gui
             var branding = Branding.Current;
             BrandingLook.Apply(branding);
             Title = branding.Tool;
-            var logo = BrandingLook.Logo(branding.Logo);
-            Icon = logo ?? System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico"));
-            ImgBrand.Source = logo;
-            ImgBrand.Visibility = Show(logo != null);
-            TxtBrand.Text = branding.By;
-            PnlBrand.Visibility = Show(logo != null || !string.IsNullOrWhiteSpace(branding.Company));
-            TxtVersion.Text = (PnlBrand.Visibility == Visibility.Visible ? "" : "MEM.Zone · ") + "v" + Program.Version;
+            Icon = BrandingLook.Icon(branding);
+            ShowBrand(branding, ImgBrand, TxtBrand, MemZoneMark);
+            TxtVersion.Text = "v" + Program.Version;
             RenderHero();
+        }
+
+        /// <summary>A wide logo alone (its name is in it), a square one with the company's name, the name alone, or MEM.Zone's wordmark.</summary>
+        private static void ShowBrand(Branding branding, Image image, TextBlock name, UIElement memZone)
+        {
+            var logo = BrandingLook.Logo(branding.Logo);
+            image.Source = logo;
+            image.Visibility = Show(logo != null);
+            bool company = !string.IsNullOrWhiteSpace(branding.Company);
+            if (name != null)
+            {
+                name.Text = branding.By;
+                name.Visibility = Show(company && (logo == null || Branding.Aspect(branding.Logo) < 2));
+                name.Margin = new Thickness(logo == null ? 0 : 10, 0, 0, 0);
+            }
+            memZone.Visibility = Show(logo == null && !company);
         }
 
         private void PrepareSettings()
@@ -73,11 +86,13 @@ namespace WindowsUpgradeTool.Gui
             TxtBrandCompany.Text = b.Company ?? "";
             TxtBrandTool.Text = b.ToolName ?? "";
             TxtBrandAccent.Text = b.AccentOrDefault;
+            TxtBrandDark.Text = b.Dark ?? "";
             TxtBrandPhone.Text = b.Phone ?? "";
             TxtBrandEmail.Text = b.Email ?? "";
             TxtBrandChat.Text = b.Chat ?? "";
             TxtBrandLink.Text = b.Link ?? "";
             _brandLogo = b.Logo;
+            _brandIcon = b.Icon;
             _fillingBrand = false;
             PreviewBranding();
             if (Program.BrandingProblem != null) ShowBrandProblem($"{Branding.FileName} next to the tool isn't used: {Program.BrandingProblem}");
@@ -86,7 +101,7 @@ namespace WindowsUpgradeTool.Gui
         private Branding TypedBranding() => new Branding
         {
             Company = Optional(TxtBrandCompany.Text), ToolName = Optional(TxtBrandTool.Text), Phone = Optional(TxtBrandPhone.Text), Email = Optional(TxtBrandEmail.Text),
-            Chat = Optional(TxtBrandChat.Text), Link = Optional(TxtBrandLink.Text), Logo = _brandLogo,
+            Chat = Optional(TxtBrandChat.Text), Link = Optional(TxtBrandLink.Text), Logo = _brandLogo, Icon = _brandIcon, Dark = Optional(TxtBrandDark.Text),
             Accent = string.Equals(TxtBrandAccent.Text.Trim(), Branding.DefaultAccent, StringComparison.OrdinalIgnoreCase) ? null : Optional(TxtBrandAccent.Text),
         };
 
@@ -103,15 +118,26 @@ namespace WindowsUpgradeTool.Gui
             BtnBrandSave.IsEnabled = problem == null;
             BtnBrandRemove.IsEnabled = !Branding.Current.IsDefault;
             var logo = BrandingLook.Logo(_brandLogo);
-            ImgBrandLogo.Source = ImgPreviewLogo.Source = logo;
-            ImgBrandLogo.Visibility = ImgPreviewLogo.Visibility = BtnBrandNoLogo.Visibility = Show(logo != null);
+            ImgBrandLogo.Source = logo;
+            ImgBrandLogo.Visibility = BtnBrandNoLogo.Visibility = Show(logo != null);
             TxtBrandLogo.Visibility = Show(logo == null);
+            var icon = BrandingLook.Logo(_brandIcon);
+            ImgBrandIcon.Source = icon;
+            ImgBrandIcon.Visibility = BtnBrandNoIcon.Visibility = Show(icon != null);
+            BtnBrandExport.IsEnabled = !typed.IsDefault && problem == null;
             TxtPreviewTool.Text = typed.Tool;
             // With a problem the last usable preview stays: half a colour or address can't be shown.
             if (problem != null) return;
-            var accent = BrandingLook.Brush(typed.AccentOrDefault);
-            PreviewBar.Background = PreviewButton.Background = accent;
-            PreviewLink.Foreground = accent;
+            ImgPreviewLogo.Source = BrandingLook.Icon(typed);
+            ShowBrand(typed, ImgPreviewBrand, null, PreviewMark);
+            var palette = typed.Palette();
+            PreviewBar.Background = BrandingLook.Brush(palette.Strong);
+            PreviewButton.Background = BrandingLook.Brush(palette.Fill);
+            PreviewButton.BorderBrush = BrandingLook.Brush(palette.Border);
+            PreviewButtonText.Foreground = BrandingLook.Brush(palette.OnFill);
+            PreviewLink.Foreground = BrandingLook.Brush(palette.Text);
+            PreviewLink.TextDecorations = palette.LooksLikeDanger ? TextDecorations.Underline : null;
+            PreviewSelected.Background = BrandingLook.Brush(palette.Tint);
             TxtPreviewRestart.Text = RestartWords.Comment("restarting in 2 minutes to continue the Windows upgrade", typed);
             BrandingLook.ShowContacts(TxtPreviewSupport, typed);
             if (typed.Contacts().Count == 0)
@@ -162,11 +188,88 @@ namespace WindowsUpgradeTool.Gui
             PreviewBranding();
         }
 
+        private void BtnBrandIcon_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Select an app icon", Filter = "PNG image (*.png)|*.png", CheckFileExists = true, InitialDirectory = ExeDir };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                if (new FileInfo(dialog.FileName).Length > Branding.MaxLogoBytes)
+                {
+                    Problem("This icon can't be used", $"The app icon can be {Branding.MaxLogoBytes / 1024} KB at most.");
+                    return;
+                }
+                var bytes = File.ReadAllBytes(dialog.FileName);
+                var icon = Convert.ToBase64String(bytes);
+                var problem = Branding.IconProblem(bytes) ?? (BrandingLook.Logo(icon) == null ? "The PNG file is damaged." : null);
+                if (problem != null)
+                {
+                    Problem("This icon can't be used", problem);
+                    return;
+                }
+                _brandIcon = icon;
+                PreviewBranding();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Problem("This icon can't be used", ex.Message);
+            }
+        }
+
+        private void BtnBrandNoIcon_Click(object sender, RoutedEventArgs e)
+        {
+            _brandIcon = null;
+            PreviewBranding();
+        }
+
+        /// <summary>The branding as one file, logo and icon inside, for another copy of the tool to import.</summary>
+        private void BtnBrandExport_Click(object sender, RoutedEventArgs e)
+        {
+            var branding = TypedBranding();
+            var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Export the branding", Filter = "Branding (*.json)|*.json", FileName = Branding.FileName, InitialDirectory = ExeDir };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                Json.WriteFileAtomic(dialog.FileName, branding);
+                TxtBrandSaved.Text = "Exported to " + dialog.FileName;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Problem("The branding wasn't exported", ex.Message);
+            }
+        }
+
+        /// <summary>Fills the fields from an exported file; nothing changes until Save.</summary>
+        private void BtnBrandImport_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Import branding", Filter = "Branding (*.json)|*.json", CheckFileExists = true, InitialDirectory = ExeDir };
+            if (dialog.ShowDialog(this) != true) return;
+            if (BrandingFile.Read(dialog.FileName, out var branding) is string problem)
+            {
+                Problem("This branding can't be imported", problem);
+                return;
+            }
+            _fillingBrand = true;
+            TxtBrandCompany.Text = branding.Company ?? "";
+            TxtBrandTool.Text = branding.ToolName ?? "";
+            TxtBrandAccent.Text = branding.AccentOrDefault;
+            TxtBrandDark.Text = branding.Dark ?? "";
+            TxtBrandPhone.Text = branding.Phone ?? "";
+            TxtBrandEmail.Text = branding.Email ?? "";
+            TxtBrandChat.Text = branding.Chat ?? "";
+            TxtBrandLink.Text = branding.Link ?? "";
+            _brandLogo = branding.Logo;
+            _brandIcon = branding.Icon;
+            _fillingBrand = false;
+            PreviewBranding();
+            TxtBrandSaved.Text = "Imported. Check it, then Save.";
+        }
+
         private void BtnBrandSave_Click(object sender, RoutedEventArgs e) => SaveBranding(TypedBranding());
 
         private void BtnBrandRemove_Click(object sender, RoutedEventArgs e)
         {
-            if (SheetWindow.Ask(this, "Remove the branding?", "Name, logo, colour and support contact go back to the defaults.", "Remove", SheetRole.Destructive, Glyph("GlyphWarning")))
+            if (SheetWindow.Ask(this, "Restore the default look?", "", "Restore", SheetRole.Destructive, Glyph("GlyphWarning")))
                 SaveBranding(new Branding());
         }
 

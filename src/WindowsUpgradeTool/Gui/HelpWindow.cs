@@ -233,7 +233,7 @@ namespace WindowsUpgradeTool.Gui
             switch (block.Kind)
             {
                 case HelpKind.Steps: return Steps(block.Items);
-                case HelpKind.Tip: return Callout("GlyphInfo", "Information", "AccentTint", block.Text);
+                case HelpKind.Tip: return Callout("GlyphInfo", "Information", "Info", block.Text);
                 case HelpKind.Caution: return Callout("GlyphWarning", "Warning", "WarningTint", block.Text);
                 case HelpKind.Example: return ExampleBox(block);
                 case HelpKind.Terms: return Terms(block.Items);
@@ -268,7 +268,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 var number = new Border
                 {
-                    Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = (Brush)FindResource("Accent"), Margin = new Thickness(0, 0, 12, 0),
+                    Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = (Brush)FindResource("AccentText"), Margin = new Thickness(0, 0, 12, 0),
                     VerticalAlignment = VerticalAlignment.Top,
                     Child = new TextBlock { Text = (i + 1).ToString(), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                 };
@@ -336,9 +336,9 @@ namespace WindowsUpgradeTool.Gui
             }
             var pill = new Border
             {
-                Background = (Brush)FindResource("AccentTint"), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 1, 8, 1), HorizontalAlignment = HorizontalAlignment.Left,
+                Background = (Brush)FindResource("Info"), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 1, 8, 1), HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 0, 0, 10),
-                Child = new TextBlock { Text = "EXAMPLE", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Accent") },
+                Child = new TextBlock { Text = "EXAMPLE", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Secondary") },
             };
             var panel = new StackPanel();
             panel.Children.Add(pill);

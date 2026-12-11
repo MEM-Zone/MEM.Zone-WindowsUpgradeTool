@@ -47,6 +47,13 @@ namespace WindowsUpgradeTool.Core
     public static class EsuStatus
     {
         /// <summary>
+        /// Windows has Microsoft's newest cumulative update, or a newer one: it's listed by its number, or the device's build
+        /// is at least the one it brings. Windows lists only the cumulative update installed last, so an out-of-band one or
+        /// next month's hides this one. Without the build (its page unreachable) only the number counts.
+        /// </summary>
+        public static bool UpToDate(int deviceUbr, int newestUbr, bool listed) => listed || (newestUbr > 0 && deviceUbr >= newestUbr);
+
+        /// <summary>
         /// The addresses activation needs (Set-WindowsESU's list): each answers a TLS 1.2 handshake with a trusted certificate,
         /// except the revocation list, which is plain HTTP on port 80.
         /// </summary>

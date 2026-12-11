@@ -489,7 +489,7 @@ namespace WindowsUpgradeTool.Gui
                             || (SegUpgraded.IsChecked == true && d.Group == StatusGroup.Upgraded))
                 .Where(d => search.Length == 0 || d.Computer.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)
                 .OrderBy(d => d.Group).ThenBy(d => d.Computer, StringComparer.OrdinalIgnoreCase)
-                .Select(d => new DeviceRow { Status = d, Glyph = Glyph(StatusGlyph(d.Status)), Updated = Ago(d.UpdatedUtc) })
+                .Select(d => new DeviceRow { Status = d, Glyph = Glyph(StatusGlyph(d.Status)), Updated = Short(d.UpdatedUtc) })
                 .ToList();
             var selected = (LstDevices.SelectedItem as DeviceRow)?.Computer;
             LstDevices.ItemsSource = shown;

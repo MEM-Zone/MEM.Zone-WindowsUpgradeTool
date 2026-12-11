@@ -69,7 +69,7 @@ namespace WindowsUpgradeTool.Core
                     if (title != "An upgrade is already in progress on this device") return null;
                     int end = detail.IndexOf(" Let it finish", StringComparison.Ordinal);
                     var started = end > 0
-                        ? Regex.Replace(detail.Substring(0, end), @" \(\w+ lane\)", "").Replace("Its state.json is unreadable.", "Its progress file can't be read.") + " "
+                        ? Regex.Replace(Regex.Replace(detail.Substring(0, end), @" \(\w+ lane\)", ""), @"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t => When(t.Value)).Replace("Its state.json is unreadable.", "Its progress file can't be read.") + " "
                         : "";
                     return Say(title, started + "Let it finish (its progress shows at the top of the Upgrade page), or go back to the previous Windows. " +
                                       "If it stopped and nothing is running, an IT admin can clear it.");
