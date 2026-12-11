@@ -53,6 +53,9 @@ namespace WindowsUpgradeTool.Core
         /// </summary>
         public static bool UpToDate(int deviceUbr, int newestUbr, bool listed) => listed || (newestUbr > 0 && deviceUbr >= newestUbr);
 
+        /// <summary>"Year 2", "Years 1 and 2".</summary>
+        public static string Years(IList<int> years) => years.Count == 1 ? $"Year {years[0]}" : $"Years {string.Join(" and ", years)}";
+
         /// <summary>
         /// The addresses activation needs (Set-WindowsESU's list): each answers a TLS 1.2 handshake with a trusted certificate,
         /// except the revocation list, which is plain HTTP on port 80.

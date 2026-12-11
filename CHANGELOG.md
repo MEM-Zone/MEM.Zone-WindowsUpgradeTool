@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.44.0] - 2026-12-11
+
+### Changed
+
+- ESU and Updates shows the next step at the top: install ESU, install the newest update, or nothing when up to date.
+- When ESU is already active, Install Updates installs the newest updates without asking for the ESU keys. The `esu` command does the same.
+
+### Fixed
+
+- ESU and Updates said newer updates were ready when Microsoft's newest update couldn't be checked.
+
 ## [3.43.2] - 2026-12-11
 
 ### Fixed
@@ -97,6 +108,7 @@ First public release.
 - Signed updates from GitHub releases, installed only after confirmation.
 - Command line for ConfigMgr, Intune and scripts, and built-in help.
 
+[3.44.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.43.2...v3.44.0
 [3.43.2]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.43.1...v3.43.2
 [3.43.1]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.43.0...v3.43.1
 [3.43.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.42.0...v3.43.0

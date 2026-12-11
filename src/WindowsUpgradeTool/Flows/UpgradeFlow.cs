@@ -638,8 +638,9 @@ namespace WindowsUpgradeTool.Flows
             }
 
             var target = o.Target ?? Target.Win10;
-            bool esu = EsuWanted(media, target, report.Image);
-            if (esu)
+            // The esu command always asks for ESU, keys or not: already active needs none, and the newest updates come only with ESU.
+            bool esu = EsuWanted(media, target, report.Image) || o.Command == Command.Esu;
+            if (esu && media.Facts.EsuKeyOnMedia)
             {
                 EsuBlob.Unprotect(File.ReadAllText(media.EsuPath));
                 File.Copy(media.EsuPath, Paths.Esu, true);

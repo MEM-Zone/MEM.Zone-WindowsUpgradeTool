@@ -252,7 +252,8 @@ namespace WindowsUpgradeTool.Flows
                     BaseLcuFailed = baseFailed,
                     HasBaseLcuPackage = packages.Find(PackageRoles.BaseLcu) != null,
                     EsuRequested = state.EsuRequested,
-                    EsuPrepInstalled = state.EsuRequested && Licensing.HotfixInstalled(Thresholds.EsuPrepKb),
+                    // An active ESU shows the preparation update did its job, whatever Windows lists.
+                    EsuPrepInstalled = state.EsuRequested && (Licensing.HotfixInstalled(Thresholds.EsuPrepKb) || Licensing.EsuActive()),
                     EsuPrepDone = state.IsDone(Step.EsuPrep),
                     EsuPrepFailed = prepFailed,
                     HasEsuPrepPackage = packages.Find(PackageRoles.EsuPrep) != null,
@@ -501,6 +502,14 @@ namespace WindowsUpgradeTool.Flows
         {
             if (!File.Exists(Paths.Esu))
             {
+                // No keys were needed: ESU was already active when the esu command started.
+                if (Licensing.EsuActive())
+                {
+                    log.Info("ESU is already active.");
+                    state.MarkDone(Step.Esu);
+                    Save(state);
+                    return true;
+                }
                 log.Warn("esu.dat is missing; ESU can't be activated by this tool.");
                 return false;
             }
