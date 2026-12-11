@@ -46,6 +46,12 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(EsuStatus.UpToDate(6456, 0, true) && !EsuStatus.UpToDate(9999, 0, false), "without the build, its number decides");
         }
 
+        public static void EsuYearsReadPlainly()
+        {
+            Assert.Equal("Year 2", EsuStatus.Years(new[] { 2 }), "one year");
+            Assert.Equal("Years 1 and 2", EsuStatus.Years(new[] { 1, 2 }), "two years");
+        }
+
         public static void ServicingKnowsThePreparationUpdate()
         {
             Assert.True(CbsPackages.IsFor("Package_for_KB5072653~31bf3856ad364e35~amd64~~19041.6574.1.0", "5072653"), "its package");

@@ -404,7 +404,7 @@ namespace WindowsUpgradeTool.Core
                     Steps("Read the summary. Orange items need attention; each says why.",
                           "Choose [Install ESU and Updates…]. The tool installs what's missing and activates ESU, showing each update by name.",
                           "If it asks to restart, restart; it continues afterwards automatically."),
-                    P("Keys and updates come from a Windows 10 build next to the tool. Without one, you type the keys and the updates are downloaded from Microsoft. [Choose Build…] picks another build."),
+                    P("Keys and updates come from a Windows 10 build next to the tool. Without one, the updates are downloaded from Microsoft, and you type the keys if ESU isn't active yet. [Choose Build…] picks another build."),
                     Tip("The page remembers its last check. It checks again after an install, an upgrade or a restart, once a day, or when you choose [Check Again]."),
                 },
                 Tour = new[]

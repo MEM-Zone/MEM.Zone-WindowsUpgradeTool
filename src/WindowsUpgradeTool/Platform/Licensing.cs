@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
 using WindowsUpgradeTool.Core;
@@ -96,6 +97,10 @@ namespace WindowsUpgradeTool.Platform
             using (var product = Product(activationId))
                 return product != null && Convert.ToUInt32(product["LicenseStatus"]) == 1;
         }
+
+        /// <summary>Every ESU year up to the one in effect is activated: the device has ESU and needs no keys.</summary>
+        public static bool EsuActive() =>
+            Enumerable.Range(1, Math.Max(1, Keys.EsuYearFor(DateTime.Today))).All(year => IsLicensed(Keys.EsuActivationId(year)));
 
         public static void Activate(string activationId)
         {

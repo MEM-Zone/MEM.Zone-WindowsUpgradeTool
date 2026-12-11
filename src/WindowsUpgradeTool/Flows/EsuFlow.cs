@@ -87,6 +87,8 @@ namespace WindowsUpgradeTool.Flows
             }
 
             log.Step("Get the keys and updates");
+            bool esuActive = Licensing.EsuActive();
+            if (esuActive) log.Info("ESU is already active: no keys needed, only the updates.");
             Fs.EnsureSecureDir(Paths.WorkDir);
             var iso = !string.IsNullOrWhiteSpace(o.Iso) ? Path.GetFullPath(o.Iso) : KitIso();
             MediaSession media = null;
@@ -102,13 +104,13 @@ namespace WindowsUpgradeTool.Flows
                     if (media.Facts.Target != Target.Win10) throw new ToolException($"{Path.GetFileName(iso)} is Windows 11 media: ESU is for Windows 10.");
                     if (media.Facts.Images.Count > 0 && !media.Facts.Images.Any(i => string.Equals(i.Architecture, d.Architecture, StringComparison.OrdinalIgnoreCase)))
                         throw new ToolException($"{Path.GetFileName(iso)} is {media.Facts.Images[0].Architecture}; this device is {d.Architecture}.");
-                    if (!media.Facts.EsuKeyOnMedia) UseTypedKeys(media, o);
+                    if (!media.Facts.EsuKeyOnMedia && !esuActive) UseTypedKeys(media, o);
                 }
                 else
                 {
-                    log.Info("No Windows 10 build beside the tool: the keys are typed here, and the updates come from the Microsoft Update Catalog.");
+                    log.Info("No Windows 10 build beside the tool: the updates come from the Microsoft Update Catalog" + (esuActive ? "." : ", and the keys are typed here."));
                     media = Download(o, d, log);
-                    UseTypedKeys(media, o);
+                    if (!esuActive) UseTypedKeys(media, o);
                 }
 
                 var plan = Staging.Select(media.Packages, Lane.FinishOnly, null, media.Manifest, d.Ubr, esuRequested: true,
@@ -190,11 +192,12 @@ namespace WindowsUpgradeTool.Flows
 
         private static bool Confirm(Options o, DeviceFacts d, MediaSession media, List<PackageEntry> plan, Logger log)
         {
-            var keys = EsuBlob.Unprotect(File.ReadAllText(media.EsuPath)).OrderBy(k => k.Year).Select(k => $"Year {k.Year} {Keys.Mask(k.Mak)}");
+            bool keys = media.Facts.EsuKeyOnMedia;
             var lines = new List<string>
             {
                 $"Device: {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}",
-                "ESU keys: " + string.Join(", ", keys),
+                keys ? "ESU keys: " + string.Join(", ", EsuBlob.Unprotect(File.ReadAllText(media.EsuPath)).OrderBy(k => k.Year).Select(k => $"Year {k.Year} {Keys.Mask(k.Mak)}"))
+                    : "ESU: already active",
                 "Updates: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "none needed"),
                 "Restarts: as the updates need them; it continues automatically after each",
             };
@@ -205,7 +208,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("Unattended run: pass /Yes to confirm.");
                 return false;
             }
-            var go = Ui.Confirm("Install ESU and the updates?", string.Join("\n", lines));
+            var go = Ui.Confirm(keys ? "Install ESU and the updates?" : "Install the updates?", string.Join("\n", lines));
             if (!go) log.Info("Cancelled.");
             return go;
         }
