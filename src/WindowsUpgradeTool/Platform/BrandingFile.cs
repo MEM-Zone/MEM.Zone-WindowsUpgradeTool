@@ -15,19 +15,27 @@ namespace WindowsUpgradeTool.Platform
         public static string Load()
         {
             Branding.Current = new Branding();
+            if (!File.Exists(Own)) return null;
+            var problem = Read(Own, out var branding);
+            if (problem == null) Branding.Current = branding;
+            return problem;
+        }
+
+        /// <summary>A branding file, this tool's or one to import: its size first, then each field. Returns what's wrong with it, or null.</summary>
+        public static string Read(string path, out Branding branding)
+        {
+            branding = null;
             try
             {
-                var file = new FileInfo(Own);
-                if (!file.Exists) return null;
-                if (file.Length > Branding.MaxFileBytes) return $"{Branding.FileName} is too large.";
-                var branding = Json.ReadFile<Branding>(file.FullName) ?? new Branding();
-                var problem = branding.Problem();
-                if (problem == null) Branding.Current = branding;
-                return problem;
+                var file = new FileInfo(path);
+                if (file.Length > Branding.MaxFileBytes) return $"The file is too large for branding ({Branding.MaxFileBytes / 1024} KB at most).";
+                branding = Json.ReadFile<Branding>(file.FullName) ?? new Branding();
+                return branding.Problem();
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is InvalidCastException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is InvalidCastException
+                                       || ex is System.Xml.XmlException)
             {
-                return ex.Message;
+                return "It isn't a branding file: " + ex.Message;
             }
         }
 

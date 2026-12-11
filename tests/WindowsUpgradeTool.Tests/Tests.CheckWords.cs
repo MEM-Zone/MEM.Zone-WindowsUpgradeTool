@@ -224,7 +224,8 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("Windows activates once on the company network or VPN.", kms.Detail, "activation server detail");
 
             var running = Words("inprogress", Device(), Media(), new PreflightOptions { InProgress = "Started 2026-11-18T10:00:00Z (Iso lane): Setup failed." });
-            Assert.True(running.Detail.StartsWith("Started 2026-11-18T10:00:00Z: Setup failed. Let it finish", StringComparison.Ordinal), "when it started is kept: " + running.Detail);
+            // In this computer's time, which differs between machines: the date in words, not the stored UTC.
+            Assert.True(System.Text.RegularExpressions.Regex.IsMatch(running.Detail, @"^Started 1[89] November 2026, \d\d:\d\d: Setup failed\. Let it finish"), "when it started, readable: " + running.Detail);
         }
 
         public static void CheckWordsKeepTextTheyDontKnow()

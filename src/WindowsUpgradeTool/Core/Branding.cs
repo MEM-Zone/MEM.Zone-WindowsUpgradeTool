@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Text.RegularExpressions;
@@ -15,14 +14,16 @@ namespace WindowsUpgradeTool.Core
     public sealed class Branding
     {
         public const string FileName = "branding.json";
-        public const string DefaultTool = "Windows Upgrade Tool", DefaultCompany = "MEM.Zone", DefaultAccent = "#0063D1";
+        public const string DefaultTool = "Windows Upgrade Tool", DefaultCompany = "MEM.Zone", DefaultAccent = "#14F0C5", DefaultDark = "#0D211D";
         public const int MaxLogoBytes = 256 * 1024, MaxLogoPixels = 2048;
-        /// <summary>The whole file: a logo in base64 and a few lines.</summary>
-        public const int MaxFileBytes = 512 * 1024;
+        /// <summary>The whole file: a logo and an icon in base64, and a few lines.</summary>
+        public const int MaxFileBytes = 1024 * 1024;
+        /// <summary>The app icon is square, and sharp at the taskbar's sizes from this one down.</summary>
+        public const int MinIconPixels = 64;
 
         [DataMember(Order = 1, EmitDefaultValue = false)] public string Company { get; set; }
         [DataMember(Order = 2, EmitDefaultValue = false)] public string ToolName { get; set; }
-        /// <summary>"#RRGGBB": buttons, links and progress bars.</summary>
+        /// <summary>"#RRGGBB", the main colour: the window's other colours come from it (<see cref="BrandPalette"/>).</summary>
         [DataMember(Order = 3, EmitDefaultValue = false)] public string Accent { get; set; }
         [DataMember(Order = 4, EmitDefaultValue = false)] public string Phone { get; set; }
         [DataMember(Order = 5, EmitDefaultValue = false)] public string Email { get; set; }
@@ -31,6 +32,10 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 7, EmitDefaultValue = false)] public string Logo { get; set; }
         /// <summary>Teams or Slack: a link to a chat or channel, or its name in words ("Slack #it-help").</summary>
         [DataMember(Order = 8, EmitDefaultValue = false)] public string Chat { get; set; }
+        /// <summary>"#RRGGBB", the brand's own dark colour, for text where the main colour can't be used; derived from the main colour without one.</summary>
+        [DataMember(Order = 9, EmitDefaultValue = false)] public string Dark { get; set; }
+        /// <summary>A square PNG, base64: the title bar and taskbar icon.</summary>
+        [DataMember(Order = 10, EmitDefaultValue = false)] public string Icon { get; set; }
 
         /// <summary>This process's branding; set once at the start, and again when it's saved in the window.</summary>
         public static Branding Current { get; set; } = new Branding();
@@ -38,36 +43,43 @@ namespace WindowsUpgradeTool.Core
         public string Tool => Text(ToolName) ?? DefaultTool;
         public string By => Text(Company) ?? DefaultCompany;
         public string AccentOrDefault => Text(Accent) ?? DefaultAccent;
-        public bool IsDefault => new[] { Company, ToolName, Accent, Phone, Email, Chat, Link, Logo }.All(v => Text(v) == null);
+        public bool IsDefault => new[] { Company, ToolName, Accent, Dark, Phone, Email, Chat, Link, Logo, Icon }.All(v => Text(v) == null);
+
+        /// <summary>The window's colours. MEM.Zone's own dark colour goes with its own main colour only.</summary>
+        public BrandPalette Palette() => BrandPalette.From(AccentOrDefault, Text(Dark) ?? (Text(Accent) == null ? DefaultDark : null));
 
         private static string Text(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-        /// <summary>The ways to reach support that are set, all optional: what's shown, and what a click opens (null: nothing).</summary>
-        public List<KeyValuePair<string, string>> Contacts()
+        /// <summary>The ways to reach support that are set, all optional, each with its label; what a click opens, or null.</summary>
+        public List<Contact> Contacts()
         {
-            var contacts = new List<KeyValuePair<string, string>>();
-            void Add(string shown, string opens) => contacts.Add(new KeyValuePair<string, string>(shown, opens));
-            if (Text(Phone) is string phone) Add(phone, null);
-            if (Text(Email) is string email) Add(email, "mailto:" + email);
-            if (Text(Chat) is string chat) Add(IsWebLink(chat) ? ChatName(chat) : chat, IsWebLink(chat) ? chat : null);
-            if (Text(Link) is string link) Add(new Uri(link).Host, link);
+            var contacts = new List<Contact>();
+            if (Text(Phone) is string phone) contacts.Add(new Contact("Phone", phone, null));
+            if (Text(Email) is string email) contacts.Add(new Contact("Email", email, "mailto:" + email));
+            if (Text(Chat) is string chat)
+                contacts.Add(IsWebLink(chat) ? new Contact(ChatName(chat), "Open the chat", chat) : new Contact(ChatName(chat), chat, null));
+            if (Text(Link) is string link) contacts.Add(new Contact("Web", new Uri(link).Host, link));
             return contacts;
         }
 
-        private static string ChatName(string link)
+        /// <summary>"Teams", "Slack" or "Chat", from a link or from words: an address in this field is a Teams one.</summary>
+        private static string ChatName(string chat)
         {
-            var host = new Uri(link).Host.ToLowerInvariant();
-            return host == "slack.com" || host.EndsWith(".slack.com", StringComparison.Ordinal) ? "Slack"
-                : host.StartsWith("teams.", StringComparison.Ordinal) ? "Teams" : "Chat";
+            if (IsWebLink(chat))
+            {
+                var host = new Uri(chat).Host.ToLowerInvariant();
+                return host == "slack.com" || host.EndsWith(".slack.com", StringComparison.Ordinal) ? "Slack" : host.StartsWith("teams.", StringComparison.Ordinal) ? "Teams" : "Chat";
+            }
+            return chat.IndexOf("slack", StringComparison.OrdinalIgnoreCase) >= 0 ? "Slack" : chat.Contains("@") || chat.IndexOf("teams", StringComparison.OrdinalIgnoreCase) >= 0 ? "Teams" : "Chat";
         }
 
         /// <summary>
-        /// The end of a restart warning on a device: " Contact: 555 0100." The one that's easiest to use while the PC is
-        /// away; a chat link can't be clicked there, its name in words can be read.
+        /// The end of a restart warning on a device: " Contact: 555 0100." What's easiest while the PC is away: a phone, an
+        /// address, a chat's name; a link can't be clicked there.
         /// </summary>
         public string ContactLine()
         {
-            var contact = Text(Phone) ?? (Text(Chat) is string chat && !IsWebLink(chat) ? chat : null) ?? Text(Email);
+            var contact = Text(Phone) ?? Text(Email) ?? (Text(Chat) is string chat && !IsWebLink(chat) ? chat : null);
             return contact == null ? "" : $" Contact: {contact}.";
         }
 
@@ -82,7 +94,9 @@ namespace WindowsUpgradeTool.Core
             ?? (Text(Chat) is string chat && chat.Contains("://") && !IsWebLink(chat) ? "The Teams or Slack link has to start with https://." : null)
             ?? (Text(Link) is string link && !IsWebLink(link) ? "The link has to start with https://." : null)
             ?? (Text(Accent) is string accent ? AccentProblem(accent) : null)
-            ?? (Text(Logo) is string logo ? LogoProblem(logo) : null);
+            ?? (Text(Dark) is string dark ? DarkProblem(dark) : null)
+            ?? (Text(Logo) is string logo ? LogoProblem(logo) : null)
+            ?? (Text(Icon) is string icon ? IconProblem(icon) : null);
 
         /// <summary>One printable line: these go into shutdown.exe's comment and window titles.</summary>
         private static string Line(string what, string value, int max)
@@ -90,29 +104,57 @@ namespace WindowsUpgradeTool.Core
             var text = Text(value);
             if (text == null) return null;
             if (text.Length > max) return $"{what} can have {max} characters at most.";
-            return text.Any(c => char.IsControl(c) || c == '"') ? $"{what} can't contain quotation marks or line breaks." : null;
+            // A backslash before the closing quote of shutdown.exe's comment would end it early.
+            return text.Any(c => char.IsControl(c) || c == '"' || c == '\\') ? $"{what} can't contain quotation marks, backslashes or line breaks." : null;
         }
 
         private static bool IsWebLink(string link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.Host.Length > 0;
 
+        /// <summary>Light colours are fine (their text is dark); one that can't be told apart from the window isn't.</summary>
         public static string AccentProblem(string accent)
         {
-            if (!TryColor(accent, out var r, out var g, out var b)) return "Enter the colour as #RRGGBB, such as #0F766E.";
-            return ContrastWithWhite(r, g, b) < 4.5 ? "That colour is too light: white text on it can't be read. Choose a darker one." : null;
+            if (!Colors.TryParse(accent, out var color)) return "Enter the colour as #RRGGBB, such as #0F766E.";
+            return Colors.Contrast(color, Colors.Parse(BrandPalette.Page)) < 1.3 ? "That colour is too close to white to show on the window. Choose a stronger one." : null;
         }
 
-        private static string LogoProblem(string logo)
+        public static string DarkProblem(string dark)
         {
-            byte[] bytes;
+            if (!Colors.TryParse(dark, out var color)) return "Enter the dark colour as #RRGGBB, such as #0D211D.";
+            return Colors.Contrast(color, Colors.Parse(BrandPalette.White)) < 4.5 ? "The dark colour is too light for text. Choose a darker one, or leave it empty." : null;
+        }
+
+        private static string LogoProblem(string logo) => Decode(logo, "logo") is byte[] bytes ? LogoProblem(bytes) : "The logo can't be read.";
+
+        private static string IconProblem(string icon) => Decode(icon, "icon") is byte[] bytes ? IconProblem(bytes) : "The app icon can't be read.";
+
+        private static byte[] Decode(string base64, string what)
+        {
+            if (string.IsNullOrWhiteSpace(base64)) return null;
             try
             {
-                bytes = Convert.FromBase64String(logo);
+                return Convert.FromBase64String(base64);
             }
             catch (FormatException)
             {
-                return "The logo can't be read.";
+                return null;
             }
-            return LogoProblem(bytes);
+        }
+
+        /// <summary>A PNG like the logo, and square: Windows shows it from 16 to 256 pixels.</summary>
+        public static string IconProblem(byte[] png)
+        {
+            if (LogoProblem(png) is string problem) return problem.Replace("The logo", "The app icon");
+            long width = Number(png, 16), height = Number(png, 20);
+            if (width != height) return "The app icon has to be square.";
+            return width < MinIconPixels ? $"The app icon has to be {MinIconPixels} × {MinIconPixels} pixels or larger; 256 × 256 is best." : null;
+        }
+
+        /// <summary>Width over height, from the PNG's header; 0 when it isn't one.</summary>
+        public static double Aspect(string base64)
+        {
+            var png = Decode(base64, "logo");
+            if (png == null || LogoProblem(png) != null) return 0;
+            return (double)Number(png, 16) / Number(png, 20);
         }
 
         /// <summary>A PNG of a sane size, judged from its header before anything decodes it.</summary>
@@ -128,40 +170,20 @@ namespace WindowsUpgradeTool.Core
 
         private static long Number(byte[] bytes, int at) => ((long)bytes[at] << 24) | ((long)bytes[at + 1] << 16) | ((long)bytes[at + 2] << 8) | bytes[at + 3];
 
-        public static bool TryColor(string hex, out byte r, out byte g, out byte b)
+    }
+
+    /// <summary>One way to reach support: "Email", "it@contoso.example", "mailto:…" (null: nothing to open).</summary>
+    public sealed class Contact
+    {
+        public Contact(string label, string text, string opens)
         {
-            r = g = b = 0;
-            if (hex == null || !Regex.IsMatch(hex.Trim(), "^#[0-9A-Fa-f]{6}$")) return false;
-            var value = int.Parse(hex.Trim().Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            r = (byte)(value >> 16);
-            g = (byte)(value >> 8);
-            b = (byte)value;
-            return true;
+            Label = label;
+            Text = text;
+            Opens = opens;
         }
 
-        /// <summary>WCAG's contrast ratio of white text on the colour.</summary>
-        public static double ContrastWithWhite(byte r, byte g, byte b)
-        {
-            double Linear(byte channel)
-            {
-                var c = channel / 255.0;
-                return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
-            }
-            return 1.05 / (0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b) + 0.05);
-        }
-
-        /// <summary>The accent's shades, by the theme's names: hover and pressed darker, the tint nearly white.</summary>
-        public static IDictionary<string, string> Shades(string accent)
-        {
-            if (!TryColor(accent, out var r, out var g, out var b)) throw new ArgumentException("Not a colour: " + accent);
-            string Mix(double keep, int with) =>
-                $"#{Channel(r, keep, with):X2}{Channel(g, keep, with):X2}{Channel(b, keep, with):X2}";
-            return new Dictionary<string, string>
-            {
-                ["Accent"] = Mix(1, 0), ["AccentHover"] = Mix(0.89, 0), ["AccentPressed"] = Mix(0.8, 0), ["AccentTint"] = Mix(0.07, 255),
-            };
-        }
-
-        private static int Channel(byte value, double keep, int with) => (int)Math.Round(value * keep + with * (1 - keep));
+        public string Label { get; }
+        public string Text { get; }
+        public string Opens { get; }
     }
 }

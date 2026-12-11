@@ -313,7 +313,7 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The ring round the control, and a second one that pulses outward from it, unless Windows shows fewer animations.</summary>
         private void Ring(Canvas canvas, Rect spot)
         {
-            var accent = (Brush)FindResource("Accent");
+            var accent = (Brush)FindResource("AccentStrong");
             Border Make(double opacity) => new Border
             {
                 Width = spot.Width, Height = spot.Height, BorderBrush = accent, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(10),

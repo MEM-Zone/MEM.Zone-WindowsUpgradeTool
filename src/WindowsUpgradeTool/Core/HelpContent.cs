@@ -564,15 +564,18 @@ namespace WindowsUpgradeTool.Core
             new HelpTopic
             {
                 Id = "branding", Section = SettingsSection, Title = "Add your branding",
-                Summary = "Use your own company name, tool name, logo, colour and support contact.",
+                Summary = "Use your own company name, tool name, logo, icon, colours and support contact.",
                 Blocks = new[]
                 {
                     Steps("Open [Settings] and fill in the fields you need. All of them are optional.",
-                          "The logo must be a PNG file of up to 256 KB. Colours that are too light for white text are rejected.",
+                          "Logo: a wide or square PNG, 72 px high or more. A wide logo shows on its own, a square one with the company name.",
+                          "App icon: a square PNG, 256 × 256, for the title bar and taskbar.",
+                          "Colour: your main colour. The tool makes the shades it needs from it. Dark colour: optional, your brand's own dark colour for text.",
                           "For support, enter a phone number, an email address, a Teams or Slack link or channel, or a web link.",
                           "Check the preview, then choose [Save]."),
                     P("The name and the contact are shown in the window, in Help, after a failed run and in restart notifications on devices. The [About] page always shows MEM.Zone."),
                     P("Branding is stored in branding.json next to the tool. New shares, USB sticks, builds and remote upgrades include it. Update existing ones to apply a change."),
+                    P("[Export…] saves the branding in one file; [Import…] in another copy of the tool reads it. Check it there, then [Save]."),
                 },
                 Tour = new[]
                 {

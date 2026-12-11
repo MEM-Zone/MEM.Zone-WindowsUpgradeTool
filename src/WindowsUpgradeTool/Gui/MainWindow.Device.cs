@@ -239,7 +239,7 @@ namespace WindowsUpgradeTool.Gui
             var other = stops.Where(c => !IsFirmwareFix(CheckFixes.For(c))).ToList();
             bool restart = _restartReason != null;
             bool esu = !_win11 && _media != null && File.Exists(MediaAccess.Beside(_media, PackageIndex.EsuSuffix));
-            Brush tile = (Brush)FindResource("Accent");
+            Brush tile = null;
             string title, text;
             if (_restarting)
             {
@@ -283,7 +283,17 @@ namespace WindowsUpgradeTool.Gui
             }
             TxtHeroTitle.Text = title;
             TxtHeroText.Text = text;
-            HeroTile.Background = tile;
+            // The brand's colour as a live reference, so a new branding shows at once; green and orange are the states' own.
+            if (tile == null)
+            {
+                HeroTile.SetResourceReference(Border.BackgroundProperty, "Accent");
+                HeroIcon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "OnAccent");
+            }
+            else
+            {
+                HeroTile.Background = tile;
+                HeroIcon.Stroke = Brushes.White;
+            }
             bool before = !restart && !_restarting;
             BtnChooseMedia.Visibility = Show(before && _media == null);
             BtnUpgrade.Visibility = Show(before && _media != null && (other.Count > 0 || firmware == PrereqFix.None));

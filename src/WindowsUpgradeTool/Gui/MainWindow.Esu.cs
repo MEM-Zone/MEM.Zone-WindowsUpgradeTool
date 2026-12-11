@@ -233,9 +233,14 @@ namespace WindowsUpgradeTool.Gui
             bool upToDate = false;
             try
             {
-                var newest = UpdateResolver.NewestLcu(new CatalogClient(log), SystemProbe.Architecture());
-                upToDate = newest == null || Licensing.HotfixInstalled(newest.Kb);
-                if (upToDate) Add(Severity.Pass, "Windows is up to date", newest == null ? null : $"KB{newest.Kb} is installed");
+                var catalog = new CatalogClient(log);
+                var newest = UpdateResolver.NewestLcu(catalog, SystemProbe.Architecture());
+                // The build decides: a newer cumulative update, or one Windows lists under another number, contains this one.
+                int newestUbr = newest == null ? 0 : catalog.OsBuild(newest.Kb);
+                upToDate = newest == null || EsuStatus.UpToDate(ubr, newestUbr, Licensing.HotfixInstalled(newest.Kb));
+                if (upToDate)
+                    Add(Severity.Pass, "Windows is up to date", newest == null ? null
+                        : newestUbr > 0 ? $"Build {build}.{ubr}; Microsoft's newest is KB{newest.Kb}, {build}.{newestUbr}" : $"KB{newest.Kb} is installed");
                 else Add(Severity.Warn, $"KB{newest.Kb} from Microsoft isn't installed", "Install ESU and Updates installs it.");
             }
             catch (WebException ex)

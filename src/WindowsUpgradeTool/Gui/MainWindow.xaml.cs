@@ -1049,6 +1049,10 @@ namespace WindowsUpgradeTool.Gui
             return local.ToString("d MMMM 'at' HH:mm");
         }
 
+        /// <summary>For a list's narrow column: "14:03" today, "9 Dec" before.</summary>
+        private static string Short(DateTime? utc) =>
+            utc == null ? "" : utc.Value.ToLocalTime().Date == DateTime.Today ? utc.Value.ToLocalTime().ToString("HH:mm") : utc.Value.ToLocalTime().ToString("d MMM");
+
         private static string At(DateTime? utc) => utc == null ? "" : utc.Value.ToLocalTime().ToString(utc.Value.ToLocalTime().Date == DateTime.Today ? "HH:mm" : "d MMM HH:mm");
 
         private static DateTime? Utc(string value)
