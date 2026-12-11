@@ -252,6 +252,8 @@
   </Style>
   <Style x:Key="Title1" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+    <!-- Smooth: the window's Display mode snaps letters to pixels, which suits Segoe UI and makes Archia jagged. -->
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
     <Setter Property="FontSize" Value="22"/>
     <Setter Property="FontWeight" Value="Normal"/>
     <Setter Property="TextWrapping" Value="Wrap"/>

@@ -255,6 +255,13 @@ namespace WindowsUpgradeTool.Gui
                     : "Setup is ready. The upgrade finishes during the restart; until then the device keeps its current Windows. " + RestartWords.UpgradeTakes;
                 tile = HeroGreen;
             }
+            else if (AlreadyThere)
+            {
+                // Windows 10 22H2 already: nothing to upgrade; ESU and the newest updates have their own page.
+                title = _win11 ? "Already on Windows 11" : "Already on Windows 10 22H2";
+                text = _win11 ? "Windows 11 gets its new versions from Windows Update or WSUS."
+                    : "Nothing to upgrade. ESU and the newest updates are installed from ESU and Updates.";
+            }
             else if (_media == null)
             {
                 title = "Choose the installation media";
@@ -294,7 +301,8 @@ namespace WindowsUpgradeTool.Gui
                 HeroTile.Background = tile;
                 HeroIcon.Stroke = Brushes.White;
             }
-            bool before = !restart && !_restarting;
+            bool before = !restart && !_restarting && !AlreadyThere;
+            BtnOpenEsu.Visibility = Show(!restart && !_restarting && AlreadyThere && !_win11);
             BtnChooseMedia.Visibility = Show(before && _media == null);
             BtnUpgrade.Visibility = Show(before && _media != null && (other.Count > 0 || firmware == PrereqFix.None));
             BtnUpgrade.IsEnabled = !_busy && other.Count == 0;
@@ -311,6 +319,11 @@ namespace WindowsUpgradeTool.Gui
             TxtCountdown.Text = _restarting ? "Windows restarts in a few seconds." : $"The device restarts in 0:{_restartSecondsLeft:00}. Save open work.";
             RunCard.Visibility = Visibility.Visible;
         }
+
+        /// <summary>This device already runs what the target installs: Windows 10 22H2, or any Windows 11.</summary>
+        private bool AlreadyThere => _win11 ? _deviceBuild >= Targets.Win11DeviceFirstBuild : _deviceBuild == Thresholds.TargetBuild;
+
+        private void BtnOpenEsu_Click(object sender, RoutedEventArgs e) => NavEsu.IsChecked = true;
 
         /// <summary>The firmware changes the check asked for, as one prepare-win11 run: GPT brings Secure Boot with it.</summary>
         private static PrereqFix Win11Fixes(IEnumerable<CheckResult> stops)

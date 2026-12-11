@@ -188,7 +188,7 @@
             <Button x:Name="BtnNewBuild" Style="{StaticResource Btn}" Content="New Build…" Click="BtnNewBuild_Click"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock x:Name="TxtTitle" FontFamily="{StaticResource DisplayFont}" FontSize="22" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TxtTitle" FontFamily="{StaticResource DisplayFont}" TextOptions.TextFormattingMode="Ideal" FontSize="22" VerticalAlignment="Center"/>
             <Border x:Name="BoxWhere" Background="#E3E3E8" CornerRadius="7" Padding="2" Margin="18,0,0,0" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" AutomationProperties.Name="Which device">
                 <RadioButton x:Name="SegHere" Style="{StaticResource Segment}" GroupName="Where" Content="This Device" IsChecked="True" Checked="Where_Checked"/>
@@ -383,6 +383,7 @@
                         StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                 </Border>
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="20,0,0,0" MinWidth="130">
+                  <Button x:Name="BtnOpenEsu" Style="{StaticResource BtnDefault}" Content="Open ESU and Updates" Height="32" Click="BtnOpenEsu_Click" Visibility="Collapsed"/>
                   <Button x:Name="BtnChooseMedia" Style="{StaticResource BtnDefault}" Content="Choose Media…" Height="32" Click="BtnIso_Click" Visibility="Collapsed"
                           AutomationProperties.Name="Choose the installation media"/>
                   <Button x:Name="BtnUpgrade" Style="{StaticResource BtnDefault}" Content="Upgrade Now…" Height="32" Click="BtnUpgrade_Click"/>
@@ -392,7 +393,7 @@
                   <Button x:Name="BtnRestartLater" Style="{StaticResource Btn}" Content="Not Now" Height="32" Margin="0,8,0,0" Click="BtnRestartLater_Click" Visibility="Collapsed"/>
                 </StackPanel>
                 <StackPanel>
-                  <TextBlock x:Name="TxtHeroTitle" FontFamily="{StaticResource DisplayFont}" FontSize="18" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="TxtHeroTitle" FontFamily="{StaticResource DisplayFont}" TextOptions.TextFormattingMode="Ideal" FontSize="18" TextWrapping="Wrap"/>
                   <TextBlock x:Name="TxtHeroText" TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
                   <!-- What the upgrade works with, as labelled facts: each wraps rather than being cut off. -->
                   <Grid Margin="0,14,0,0">
@@ -565,7 +566,7 @@
                   <Button x:Name="BtnRemote" DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Upgrade Now…" Height="32" MinWidth="130" VerticalAlignment="Top"
                           Margin="20,0,0,0" Click="BtnRemote_Click" AutomationProperties.Name="Upgrade another device from here"/>
                   <StackPanel>
-                    <TextBlock x:Name="TxtRemoteTitle" FontFamily="{StaticResource DisplayFont}" FontSize="18" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtRemoteTitle" FontFamily="{StaticResource DisplayFont}" TextOptions.TextFormattingMode="Ideal" FontSize="18" TextWrapping="Wrap"/>
                     <TextBlock Text="The upgrade runs unattended. You can follow its progress here." TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
                     <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                       <TextBlock Text="Computers" VerticalAlignment="Top" Margin="0,5,12,0"/>
@@ -925,7 +926,7 @@
                 <Button x:Name="BtnBuild" Style="{StaticResource BtnDefault}" Content="Build ISO" Height="32" Click="BtnBuild_Click"/>
               </StackPanel>
               <StackPanel>
-                <TextBlock x:Name="TxtBuildHeroTitle" FontFamily="{StaticResource DisplayFont}" FontSize="18"/>
+                <TextBlock x:Name="TxtBuildHeroTitle" FontFamily="{StaticResource DisplayFont}" TextOptions.TextFormattingMode="Ideal" FontSize="18"/>
                 <TextBlock x:Name="TxtBuildHeroText" TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
               </StackPanel>
             </DockPanel>
