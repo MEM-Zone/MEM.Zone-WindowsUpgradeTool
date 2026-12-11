@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.44.2] - 2026-12-11
+
+### Fixed
+
+- Adding the newest ESU updates to a built ISO kept the replaced updates in its `updates` folder, about 1 GB a month. They're now deleted, as Build ISO already does.
+
 ## [3.44.1] - 2026-12-11
 
 ### Fixed
@@ -114,6 +120,7 @@ First public release.
 - Signed updates from GitHub releases, installed only after confirmation.
 - Command line for ConfigMgr, Intune and scripts, and built-in help.
 
+[3.44.2]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.44.1...v3.44.2
 [3.44.1]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.44.0...v3.44.1
 [3.44.0]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.43.2...v3.44.0
 [3.43.2]: https://github.com/MEM-Zone/MEM.Zone-WindowsUpgradeTool/compare/v3.43.1...v3.43.2

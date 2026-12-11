@@ -18,6 +18,13 @@ namespace WindowsUpgradeTool.Core
 
         public static bool IsEsuUpdate(PackageEntry entry) => Groups.Any(g => g.Contains(entry.Role));
 
+        /// <summary>The downloads of the updates the ISO dropped, less any file it still carries.</summary>
+        public static List<string> ReplacedFiles(IEnumerable<PackageEntry> dropped, PackageIndex kept)
+        {
+            var keep = new HashSet<string>(kept.Packages.Where(p => p.File != null).Select(p => p.File), System.StringComparer.OrdinalIgnoreCase);
+            return dropped.Select(p => p.File).Where(f => f != null && !keep.Contains(f)).Distinct(System.StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
         /// <summary>
         /// The ISO's packages with each ESU update <paramref name="found"/> has a newer one of swapped for it; the others stay.
         /// A cumulative update counts as newer when its level is higher (or either level is unknown) and its KB differs; a .NET

@@ -181,6 +181,11 @@ namespace WindowsUpgradeTool.Flows
                 manifest.EsuUpdates = swapped.Packages.Where(EsuRefresh.IsEsuUpdate).ToList();
                 Json.WriteFile(manifestPath, manifest);
                 log.Success($"ESU updates in {Path.GetFileName(iso)}: {string.Join(", ", swapped.Packages.Where(EsuRefresh.IsEsuUpdate).Select(p => p.Title))}.");
+
+                // As a build does: the replaced updates' downloads go, about 1 GB a month. An operator's own package folder is theirs to tidy.
+                if (o.MsuFolder != null && Fs.SamePath(Path.GetFullPath(o.MsuFolder), updates))
+                    log.Info("The replaced downloads are kept: the package folder is the updates folder.");
+                else RemoveReplaced(updates, EsuRefresh.ReplacedFiles(dropped, swapped), log);
             }
             finally
             {
@@ -196,5 +201,25 @@ namespace WindowsUpgradeTool.Flows
                 }
             }
         }
-    }
+    
+        private static void RemoveReplaced(string updates, List<string> files, Logger log)
+        {
+            var removed = new List<string>();
+            foreach (var file in files)
+            {
+                var path = Path.Combine(updates, file);
+                if (!File.Exists(path)) continue;
+                try
+                {
+                    File.Delete(path);
+                    removed.Add(file);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn($"Couldn't remove {path}, which the ISO no longer carries ({ex.Message}); delete it once nothing uses it.");
+                }
+            }
+            if (removed.Count > 0) log.Info($"Removed {removed.Count} download(s) the ISO no longer carries from {updates}: {string.Join(", ", removed)}");
+        }
+}
 }
