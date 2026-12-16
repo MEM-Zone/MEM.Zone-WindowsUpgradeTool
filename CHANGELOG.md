@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.45.0] - 2026-12-16
+
+### Added
+
+- The checks repair WMI and disabled services when they find them broken, then check again.
+- When the device keeps Windows from mounting the ISO, the full repair runs before the ISO is opened, and the ISO is tried again. The upgrade doesn't repeat it if that fixed the problem.
+- The run continues after a restart that a repair or Windows needs, also for remote upgrades.
+- The log lists the cause of every repair, what was tried, and what worked or failed.
+- ESU and Updates: a switch to install only the updates in the build instead of downloading newer ones from Microsoft. The choice is remembered. On the command line: `esu /NoCatalog`.
+
+### Changed
+
+- The upgrade doesn't clean up again within a day of a successful Free Up Space.
+
+### Fixed
+
+- "The ISO mounted without a drive letter" on devices where WMI doesn't report volumes. The tool now finds the drive letter without WMI, and assigns one if Windows didn't.
+
 ## [3.44.2] - 2026-12-11
 
 ### Fixed

@@ -49,6 +49,8 @@ namespace WindowsUpgradeTool.Gui
             [DataMember(Order = 8)] public bool? UpToDate { get; set; }
             /// <summary>"KB5143583 brings 19045.7943; this device is on 19045.7850."</summary>
             [DataMember(Order = 9)] public string UpdateNote { get; set; }
+            /// <summary>The build the updates were compared with; null for Microsoft's newest.</summary>
+            [DataMember(Order = 10)] public string Build { get; set; }
             [IgnoreDataMember] public bool Incomplete { get; set; }
         }
 
@@ -57,17 +59,37 @@ namespace WindowsUpgradeTool.Gui
 
         private static string EsuCheckFile => Path.Combine(Paths.WorkDir, "esu-check.json");
 
+        private void InitEsu() => ChkEsuDownload.IsChecked = !_settings.EsuBuildOnly;
+
+        private void EsuDownload_Changed(object sender, RoutedEventArgs e)
+        {
+            bool buildOnly = ChkEsuDownload.IsChecked != true;
+            if (_settings.EsuBuildOnly == buildOnly) return;
+            _settings.EsuBuildOnly = buildOnly;
+            _settings.Save();
+            RefreshEsuPage();
+        }
+
+        /// <summary>What the kept check has to match when only the build's updates count: another build, or this one changed, is another answer.</summary>
+        private string EsuBuildStamp(string source) =>
+            !_settings.EsuBuildOnly ? null : source == null ? "" : $"{source}|{File.GetLastWriteTimeUtc(source + PackageIndex.ManifestSuffix).Ticks}";
+
         /// <param name="force">Check Again: run the checks even when the kept ones still hold.</param>
         private void RefreshEsuPage(bool force = false)
         {
             var source = EsuSource();
-            TxtEsuSource.Text = source != null ? "Build: " + Path.GetFileName(source) : "Microsoft Update Catalog";
-            TxtEsuSourceSub.Text = source == null
+            bool buildOnly = _settings.EsuBuildOnly;
+            var stamp = EsuBuildStamp(source);
+            TxtEsuSource.Text = source != null ? "Build: " + Path.GetFileName(source) : buildOnly ? "No build chosen" : "Microsoft Update Catalog";
+            TxtEsuSourceSub.Text = buildOnly
+                ? source == null ? "Choose a Windows 10 build, or turn on the download."
+                    : File.Exists(source + PackageIndex.EsuSuffix) ? "Its ESU keys and updates are used." : "Its updates are used; you type the keys if ESU isn't active yet."
+                : source == null
                 ? "No Windows 10 build beside the tool: the updates are downloaded from Microsoft, and you type the keys if ESU isn't active yet."
                 : File.Exists(source + PackageIndex.EsuSuffix) ? "Its ESU keys are used, and its updates unless Microsoft has newer ones."
                 : "Its updates are used unless Microsoft has newer ones; you type the keys if ESU isn't active yet.";
             var kept = force ? null : _esuFacts ?? ReadEsuCheck();
-            if (kept != null && EsuCheckHolds(kept))
+            if (kept != null && kept.Build == stamp && EsuCheckHolds(kept))
             {
                 ShowEsuResult(kept);
                 return;
@@ -76,7 +98,7 @@ namespace WindowsUpgradeTool.Gui
             ShowEsuHero(null);
             SetGlyph(ImgEsuSummary, "GlyphRunning");
             TxtEsuSummary.Text = "Checking this device…";
-            TxtEsuSummarySub.Text = "ESU's licences and Microsoft's newest updates take a few seconds to read.";
+            TxtEsuSummarySub.Text = buildOnly ? "ESU's licences take a few seconds to read." : "ESU's licences and Microsoft's newest updates take a few seconds to read.";
             LstEsuIssues.ItemsSource = null;
             RowEsuPassed.Visibility = Visibility.Collapsed;
             LstEsuPassed.Visibility = Visibility.Collapsed;
@@ -84,7 +106,7 @@ namespace WindowsUpgradeTool.Gui
             BtnEsuCheck.IsEnabled = false;
             // Until the device is read, the button doesn't yet know whether it installs or sends to Upgrade.
             BtnEsuInstall.IsEnabled = false;
-            Task.Run(() => ReadEsuFacts()).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
+            Task.Run(() => ReadEsuFacts(buildOnly, source, stamp)).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() =>
             {
                 if (gen != _esuGen) return;
                 var result = t.IsFaulted
@@ -121,10 +143,10 @@ namespace WindowsUpgradeTool.Gui
                 : r.UpToDate == false ? "Install the newest update"
                 : "ESU is active";
             TxtEsuSub.Text = !known ? "Paid security updates for Windows 10 22H2, bought year by year."
-                : !active ? $"Activates {EsuStatus.Years(r.MissingYears)} and installs Microsoft's newest updates."
-                : done ? "ESU is active and Windows has Microsoft's newest update."
+                : !active ? $"Activates {EsuStatus.Years(r.MissingYears)} and installs {(r.Build != null ? "the build's updates" : "Microsoft's newest updates")}."
+                : done ? $"ESU is active and Windows has {(r.Build != null ? "the build's updates" : "Microsoft's newest update")}."
                 : r.UpToDate == false ? "ESU is active. " + r.UpdateNote
-                : "Microsoft's newest updates couldn't be checked. Install Updates gets them.";
+                : r.UpdateNote ?? "Microsoft's newest updates couldn't be checked. Install Updates gets them.";
             BtnEsuInstall.Content = r != null && !r.Eligible ? "Go to Upgrade" : active ? "Install Updates…" : "Install ESU and Updates…";
             BtnEsuInstall.Visibility = Show(!done);
         }
@@ -206,12 +228,13 @@ namespace WindowsUpgradeTool.Gui
         }
 
         /// <summary>Reads what ESU and Windows Update would report, off the window's thread: licensing and the Catalog take seconds.</summary>
-        private static EsuPageFacts ReadEsuFacts()
+        /// <param name="buildOnly">Downloading is off: Windows is compared with the updates in <paramref name="source"/>, not with Microsoft's newest.</param>
+        private static EsuPageFacts ReadEsuFacts(bool buildOnly, string source, string stamp)
         {
             SystemProbe.ReadVersion(out var edition, out _, out var build, out var ubr);
             // What needs attention goes to this device's log, with what IT needs to act on it.
             var log = new Logger(Program.LogFile(new Options { Command = Command.Esu }), echo: false);
-            var page = new EsuPageFacts { CheckedUtc = DateTime.UtcNow, ToolVersion = Program.Version, Windows = $"{build}.{ubr}" };
+            var page = new EsuPageFacts { CheckedUtc = DateTime.UtcNow, ToolVersion = Program.Version, Windows = $"{build}.{ubr}", Build = stamp };
             void Add(Severity severity, string title, string detail = null) =>
                 page.Checks.Add(new EsuFinding { Severity = severity, Title = title, Detail = detail });
 
@@ -261,7 +284,8 @@ namespace WindowsUpgradeTool.Gui
             else Add(Severity.Warn, $"ESU preparation update missing (KB{Thresholds.EsuPrepKb})", $"{install} installs it first.");
 
             bool upToDate = false;
-            try
+            if (buildOnly) CompareWithBuild(page, source, build, ubr, install, Add);
+            else try
             {
                 var catalog = new CatalogClient(log);
                 var newest = UpdateResolver.NewestLcu(catalog, SystemProbe.Architecture());
@@ -287,10 +311,36 @@ namespace WindowsUpgradeTool.Gui
 
             page.Eligible = true;
             page.Headline = missing.Count > 0 ? $"ESU {EsuStatus.Years(missing)} {(missing.Count == 1 ? "isn't" : "aren't")} active"
-                : page.UpToDate == true ? "ESU is active and Windows is up to date"
+                : page.UpToDate == true ? buildOnly ? "ESU is active and Windows has the build's updates" : "ESU is active and Windows is up to date"
                 : page.UpToDate == false ? "ESU is active; newer updates are ready to install"
                 : "ESU is active";
             return Logged(page, log);
+        }
+
+        private static void CompareWithBuild(EsuPageFacts page, string source, int build, int ubr, string install, Action<Severity, string, string> add)
+        {
+            var newest = source == null ? null : EsuStatus.NewestIn(ReadShared<MediaManifest>(source + PackageIndex.ManifestSuffix));
+            if (source == null)
+            {
+                page.UpdateNote = "There's no build to take updates from, and downloading them is off.";
+                add(Severity.Warn, "No updates to install", "Choose a Windows 10 build, or turn on Download newer updates from Microsoft.");
+            }
+            else if (newest == null || newest.Ubr == 0)
+            {
+                page.UpdateNote = $"The build doesn't say which updates it has. {install} installs what's missing.";
+                add(Severity.Info, "Couldn't compare with the build's updates", "The build doesn't list them.");
+            }
+            else if (EsuStatus.UpToDate(ubr, newest.Ubr, Licensing.HotfixInstalled(newest.Kb)))
+            {
+                page.UpToDate = true;
+                add(Severity.Pass, "Windows has the build's updates", $"Build {build}.{ubr}; the build's newest is KB{newest.Kb}, {build}.{newest.Ubr}. Microsoft may have newer ones.");
+            }
+            else
+            {
+                page.UpToDate = false;
+                page.UpdateNote = $"The build's KB{newest.Kb} brings {build}.{newest.Ubr}; this device is on {build}.{ubr}.";
+                add(Severity.Warn, $"KB{newest.Kb} from the build isn't installed", page.UpdateNote + $" {install} installs it.");
+            }
         }
 
         /// <summary>The page's outcome in the log, and each issue the diagnosis hasn't logged already.</summary>
@@ -334,6 +384,11 @@ namespace WindowsUpgradeTool.Gui
                 return;
             }
             var source = EsuSource();
+            if (source == null && _settings.EsuBuildOnly)
+            {
+                Problem("Choose a Windows 10 build", "Downloading from Microsoft is off, so the updates have to come from a build.");
+                return;
+            }
             List<string> maks = null;
             // ESU already active: only the updates, no keys.
             bool active = _esuFacts?.MissingYears != null && _esuFacts.MissingYears.Count == 0;
@@ -359,7 +414,7 @@ namespace WindowsUpgradeTool.Gui
                         }))
                     return;
             }
-            Start(new Options { Command = Command.Esu, Iso = source, EsuMaks = maks });
+            Start(new Options { Command = Command.Esu, Iso = source, EsuMaks = maks, NoCatalog = _settings.EsuBuildOnly });
         }
     }
 }

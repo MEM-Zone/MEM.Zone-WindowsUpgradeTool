@@ -70,7 +70,9 @@ namespace WindowsUpgradeTool.Core
             }
 
             bool mediaOk = m != null && m.LoadError == null && m.HashMatches != false;
-            if (m == null || m.LoadError != null)
+            if (m?.MountFailed == true)
+                Add("mount", Severity.Stop, "Windows can't mount the ISO", m.LoadError);
+            else if (m == null || m.LoadError != null)
                 Add("media", Severity.Stop, "Installation media not usable", m?.LoadError ?? "Pass /ISO <path to ISO or media folder>.");
             else
             {
@@ -204,6 +206,9 @@ namespace WindowsUpgradeTool.Core
 
             if (route.Lane == Lane.Iso) AddHealthChecks(d, m, Add);
             AddDiskHealth(d, Add);
+            if (d.WmiFaults?.Count > 0)
+                Add("wmi", Severity.Warn, "WMI doesn't answer for " + string.Join(" and ", d.WmiFaults.Select(f => f.Part)),
+                    string.Join("; ", d.WmiFaults.Select(f => $"{f.Namespace}: {f.Error}")) + ". The checks that read it are incomplete.");
 
             if (win11)
             {

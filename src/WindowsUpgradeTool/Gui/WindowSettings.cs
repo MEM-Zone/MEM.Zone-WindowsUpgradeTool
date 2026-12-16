@@ -45,6 +45,8 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 24)] public bool NoUpdateCheck { get; set; }
         /// <summary>"Don't Remind Me" that a device's logs have no second copy.</summary>
         [DataMember(Order = 25)] public bool NoLogReminder { get; set; }
+        /// <summary>ESU and Updates' "Download newer updates from Microsoft", the other way round: only the build's are used.</summary>
+        [DataMember(Order = 26)] public bool EsuBuildOnly { get; set; }
 
         public static WindowSettings Load()
         {

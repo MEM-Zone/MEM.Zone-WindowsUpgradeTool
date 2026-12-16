@@ -1,6 +1,6 @@
 namespace WindowsUpgradeTool.Core
 {
-    public enum CheckFix { None, FreeUpSpace, Restart, CheckAgain, ChooseMedia, EnterKey, ChooseTempDrive, RemoveLock, ChooseDrivers, EnableTpm, EnableSecureBoot, ConvertToGpt }
+    public enum CheckFix { None, FreeUpSpace, Restart, CheckAgain, ChooseMedia, EnterKey, ChooseTempDrive, RemoveLock, ChooseDrivers, EnableTpm, EnableSecureBoot, ConvertToGpt, Repair }
 
     /// <summary>The one-click fix the window offers next to a check that stops or warns, keyed on Preflight's check ids.</summary>
     public static class CheckFixes
@@ -19,6 +19,7 @@ namespace WindowsUpgradeTool.Core
                 case "image":
                 case "setup":
                 case "target": return CheckFix.ChooseMedia;
+                case "mount": return CheckFix.Repair;
                 case "prokey": return CheckFix.EnterKey;
                 case "tempdrive": return CheckFix.ChooseTempDrive;
                 case "lock": return CheckFix.RemoveLock;
@@ -49,6 +50,7 @@ namespace WindowsUpgradeTool.Core
                 case CheckFix.EnableTpm: return "Turn On TPM…";
                 case CheckFix.EnableSecureBoot: return "Turn On Secure Boot…";
                 case CheckFix.ConvertToGpt: return "Convert Disk…";
+                case CheckFix.Repair: return "Repair…";
                 default: return null;
             }
         }

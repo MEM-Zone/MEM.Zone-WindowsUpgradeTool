@@ -27,11 +27,22 @@ namespace WindowsUpgradeTool.Platform
 
         public static void Record(FinishState state)
         {
+            var plan = new ResumePlan();
+            Record(plan);
+            state.StickVolume = plan.StickVolume;
+            state.StickFolder = plan.StickFolder;
+        }
+
+        /// <summary>The stick this run was started from, also when it goes on after a restart from the copy on C:.</summary>
+        public static void Record(ResumePlan plan)
+        {
+            plan.StickVolume = Resume.Current?.StickVolume;
+            plan.StickFolder = Resume.Current?.StickFolder;
             var here = Here();
             if (here == null) return;
             var root = Path.GetPathRoot(here);
-            state.StickVolume = Serial(root);
-            state.StickFolder = state.StickVolume == null ? null : here.Substring(root.Length);
+            plan.StickVolume = Serial(root);
+            plan.StickFolder = plan.StickVolume == null ? null : here.Substring(root.Length);
         }
 
         private static string Recorded()
@@ -45,9 +56,12 @@ namespace WindowsUpgradeTool.Platform
             {
                 return null;
             }
-            if (string.IsNullOrEmpty(state?.StickVolume) || string.IsNullOrEmpty(state.StickFolder)) return null;
-            var drive = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Removable && d.IsReady && Serial(d.Name) == state.StickVolume);
-            return drive == null ? null : Path.Combine(drive.Name, state.StickFolder);
+            // The run that goes on knows its own stick; state.json may still be an earlier upgrade's.
+            var volume = Resume.Current?.StickVolume ?? state?.StickVolume;
+            var folder = Resume.Current?.StickFolder ?? state?.StickFolder;
+            if (string.IsNullOrEmpty(volume) || string.IsNullOrEmpty(folder)) return null;
+            var drive = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Removable && d.IsReady && Serial(d.Name) == volume);
+            return drive == null ? null : Path.Combine(drive.Name, folder);
         }
 
         private static string Serial(string root) =>

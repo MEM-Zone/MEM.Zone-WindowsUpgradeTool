@@ -31,6 +31,8 @@ namespace WindowsUpgradeTool.Core
         public int? Percent { get; set; }
         /// <summary>The last error its process reported: why, should it end now.</summary>
         internal string Error { get; set; }
+        /// <summary>NeedsRestart: the device goes on by itself after it.</summary>
+        public bool Resumes { get; set; }
         /// <summary>Offline: when it's tried again.</summary>
         public DateTime RetryUtc { get; set; }
 
@@ -48,7 +50,7 @@ namespace WindowsUpgradeTool.Core
                     case BatchState.Ready: return Detail.Length > 0 ? Detail : "Setup is ready; restarts to continue the upgrade";
                     case BatchState.Done: return "Finished";
                     case BatchState.Offline: return $"{(Detail.Length > 0 ? Detail : "Offline")}. Tried again every {Batch.RetryEvery.TotalMinutes:0} minutes.";
-                    case BatchState.NeedsRestart: return "Needs a restart before the upgrade. Restart it, then start its upgrade again.";
+                    case BatchState.NeedsRestart: return Resumes ? "Restarts for its repairs when no user is signed in, then goes on" : "Needs a restart before the upgrade. Restart it, then start its upgrade again.";
                     case BatchState.Stopped: return "Stopped before the upgrade started";
                     default: return Detail.Length > 0 ? Detail : State == BatchState.Blocked ? "Can't upgrade yet" : "Failed";
                 }
@@ -136,8 +138,10 @@ namespace WindowsUpgradeTool.Core
 
         /// <summary>The device's process ended.</summary>
         /// <param name="underway">Its upgrade goes on there: it's staged, or the device went away while it ran.</param>
-        public static void End(BatchDevice device, int exitCode, bool underway, DateTime nowUtc)
+        /// <param name="resumes">Nothing is staged there yet, but it goes on by itself after the restart its repairs need.</param>
+        public static void End(BatchDevice device, int exitCode, bool underway, DateTime nowUtc, bool resumes = false)
         {
+            device.Resumes = resumes;
             device.Percent = null;
             var error = device.Error ?? "";
             device.Detail = "";

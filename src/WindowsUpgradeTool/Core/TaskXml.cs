@@ -88,6 +88,57 @@ $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 ";
 
         /// <summary>
+        /// Goes on with the run a restart interrupted ('resume'). At the device: in the window, when an administrator signs in.
+        /// Unattended: as SYSTEM at startup, and hourly until then, to restart the device once its policy allows.
+        /// </summary>
+        public static string ResumeTask(string exePath, bool unattended, DateTime hourlyFromLocal) =>
+$@"<?xml version=""1.0"" encoding=""UTF-16""?>
+<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
+  <RegistrationInfo>
+    <Description>Windows Upgrade Tool: goes on with the upgrade after the restart its repairs needed. Removes itself when it does.</Description>
+  </RegistrationInfo>
+  <Triggers>{(unattended ? $@"
+    <BootTrigger>
+      <Enabled>true</Enabled>
+      <Delay>PT2M</Delay>
+    </BootTrigger>
+    <TimeTrigger>
+      <StartBoundary>{hourlyFromLocal.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}</StartBoundary>
+      <Enabled>true</Enabled>
+      <Repetition>
+        <Interval>PT1H</Interval>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+    </TimeTrigger>" : @"
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <Delay>PT30S</Delay>
+    </LogonTrigger>")}
+  </Triggers>
+  <Principals>
+    <Principal id=""Runner"">
+      {(unattended ? "<UserId>S-1-5-18</UserId>" : "<GroupId>S-1-5-32-544</GroupId>")}
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context=""Runner"">
+    <Exec>
+      <Command>{SecurityElement.Escape(exePath)}</Command>
+      <Arguments>resume</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+";
+
+        /// <summary>
         /// Runs Windows Setup as SYSTEM, on demand: SYSTEM's rights are its own, so a policy that takes rights from Administrators
         /// can't fail Setup (0x80070522), and it's how ConfigMgr and Intune run upgrades. On battery too, with no time limit, at
         /// normal priority (a task's default is below normal).

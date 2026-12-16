@@ -10,13 +10,16 @@ namespace WindowsUpgradeTool.Platform
     internal sealed class MountedIso : IDisposable
     {
         private readonly Logger _log;
+        private readonly string _assignedLetter;
         private bool _disposed;
 
-        public MountedIso(string isoPath, string root, bool mountedHere, Logger log)
+        /// <param name="assignedLetter">The letter this process gave the ISO, when Windows gave it none.</param>
+        public MountedIso(string isoPath, string root, bool mountedHere, string assignedLetter, Logger log)
         {
             IsoPath = isoPath;
             Root = root;
             MountedHere = mountedHere;
+            _assignedLetter = assignedLetter;
             _log = log;
         }
 
@@ -26,19 +29,27 @@ namespace WindowsUpgradeTool.Platform
 
         public void Dispose()
         {
-            if (_disposed || !MountedHere) return;
+            if (_disposed) return;
             _disposed = true;
             try
             {
+                if (_assignedLetter != null) MountPoints.Remove(_assignedLetter);
+                if (!MountedHere) return;
                 using (Cancellation.Recovering())
                     Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(IsoPath)} | Out-Null", _log);
                 _log.Detail("Dismounted " + IsoPath);
             }
-            catch (Exception ex) when (ex is ToolException || ex is OperationCanceledException)
+            catch (Exception ex) when (ex is ToolException || ex is OperationCanceledException || ex is System.ComponentModel.Win32Exception)
             {
                 _log?.Warn($"Couldn't dismount {IsoPath}: {ex.Message}");
             }
         }
+    }
+
+    /// <summary>Windows couldn't mount the ISO or gave it no drive letter: the device may be at fault, not the file.</summary>
+    internal sealed class MountException : ToolException
+    {
+        public MountException(string message, Exception inner = null) : base(message, inner) { }
     }
 
     /// <summary>Media opened for an upgrade: an ISO (copied local if on a share, hash-checked, mounted) or a folder.</summary>
@@ -153,6 +164,7 @@ namespace WindowsUpgradeTool.Platform
             catch (ToolException ex)
             {
                 session.Facts.LoadError = ex.Message;
+                session.Facts.MountFailed = ex is MountException;
                 log.Detail("Media: " + ex.Message);
             }
             return session;
@@ -274,25 +286,50 @@ namespace WindowsUpgradeTool.Platform
 $p = {Proc.Ps(iso)}
 $img = Get-DiskImage -ImagePath $p
 $mounted = $false
-if (-not $img.Attached) {{ $img = Mount-DiskImage -ImagePath $p -StorageType ISO -Access ReadOnly -PassThru; $mounted = $true }}
+if (-not $img.Attached) {{ Mount-DiskImage -ImagePath $p -StorageType ISO -Access ReadOnly | Out-Null; $mounted = $true; $img = Get-DiskImage -ImagePath $p }}
 $letter = $null
 for ($i = 0; $i -lt 40 -and -not $letter; $i++) {{
   $letter = (Get-Volume -DiskImage $img -ErrorAction SilentlyContinue).DriveLetter
   if (-not $letter) {{ Start-Sleep -Milliseconds 250 }}
 }}
 ""MOUNTED=$mounted""
+""DEVICE=$($img.DevicePath)""
 ""LETTER=$letter""";
-            var output = Proc.PowerShell(script, log);
+            string output;
+            try
+            {
+                output = Proc.PowerShell(script, log);
+            }
+            catch (ToolException ex)
+            {
+                throw new MountException(ex.Message, ex);
+            }
             bool mountedHere = Value(output, "MOUNTED") == "True";
             var letter = Value(output, "LETTER");
+            string assigned = null;
             if (string.IsNullOrEmpty(letter))
             {
-                if (mountedHere) Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(iso)} | Out-Null", log);
-                throw new ToolException("The ISO mounted without a drive letter (automount disabled or no free letters).");
+                var device = Value(output, "DEVICE");
+                log.Detail($"Get-Volume finds no drive letter for {iso}, mounted as {device}: asking Windows without WMI.");
+                string why = "it has no letter and none could be given";
+                try
+                {
+                    letter = MountPoints.LetterOf(device) ?? (assigned = MountPoints.Assign(device));
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    why = ex.Message;
+                }
+                if (letter == null)
+                {
+                    if (mountedHere) Proc.PowerShell($"Dismount-DiskImage -ImagePath {Proc.Ps(iso)} | Out-Null", log);
+                    throw new MountException($"The ISO is mounted as {(string.IsNullOrEmpty(device) ? "an unknown device" : device)}, but without a drive letter: {why}.");
+                }
+                if (assigned != null) log.Detail($"Windows gave {device} no drive letter; it got {assigned}: for this run.");
             }
             var root = letter + @":\";
             log.Detail($"{iso} is at {root} (mounted here: {mountedHere})");
-            return new MountedIso(iso, root, mountedHere, log);
+            return new MountedIso(iso, root, mountedHere, assigned, log);
         }
 
         public static string FindInstallImage(string root)

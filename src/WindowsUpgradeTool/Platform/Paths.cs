@@ -14,6 +14,8 @@ namespace WindowsUpgradeTool.Platform
         public static string Packages => Path.Combine(WorkDir, "Packages");
         public static string MediaCache => Path.Combine(WorkDir, "Media");
         public static string State => Path.Combine(WorkDir, "state.json");
+        /// <summary>The run a restart interrupted (ResumePlan).</summary>
+        public static string Resume => Path.Combine(WorkDir, "resume.json");
         public static string Result => Path.Combine(WorkDir, "result.json");
         public static string Readiness => Path.Combine(WorkDir, "readiness.json");
         public static string PreflightCache => Path.Combine(WorkDir, "preflight-cache.json");
@@ -32,6 +34,7 @@ namespace WindowsUpgradeTool.Platform
         public const string MediaToolFolder = "WindowsUpgradeTool";
         public const string TaskName = "WindowsUpgradeTool-Finish";
         public const string ConfirmTaskName = "WindowsUpgradeTool-Confirm";
+        public const string ResumeTaskName = "WindowsUpgradeTool-Resume";
         /// <summary>Runs Windows Setup as SYSTEM for the length of one Setup run; removed when it ends.</summary>
         public const string SetupTaskName = "WindowsUpgradeTool-Setup";
         public static string SetupTaskFolder => Path.Combine(WorkDir, "SetupTask");

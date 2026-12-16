@@ -278,7 +278,9 @@ namespace WindowsUpgradeTool.Gui
                 });
             }
             // A batch's own rows say more than its devices' last reports, until their upgrade only waits for the restart.
-            var batch = _batch?.Read(b => b.Devices.Where(d => d.State != BatchState.Ready && d.State != BatchState.Done).Select(d => new RemoteRunRow
+            var batch = _batch?.Read(b => b.Devices.Where(d => d.State != BatchState.Ready && d.State != BatchState.Done
+                                                           // Gone on after its restart, and collected since.
+                                                           && !(d.Resumes && pending.Find(d.Computer) == null)).Select(d => new RemoteRunRow
             {
                 Computer = d.Computer, Doing = d.Words, Glyph = Glyph(BatchGlyph(d.State)),
                 Action = d.State == BatchState.Upgrading ? RemoteRunRow.FollowAction

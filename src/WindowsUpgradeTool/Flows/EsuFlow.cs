@@ -13,7 +13,8 @@ namespace WindowsUpgradeTool.Flows
     /// 22H2" route: the October 2025 baseline update and ESU's preparation update when missing, the keys installed and
     /// activated, then the newest cumulative and .NET updates, with the restarts between them done by the post-upgrade stage.
     /// Keys and updates come from a built ISO's kit when there is one (/ISO, or a Windows 10 build beside the tool); otherwise
-    /// the keys are typed and the updates downloaded from the Microsoft Update Catalog.
+    /// the keys are typed and the updates downloaded from the Microsoft Update Catalog. With /NoCatalog nothing is downloaded:
+    /// the updates are the build's, and there has to be one.
     /// </summary>
     internal static class EsuFlow
     {
@@ -92,6 +93,7 @@ namespace WindowsUpgradeTool.Flows
             if (esuActive) log.Info("ESU is already active: no keys needed, only the updates.");
             Fs.EnsureSecureDir(Paths.WorkDir);
             var iso = !string.IsNullOrWhiteSpace(o.Iso) ? Path.GetFullPath(o.Iso) : KitIso();
+            if (iso == null && o.NoCatalog) throw new ToolException("There's no Windows 10 build to take the updates from, and downloading them from Microsoft is off. Choose a build, or allow the download.");
             MediaSession media = null;
             try
             {
@@ -108,7 +110,8 @@ namespace WindowsUpgradeTool.Flows
                     if (!media.Facts.EsuKeyOnMedia && !esuActive) UseTypedKeys(media, o);
                     // A build's updates are those of the month it was made: Microsoft's newer ones are downloaded, and the
                     // build still gives the keys and its settings.
-                    if (CatalogIsNewer(media, d, log))
+                    if (o.NoCatalog) log.Info("Downloading from Microsoft is off: the build's updates are used.");
+                    else if (CatalogIsNewer(media, d, log))
                     {
                         var build = media;
                         media = Download(o, d, log);

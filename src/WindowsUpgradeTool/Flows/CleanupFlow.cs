@@ -75,7 +75,8 @@ namespace WindowsUpgradeTool.Flows
             }
 
             var before = FixedVolumes();
-            bool rebootRequired = RunSteps(log, storeSteps: true, asSteps: true, out _);
+            bool rebootRequired = RunSteps(log, storeSteps: true, asSteps: true, out var completed);
+            if (completed) RepairFlow.CleanedUp(log);
             long freed = 0;
             foreach (var after in FixedVolumes())
             {

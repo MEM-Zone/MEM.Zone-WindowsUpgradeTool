@@ -136,7 +136,7 @@ namespace WindowsUpgradeTool.Flows
             if (Staged && Ui.Interactive) OfferRestart(computer, log);
             // Staged, or already past its restart: on through the restarts to the end of its updates and activation.
             if (finished && Ui.Interactive && Underway(shareWork)) code = FollowFinish(computer, shareWork, copies, log);
-            if (finished && !Underway(shareWork)) Pending.Change(p => p.Remove(computer));
+            if (finished && !Underway(shareWork) && !Resuming(shareWork)) Pending.Change(p => p.Remove(computer));
             return code;
         }
 
@@ -223,12 +223,14 @@ namespace WindowsUpgradeTool.Flows
             bool copied = finished && Gather(computer, shareWork, copies, log);
             if (copied) ReleaseRestart(shareRemote);
             // Refused because an earlier upgrade is still going on there: that one is still to be collected.
-            if (finished && !Underway(shareWork)) Pending.Change(p => p.Remove(computer));
+            bool resuming = finished && !Staged && code == ExitCode.RestartRequired && Resuming(shareWork);
+            if (resuming) Pending.Change(p => p.WaitsForRestart(computer));
+            else if (finished && !Underway(shareWork)) Pending.Change(p => p.Remove(computer));
             // /Yes (or a script) leaves the restart to the device's own policy: at once, now that its logs are here.
-            if (Staged && copied && o.Yes && !o.NoRestart) RestartByPolicy(computer, binary, log);
+            if ((Staged || resuming) && copied && o.Yes && !o.NoRestart) RestartByPolicy(computer, binary, resuming ? "resume" : "finish", log);
             if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log);
-            // The repairs before Setup asked for a restart: nothing is staged, the upgrade runs again after it.
-            else if (finished && code == ExitCode.RestartRequired && !Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log, repairs: true);
+            // The repairs before Setup asked for a restart: nothing is staged, and the device goes on with the run after it.
+            else if (finished && code == ExitCode.RestartRequired && !Staged && !o.NoRestart && !o.Yes && Ui.Interactive) OfferRestart(computer, log, repairs: true, resuming: resuming);
             if (Staged && !o.Yes && Ui.Interactive)
             {
                 code = FollowFinish(computer, shareWork, copies, log);
@@ -319,6 +321,12 @@ namespace WindowsUpgradeTool.Flows
                 Results.PublishProgress(state, state.Doing, log, place, Path.Combine(shareWork, "Logs", "WindowsUpgradeTool.log"));
                 return false;
             }
+            // Waiting for the restart its repairs need, or going on since.
+            if (Resuming(shareWork))
+            {
+                Pending.Change(p => p.Seen(device.Computer, null, DateTime.UtcNow));
+                return false;
+            }
             Gather(device.Computer, shareWork, Places(place), log, quiet: true);
             Pending.Change(p => p.Remove(device.Computer));
             return true;
@@ -380,17 +388,18 @@ namespace WindowsUpgradeTool.Flows
         private const int ServiceMarkedForDelete = 1072;
 
         /// <summary>
-        /// The device's own post-upgrade step, now instead of at its next hourly look: it restarts when no user is signed in
-        /// (or whatever the ISO's policy says), and otherwise asks its users to.
+        /// The device's own next step, now instead of at its next hourly look: it restarts when no user is signed in (or
+        /// whatever the ISO's policy says).
         /// </summary>
-        private static void RestartByPolicy(string computer, string binary, Logger log)
+        /// <param name="command">"finish" after Setup, which otherwise asks its users to restart; "resume" for the restart of its repairs.</param>
+        private static void RestartByPolicy(string computer, string binary, string command, Logger log)
         {
             var until = DateTime.UtcNow.AddMinutes(1);
             while (true)
             {
                 try
                 {
-                    using (var service = RemoteHost.Start(computer, binary, new[] { "finish", "/Yes", "/Silent" }))
+                    using (var service = RemoteHost.Start(computer, binary, new[] { command, "/Yes", "/Silent" }))
                     {
                         while (!service.Stopped() && DateTime.UtcNow < until.AddMinutes(1)) Thread.Sleep(Poll);
                         service.TryRemove(log);
@@ -551,6 +560,20 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>The device's upgrade hasn't ended: staged, restarting, or installing updates and activating.</summary>
         private static bool Underway(string shareWork) => DeviceState(shareWork) is FinishState state && !state.Terminal;
+
+        /// <summary>The device goes on with its run by itself after the restart its repairs need (resume.json).</summary>
+        private static bool Resuming(string shareWork)
+        {
+            try
+            {
+                var plan = Path.Combine(shareWork, Path.GetFileName(Paths.Resume));
+                return File.Exists(plan) && Json.ReadFile<ResumePlan>(plan).Underway(DateTime.UtcNow);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                return false;
+            }
+        }
 
         private static FinishState DeviceState(string shareWork)
         {
@@ -806,16 +829,18 @@ namespace WindowsUpgradeTool.Flows
         /// The upgrade is staged there and waits for a restart, which the device's policy holds while someone is signed in:
         /// the operator can restart it now, with a warning on the device first.
         /// </summary>
-        /// <param name="repairs">The repairs before Setup asked for it: nothing is staged, and the upgrade is started again after.</param>
-        private static void OfferRestart(string computer, Logger log, bool repairs = false)
+        /// <param name="repairs">The repairs before Setup asked for it: nothing is staged.</param>
+        /// <param name="resuming">The device goes on with the run by itself after the restart; otherwise it's started again from here.</param>
+        private static void OfferRestart(string computer, Logger log, bool repairs = false, bool resuming = false)
         {
             int minutes = RestartWarningSeconds / 60;
-            var later = repairs ? "Otherwise restart it yourself, then start the upgrade again."
+            var later = resuming ? "Otherwise the device restarts automatically when no user is signed in (checked hourly), then goes on."
+                : repairs ? "Otherwise restart it yourself, then start the upgrade again."
                 : "Otherwise the device restarts automatically when no user is signed in (checked hourly).";
             if (!Ui.Confirm($"Restart {computer} now?",
                     (repairs ? "Its repairs need a restart before the upgrade." : "Setup is ready there.") +
                     $" Signed-in users get {minutes} minutes to save their work before the restart" +
-                    (repairs ? "; start the upgrade again after it. " : " and the upgrade continues. ") + later))
+                    (resuming ? "; the device goes on by itself after it. " : repairs ? "; start the upgrade again after it. " : " and the upgrade continues. ") + later))
             {
                 log.Info(later);
                 return;

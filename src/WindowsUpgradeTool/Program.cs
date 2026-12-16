@@ -28,6 +28,11 @@ namespace WindowsUpgradeTool
             // The tool the remote service started: its window is the launcher's, which reads these events.
             if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1") Ui.Sink = new EventSink();
             var o = CommandLine.Parse(args);
+            if (o.Command == Command.Resume && o.Error == null)
+            {
+                o = Resume.Take(new Logger(LogFile(new Options { Command = Command.Upgrade }), echo: false));
+                if (o == null) return ExitCode.Ok;
+            }
             bool window = args.Length == 0 ? Environment.UserInteractive : o.Error == null && UsesWindow(o);
             if (window) return RunWindow(args.Length == 0 ? null : o);
 
@@ -73,6 +78,7 @@ namespace WindowsUpgradeTool
             }
             finally
             {
+                Resume.End(log);
                 log.Detail("Log: " + log.File);
                 if (o.Command != Command.Finish && o.Command != Command.RegisterFinish && o.Command != Command.Rollback)
                     ConsoleSink.PauseIfOwnConsole();
