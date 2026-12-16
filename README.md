@@ -59,6 +59,12 @@ With several devices, the upgrades run in parallel. The ISO is copied by BITS, t
 
 A device restarts only after its logs are copied. Windows Setup turns off locally enabled File and Printer Sharing firewall rules; the tool enables the ones that were on before the upgrade again, so it can collect the results. Rules set by Group Policy aren't affected.
 
+## Repairs and restarts
+
+The checks repair WMI and disabled services by themselves. If these or other Windows problems keep the ISO from mounting, the tool runs its full repair (disk, cleanup, component store, system files) and tries again. Repairs that worked aren't repeated by the upgrade.
+
+If a repair or Windows needs a restart, the run continues afterwards: when an administrator signs in, or at startup for remote upgrades. ConfigMgr and Intune get exit code 3010 and run the tool again. The log lists the cause of every repair, what was tried and what worked.
+
 ## Branding
 
 Set it under **Settings**: company and tool name, a logo (wide or square), an app icon, your main colour and, optionally, your dark colour, and the support contacts. The tool makes the shades it needs from your colour, each readable on the window; error, warning and success colours never change. It is stored in `branding.json` next to the tool and included in shares, USB sticks, builds and remote upgrades. **Export…** and **Import…** move it to another copy of the tool. The **About** page always shows MEM.Zone.
@@ -94,7 +100,7 @@ gh attestation verify .\WindowsUpgradeTool.exe --repo MEM-Zone/MEM.Zone-WindowsU
 The tool sends no telemetry. It connects to:
 
 - GitHub, to check for and download updates of the tool
-- Microsoft, to download Windows updates and activate Windows and ESU
+- Microsoft, to download Windows updates and activate Windows and ESU. **ESU and Updates** has a switch to install only the updates in your build; on the command line it's `esu /NoCatalog`
 - Dell, to download its firmware tool when you prepare a Dell device for Windows 11
 - devices and shares on your own network that you select
 

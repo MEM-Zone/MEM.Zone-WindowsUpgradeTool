@@ -237,7 +237,7 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     P("When Setup is ready, the card asks to restart. [Restart Now] restarts; [Not Now] leaves it for later (the upgrade finishes at the next restart). With the countdown, [Not Now] stops it."),
-                    P("A repair can also ask for a restart before the upgrade: files waiting to be replaced or a disk check need one. Restart, then choose [Upgrade Now…] again."),
+                    P("A repair, or Windows itself, can also need a restart before the upgrade. The tool opens and goes on when an administrator signs in afterwards; repairs that worked aren't repeated. After 3 days it no longer goes on."),
                     P("After the upgrade, the background stage may restart once more for updates. By default it waits until no user is signed in; IT can change that when building the ISO."),
                 },
                 Related = new[] { "restart-pending", "after-upgrade" },
@@ -248,15 +248,17 @@ namespace WindowsUpgradeTool.Core
                 Summary = "Tools for this computer, also useful without an upgrade.",
                 Blocks = new[]
                 {
-                    Steps("[Check]: runs the readiness checks. Takes seconds and changes nothing.",
+                    Steps("[Check]: runs the readiness checks. Takes seconds. If it finds WMI or a service Setup needs broken, it repairs that and checks again.",
                           "[Repair…]: fixes system files, the disk and services so an upgrade goes smoothly. Up to an hour; it may need a restart.",
                           "[Free Up Space…]: removes temporary files and caches, and says how much it freed.",
                           "[Open Log] reads what happened; [Export Logs…] saves the logs in one file for IT."),
                     Tip("When an upgrade reuses a passing check or you choose to skip checks, it applies the required fixes and preparation. Choose [Repair…] to run the full health checks and repairs on demand."),
+                    P("If Windows can't mount the ISO because the computer is at fault, [Check] and [Upgrade Now…] run the full repair first, up to an hour, and try again. When that fixes it, the upgrade doesn't repeat it."),
+                    P("The log has every repair: what was found, what was tried, and what worked or failed."),
                 },
                 Tour = new[]
                 {
-                    Stop("Device", "BtnMaintCheck", "Check: seconds, changes nothing."),
+                    Stop("Device", "BtnMaintCheck", "Check: takes seconds."),
                     Stop("Device", "BtnMaintRepair", "Repair: up to an hour, may need a restart."),
                     Stop("Device", "BtnMaintFreeUp", "Free Up Space: temporary files and caches."),
                     Stop("Device", "BtnMaintLog", "Open Log reads what happened."),
@@ -405,6 +407,7 @@ namespace WindowsUpgradeTool.Core
                           "Choose [Install ESU and Updates…]. The tool installs what's missing and activates ESU, showing each update by name.",
                           "If it asks to restart, restart; it continues afterwards automatically."),
                     P("Keys and updates come from a Windows 10 build next to the tool; updates newer than the build's are downloaded from Microsoft. Without one, the updates are downloaded from Microsoft, and you type the keys if ESU isn't active yet. [Choose Build…] picks another build."),
+                    P("Turn off [Download newer updates from Microsoft] to install only the updates in the build. The tool remembers the choice. Activating ESU still needs Microsoft's activation addresses."),
                     Tip("The page remembers its last check. It checks again after an install, an upgrade or a restart, once a day, or when you choose [Check Again]."),
                 },
                 Tour = new[]

@@ -512,7 +512,7 @@
                             AutomationProperties.Name="Check Device"/>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock Text="Check Device"/>
-                      <TextBlock Text="Takes seconds and changes nothing." Style="{StaticResource Sub}"/>
+                      <TextBlock Text="Takes seconds. Repairs WMI and disabled services if it finds them broken." Style="{StaticResource Sub}"/>
                     </StackPanel>
                   </DockPanel>
                 </Border>
@@ -1390,6 +1390,7 @@
             </Border>
             <TextBlock Text="Keys and Updates Come From" Style="{StaticResource SectionHeader}"/>
             <Border Style="{StaticResource Group}">
+              <StackPanel>
               <Border Style="{StaticResource FirstRow}" MinHeight="56">
                 <DockPanel>
                   <Button x:Name="BtnEsuSource" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Build…" Margin="12,0,0,0" Click="BtnEsuSource_Click"
@@ -1400,6 +1401,17 @@
                   </StackPanel>
                 </DockPanel>
               </Border>
+              <Border Style="{StaticResource Row}" MinHeight="44">
+                <DockPanel>
+                  <CheckBox x:Name="ChkEsuDownload" DockPanel.Dock="Right" Style="{StaticResource Switch}" Checked="EsuDownload_Changed" Unchecked="EsuDownload_Changed"
+                            AutomationProperties.Name="Download newer updates from Microsoft"/>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Download newer updates from Microsoft"/>
+                    <TextBlock Text="Off: only the updates in the build are installed." Style="{StaticResource Sub}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              </StackPanel>
             </Border>
             <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="4,8,0,0"
                        Text="Installs the October 2025 update and ESU's preparation update if they're missing, adds and activates the keys, then the newest updates. The device restarts when an update needs it and continues automatically."/>

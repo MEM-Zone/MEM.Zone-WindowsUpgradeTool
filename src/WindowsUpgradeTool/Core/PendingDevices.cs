@@ -44,6 +44,12 @@ namespace WindowsUpgradeTool.Core
             device.Name = name ?? device.Name;
         }
 
+        /// <summary>Its repairs need a restart; it goes on with the run by itself after it.</summary>
+        public void WaitsForRestart(string computer)
+        {
+            if (Find(computer) is PendingDevice device) device.Repairing = true;
+        }
+
         public void Missed(string computer)
         {
             if (Find(computer) is PendingDevice device) device.Offline = true;
@@ -67,6 +73,8 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 5)] public bool Offline { get; set; }
         /// <summary>The name it reports under, which isn't <see cref="Computer"/> when that's an address.</summary>
         [DataMember(Order = 6)] public string Name { get; set; }
+        /// <summary>Nothing is staged there yet: it goes on after the restart its repairs need.</summary>
+        [DataMember(Order = 7)] public bool Repairing { get; set; }
     }
 
     /// <summary>How a run was started, for the list of every computer.</summary>

@@ -36,6 +36,11 @@ namespace WindowsUpgradeTool.Core
         /// <summary>When the repair granted Administrators rights back: missing again later means a policy removes them.</summary>
         [DataMember(Order = 4)] public string PrivilegesGrantedUtc { get; set; }
         [DataMember(Order = 5)] public string CleanupUtc { get; set; }
+        /// <summary>When the long repair last ran because the ISO couldn't be mounted, and when that got it to mount.</summary>
+        [DataMember(Order = 6)] public string MediaRepairUtc { get; set; }
+        [DataMember(Order = 7)] public string MediaFixedUtc { get; set; }
+        /// <summary>What the run that asked for the restart had found and done, for the run that goes on after it.</summary>
+        [DataMember(Order = 8)] public List<RepairRecord> Records { get; set; }
     }
 
     /// <summary>The decisions of the device repair before Setup, apart from probing and fixing.</summary>
@@ -154,10 +159,11 @@ namespace WindowsUpgradeTool.Core
             return Parse(marker.RestartAskedBootUtc) is DateTime asked && Math.Abs((asked - bootUtc).TotalMinutes) < 2;
         }
 
+        /// <summary>The upgrade skips the long repair: it ran in the last day, and either all of it passed or it fixed what it ran for.</summary>
         public static bool RepairRecent(RepairMarker marker, DateTime nowUtc) =>
-            ScansRecent(marker, nowUtc) && Recent(marker.CleanupUtc, nowUtc);
+            (ScansRecent(marker, nowUtc) && Recent(marker.CleanupUtc, nowUtc)) || Recent(marker?.MediaFixedUtc, nowUtc);
 
-        private static bool Recent(string utc, DateTime nowUtc) => Parse(utc) is DateTime t && t <= nowUtc && nowUtc - t < TimeSpan.FromDays(1);
+        internal static bool Recent(string utc, DateTime nowUtc) => Parse(utc) is DateTime t && t <= nowUtc && nowUtc - t < TimeSpan.FromDays(1);
 
         private static DateTime? Parse(string utc) =>
             DateTime.TryParse(utc, System.Globalization.CultureInfo.InvariantCulture,

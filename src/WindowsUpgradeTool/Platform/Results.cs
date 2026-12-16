@@ -73,6 +73,7 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>How this process was started; the stages after the restarts take it from state.json instead.</summary>
         public static string HowStarted()
         {
+            if (Resume.Current?.StartedFrom is string before) return before;
             if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1") return StartedFrom.Remote;
             if (!Environment.UserInteractive) return StartedFrom.Unattended;
             if (StickResults.Here() != null) return StartedFrom.Stick;

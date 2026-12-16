@@ -46,6 +46,9 @@ namespace WindowsUpgradeTool.Flows
             {
                 try
                 {
+                    RepairFlow.NewRun();
+                    if (o.Resumed) WaitForMedia(o.Iso, log);
+                    else Resume.Clear(log);
                     preflightOptions.Lock = o.PassLock ? null : LockFile.Read();
                     preflightOptions.InProgress = UnfinishedUpgrade();
                     return Evaluate(o, preflightOptions, log);
@@ -79,6 +82,18 @@ namespace WindowsUpgradeTool.Flows
             }
             mutex.Dispose();
             return null;
+        }
+
+        /// <summary>Right after a start, the network or a stick may not be there yet.</summary>
+        private static void WaitForMedia(string iso, Logger log)
+        {
+            var until = DateTime.UtcNow.AddMinutes(10);
+            if (!File.Exists(iso) && !Directory.Exists(iso)) log.Info($"Waiting up to 10 minutes for {iso}…");
+            while (!File.Exists(iso) && !Directory.Exists(iso) && DateTime.UtcNow < until)
+            {
+                Cancellation.ThrowIfRequested();
+                System.Threading.Thread.Sleep(TimeSpan.FromSeconds(5));
+            }
         }
 
         /// <summary>state.json of an upgrade whose post-upgrade stage hasn't ended, described; null when there's none.</summary>
@@ -130,7 +145,8 @@ namespace WindowsUpgradeTool.Flows
             log.Plan(steps);
             log.Step("Open the media");
             log.Info(o.Iso);
-            using (var media = MediaAccess.Open(o.Iso, log))
+            var media = MediaAccess.Open(o.Iso, log);
+            try
             {
                 log.Step(checkStep);
                 var fingerprint = MediaAccess.Fingerprint(o.Iso, media);
@@ -143,6 +159,7 @@ namespace WindowsUpgradeTool.Flows
                 var earlier = o.Recheck != null && _lastCheck != null && _lastCheck.Holds(fingerprint, target, o.TempDrive, lastBootUtc) ? _lastCheck : null;
                 DeviceFacts device;
                 PreflightReport report;
+                var repairs = RepairFlow.Records(o, log);
                 if (o.Recheck == null && !o.SkipChecks && !o.ForceCheck && TryCachedPreflight(o, preflightOptions, media, existingCache, fingerprint, nowUtc, lastBootUtc,
                         out var cachedDevice, out var cachedReport))
                 {
@@ -162,6 +179,22 @@ namespace WindowsUpgradeTool.Flows
                         log.Info($"Checking {string.Join(", ", o.Recheck)} again; the other checks keep what the check at {earlier.CheckedUtc.ToLocalTime():HH:mm} found.");
                     else if (o.Recheck != null) log.Info("No earlier check since the last restart to build on: checking everything.");
                     device = earlier != null ? SystemProbe.Recheck(earlier.Device, groups, log) : SystemProbe.Collect(log, o.SkipChecks);
+                    var restart = RepairFindings(o, preflightOptions, checkStep, ref media, ref device, repairs, log, out bool repaired);
+                    RepairFlow.Report(repairs, log);
+                    if (repaired)
+                    {
+                        // Read again in full since, so this is a check of its own.
+                        earlier = null;
+                        nowUtc = DateTime.UtcNow;
+                        fingerprint = MediaAccess.Fingerprint(o.Iso, media);
+                    }
+                    if (restart != null)
+                    {
+                        Ui.PrintChecks(Preflight.Evaluate(device, media.Facts, preflightOptions, o.SkipChecks).Checks);
+                        return AskRestart(o, restart, media, repairs, log);
+                    }
+                    // The whole repair ran already, for the ISO: Setup only needs the settings checked once more.
+                    if (repairs.Ran) quickUpgrade = true;
                     if (!o.SkipChecks)
                         _lastCheck = new LastCheck
                         {
@@ -199,6 +232,10 @@ namespace WindowsUpgradeTool.Flows
                     log.Info(report.HasStops ? BlockedBy(report) : "Ready to upgrade.");
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
+                // Windows itself waits for a restart, and nothing else is in the way: on from here after it.
+                if (RepairRules.OnlyNeedsRestart(report) && preflightOptions.InProgress == null && Resume.Possible(o)
+                    && RepairFlow.RestartFor("Windows has changes waiting for a restart", log) is string waiting)
+                    return AskRestart(o, waiting, media, repairs, log);
                 if (!report.CanProceed)
                 {
                     // Results lists it with what blocks it, as after a check. An upgrade still going on reports for itself.
@@ -242,11 +279,86 @@ namespace WindowsUpgradeTool.Flows
 
                 switch (report.Route.Lane)
                 {
-                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, plan, log, quickUpgrade);
+                    case Lane.Iso: return IsoUpgrade(o, device, media, report, preflightOptions, plan, repairs, log, quickUpgrade);
                     case Lane.Fast: return FastLane(o, device, media, report, plan, log);
                     default: return FinishOnly(o, device, media, report, plan, log);
                 }
             }
+            finally { media.Dispose(); }
+        }
+
+        private static int AskRestart(Options o, string reason, MediaSession media, RepairLog repairs, Logger log) =>
+            RepairFlow.AskRestart(o, reason, ResultsRoot(o, media, lasting: true), media.Manifest?.UnattendedRestart, repairs, log);
+
+        /// <summary>
+        /// What the check found and the tool can repair by itself: first what takes a minute (WMI, disabled services), then,
+        /// when Windows still can't mount the ISO and the device is at fault, the whole repair the upgrade runs before Setup
+        /// anyway. The device and the ISO are read again after each. Why the device must restart first, or null.
+        /// </summary>
+        private static string RepairFindings(Options o, PreflightOptions pfo, string checkStep, ref MediaSession media, ref DeviceFacts device,
+            RepairLog repairs, Logger log, out bool repaired)
+        {
+            repaired = false;
+            if (!device.IsAdmin || device.SetupRunning || pfo.InProgress != null) return null;
+            // A launch without checks hasn't looked for what keeps the ISO from mounting.
+            if (media.Facts.MountFailed && o.SkipChecks) HealthProbe.FillRepairFacts(device, log);
+            repairs.GoneAfterRestart(device.WmiFaults, !media.Facts.MountFailed);
+            if (!media.Facts.MountFailed)
+            {
+                if (!RepairFlow.Quick(device, repairs, log)) return null;
+                repaired = true;
+                log.Step(checkStep);
+                device = SystemProbe.Collect(log, o.SkipChecks);
+                return null;
+            }
+
+            var mount = repairs.MountFailed(media.Facts.LoadError);
+            if (RepairFlow.Quick(device, repairs, log))
+            {
+                repaired = true;
+                if (Reopen(o, checkStep, mount, ref media, ref device, log)) return null;
+                // Registered again, WMI may only answer once Windows has started afresh: minutes, before an hour of repairs.
+                if (repairs.WmiMayNeedRestart && RepairFlow.RestartFor("the repair of WMI takes effect at the next start", log) is string restart)
+                {
+                    mount.Outcome = RepairOutcome.AfterRestart;
+                    return restart;
+                }
+            }
+            var report = Preflight.Evaluate(device, media.Facts, pfo, o.SkipChecks);
+            if (o.SkipRepair || !RepairFlow.WorthRepairing(report, media.Facts, device, log))
+            {
+                mount.End(false);
+                return null;
+            }
+            log.Info("Windows still can't mount the ISO, and the ISO isn't at fault: repairing Windows first. The upgrade doesn't repeat it.");
+            log.Plan(new[] { "Open the media", checkStep }.Concat(RepairFlow.Steps).ToList());
+            repaired = true;
+            if (RepairFlow.RepairForMedia(o, device, repairs, log) is string needed)
+            {
+                mount.Tried("repair Windows", true, "it finishes at the next start");
+                mount.Outcome = RepairOutcome.AfterRestart;
+                return needed;
+            }
+            mount.Tried("repair Windows", repairs.Records.All(r => r == mount || r.Outcome != RepairOutcome.NotFixed), "disk, cleanup, component store, system files");
+            if (Reopen(o, checkStep, mount, ref media, ref device, log)) RepairFlow.MediaFixed(log);
+            else mount.End(false);
+            return null;
+        }
+
+        /// <summary>The ISO and the device again, after a repair. Whether the ISO mounts now.</summary>
+        private static bool Reopen(Options o, string checkStep, RepairRecord mount, ref MediaSession media, ref DeviceFacts device, Logger log)
+        {
+            log.Step("Open the media");
+            media.Dispose();
+            media = MediaAccess.Open(o.Iso, log);
+            bool mounted = !media.Facts.MountFailed;
+            mount.Tried("mount the ISO again", mounted, mounted ? null : media.Facts.LoadError);
+            if (mounted) mount.End(true);
+            log.Step(checkStep);
+            device = SystemProbe.Collect(log, o.SkipChecks);
+            // The checks left out of this launch still decide whether WMI is at fault.
+            if (!mounted && o.SkipChecks) HealthProbe.FillRepairFacts(device, log);
+            return mounted;
         }
 
         /// <summary>"Blocked: No matching Windows image. The media is…": what to fix, not where to look for it.</summary>
@@ -464,7 +576,7 @@ namespace WindowsUpgradeTool.Flows
             var warnings = report.Checks.Count(c => c.Severity == Severity.Warn);
             if (warnings > 0) lines.Add($"Warnings: {warnings}, see the checks");
             foreach (var line in lines) log.Info(line);
-            if (o.Yes) return true;
+            if (o.Yes || o.Confirmed) return true;
             if (!Ui.Interactive)
             {
                 log.Error("Unattended run: pass /Yes to confirm.");
@@ -472,14 +584,16 @@ namespace WindowsUpgradeTool.Flows
             }
             var go = Ui.Confirm("Start the upgrade?", string.Join("\n", lines));
             if (!go) log.Info("Cancelled.");
+            o.Confirmed = go;
             return go;
         }
 
-        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, Logger log, bool quickUpgrade)
+        private static int IsoUpgrade(Options o, DeviceFacts d, MediaSession media, PreflightReport report, PreflightOptions pfo, List<PackageEntry> plan, RepairLog repairs, Logger log, bool quickUpgrade)
         {
             // Before anything is staged: a restart it needs leaves nothing behind, and the upgrade runs again after it.
             if (quickUpgrade && !o.SkipRepair) HealthProbe.FillRepairFacts(d, log);
-            if (!o.SkipRepair && RepairFlow.Repair(o, d, WinSetup.SetupRunsAsSystem(media.Root), log, quickUpgrade) is string restart) return RepairFlow.AskRestart(o, restart, log);
+            if (!o.SkipRepair && RepairFlow.Repair(o, d, WinSetup.SetupRunsAsSystem(media.Root), repairs, log, quickUpgrade) is string restart)
+                return AskRestart(o, restart, media, repairs, log);
             var key = report.SetupKey(pfo);
             bool handedOff = false;
             try

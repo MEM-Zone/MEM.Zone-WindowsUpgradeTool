@@ -15,6 +15,9 @@ namespace WindowsUpgradeTool.Platform
 
         public static void RegisterSetup(string wrapper, Logger log) => Register(Paths.SetupTaskName, TaskXml.SetupTask(Paths.Cmd, wrapper), log);
 
+        public static void RegisterResume(bool unattended, Logger log) =>
+            Register(Paths.ResumeTaskName, TaskXml.ResumeTask(Paths.ExeCopy, unattended, DateTime.Now.AddHours(1)), log);
+
         /// <summary>Starts a registered task now.</summary>
         public static void Run(string name, Logger log)
         {

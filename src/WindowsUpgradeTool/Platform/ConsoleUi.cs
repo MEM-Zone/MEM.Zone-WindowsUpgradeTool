@@ -223,7 +223,7 @@ namespace WindowsUpgradeTool.Platform
     }
 
     /// <summary>Expected, user-fixable failures: printed without a stack trace.</summary>
-    internal sealed class ToolException : Exception
+    internal class ToolException : Exception
     {
         public ToolException(string message) : base(message) { }
         public ToolException(string message, Exception inner) : base(message, inner) { }

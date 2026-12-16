@@ -91,6 +91,8 @@ if ($p) {{
             // A filtered (non-elevated) token lacks these rights anyway: only an elevated one says anything about policy.
             if (d.IsAdmin) d.MissingPrivileges = Read("privileges", log, () => MissingPrivileges(log));
             d.DisabledServices = Read("services", log, DisabledServices);
+            // Without elevation the storage classes are empty on a healthy device too.
+            if (d.IsAdmin) d.WmiFaults = WmiHealth.Faults(log);
             d.SystemPartitionFreeBytes = null;
             d.SystemPartitionEfi = null;
             Read("system partition", log, () =>
@@ -231,14 +233,15 @@ if ($p) {{
             }
         }
 
-        private static List<string> DisabledServices()
+        private static List<string> DisabledServices() =>
+            Health.RequiredServices.Select(s => s.Key).Where(name => StartValue(name) == Health.Disabled).ToList();
+
+        /// <summary>How a service starts, as the registry has it; null when it isn't installed.</summary>
+        public static int? StartValue(string service)
         {
             using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                return Health.RequiredServices.Select(s => s.Key).Where(name =>
-                {
-                    using (var key = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + name))
-                        return key?.GetValue("Start") as int? == Health.Disabled;
-                }).ToList();
+            using (var key = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + service))
+                return key?.GetValue("Start") as int?;
         }
 
         /// <summary>Present devices whose driver reports a problem; disabled ones (22) and disconnected ones (24, 45) aren't.</summary>

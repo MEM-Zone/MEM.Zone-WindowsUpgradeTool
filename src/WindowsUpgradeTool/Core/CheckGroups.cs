@@ -39,6 +39,8 @@ namespace WindowsUpgradeTool.Core
                 case "external":
                 case "drivers":
                 case "safeguard":
+                case "wmi":
+                case "mount":
                 case "profiles":
                 case "disk-health": return ProbeGroup.Health;
                 default: return ProbeGroup.Quick;

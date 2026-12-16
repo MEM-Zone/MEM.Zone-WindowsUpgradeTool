@@ -134,11 +134,12 @@ namespace WindowsUpgradeTool.Flows
             process.WaitForExit();
             int code = process.ExitCode;
             process.Dispose();
-            bool underway = Pending.Read().Find(device.Computer) != null;
+            var pending = Pending.Read().Find(device.Computer);
+            bool resumes = pending?.Repairing == true;
             lock (_gate)
             {
                 _processes.Remove(device);
-                Batch.End(device, code, underway, DateTime.UtcNow);
+                Batch.End(device, code, pending != null && !resumes, DateTime.UtcNow, resumes);
                 var line = $"{device.Computer}: {device.Words}";
                 if (device.State == BatchState.Failed) _log.Error(line);
                 else if (device.State == BatchState.Ready || device.State == BatchState.Done) _log.Success(line);

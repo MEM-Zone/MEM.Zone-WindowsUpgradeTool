@@ -15,10 +15,10 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Every id Preflight and Win11Rules emit. Each has window wording below; a test holds the list to their source.</summary>
         public static readonly string[] Ids =
         {
-            "admin", "inprogress", "lock", "os", "oslevel", "edition", "ltsc", "media", "hash", "target", "arch", "setup", "image",
+            "admin", "inprogress", "lock", "os", "oslevel", "edition", "ltsc", "media", "mount", "hash", "target", "arch", "setup", "image",
             "release", "safeguard", "lane", "esu", "prokey", "licence", "kms", "disk", "tempdrive", "reboot", "uptime", "setuprunning", "power", "bitlocker",
             "antivirus", "encryption", "privileges", "services", "leftovers", "syspart", "external", "drivers", "profiles",
-            "disk-health", "hardware", "win11",
+            "disk-health", "wmi", "hardware", "win11",
             "tpm", "tpmversion", "uefi", "securebootsupport", "secureboot", "gpt", "cpu", "ram", "storage",
         };
 
@@ -42,12 +42,12 @@ namespace WindowsUpgradeTool.Core
                     return Device(id, title, detail);
                 case "edition": case "ltsc": case "lane": case "prokey": case "licence": case "kms": case "win11":
                     return Route(id, title, detail);
-                case "media": case "hash": case "target": case "arch": case "setup": case "image": case "release": case "safeguard": case "esu":
+                case "media": case "mount": case "hash": case "target": case "arch": case "setup": case "image": case "release": case "safeguard": case "esu":
                     return Media(id, title, detail);
                 case "disk": case "tempdrive": case "reboot": case "uptime": case "bitlocker": case "antivirus": case "encryption":
                     return Setup(id, title, detail);
                 case "privileges": case "services": case "leftovers": case "syspart": case "external": case "drivers": case "profiles":
-                case "disk-health":
+                case "disk-health": case "wmi":
                     return Health(id, title, detail);
                 default:
                     return Hardware(id, severity, title, detail);
@@ -182,6 +182,9 @@ namespace WindowsUpgradeTool.Core
                 case "media":
                     return title != "Installation media not usable" ? null : Say("The installation media can't be used",
                         detail.Length == 0 || detail.StartsWith("Pass /ISO", StringComparison.Ordinal) ? "Choose a Windows ISO or media folder." : detail);
+                case "mount":
+                    return title != "Windows can't mount the ISO" ? null : Say("Windows can't open the ISO on this device",
+                        $"{detail} {Fix(CheckFix.Repair)} checks and repairs Windows, then tries again.");
                 case "hash":
                     switch (title)
                     {
@@ -333,6 +336,9 @@ namespace WindowsUpgradeTool.Core
                 case "profiles":
                     return (m = Match(detail, @"^(.*)\. Setup's migration of users can fail on them; fix them by hand\.$")) == null ? null
                         : Say(title, $"{m.Groups[1].Value}. The upgrade can fail on them; an IT admin needs to fix them first.");
+                case "wmi":
+                    return (m = Match(title, "^WMI doesn't answer for (.*)$")) == null ? null
+                        : Say($"Windows can't report on {m.Groups[1].Value}", "Its reporting service (WMI) is damaged and the automatic repair didn't fix it. The log says what was tried.");
                 case "disk-health":
                     return title != "The system disk reports problems (SMART)" ? null : Say("The system disk may fail soon", detail);
                 default:

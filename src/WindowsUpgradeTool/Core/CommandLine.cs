@@ -5,6 +5,8 @@ using System.Globalization;
 namespace WindowsUpgradeTool.Core
 {
     public enum Command { Help, Check, Scan, Upgrade, Finish, RegisterFinish, Rollback, Cleanup, PatchIso, Confirm, GoBack, Unlock, Share, Stick, BootStick, ExportLogs, PrepareWin11, UpdateBoot, WriteIso, UpdateIso, Repair, Esu, Unshare, Update,
+        /// <summary>Internal: goes on with the run a restart interrupted (resume.json); the resume task starts it.</summary>
+        Resume,
         /// <summary>The window's name for a run on another device (Options.Computer); never parsed.</summary>
         Remote }
 
@@ -83,6 +85,12 @@ namespace WindowsUpgradeTool.Core
         /// the upgrade is confirmed, so cancelling leaves it in place. No command-line switch.
         /// </summary>
         public bool PassLock { get; set; }
+        /// <summary>This run goes on after the restart its repairs needed. No command-line switch: resume.json says so.</summary>
+        public bool Resumed { get; set; }
+        /// <summary>The upgrade's confirmation was accepted, in this run or before the restart.</summary>
+        public bool Confirmed { get; set; }
+        /// <summary>The window: the device isn't restarted by itself when Setup is ready.</summary>
+        public bool HoldRestart { get; set; }
         /// <summary>update-iso /Esu: the keys typed replace the ones beside the ISO instead of adding years to them.</summary>
         public bool ReplaceKeys { get; set; }
         /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
@@ -138,11 +146,12 @@ Usage:
   WindowsUpgradeTool check|scan|upgrade ... /Computer <name>[,<name>...] [/User <DOMAIN\user>] [/AllAtOnce]
                                                                           Run it on other devices from here (see /Computer)
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
-  WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoDotNet] [/Yes] [/NoRestart]
+  WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoCatalog] [/NoDotNet] [/Yes] [/NoRestart]
                                                                           A Windows 10 22H2 device: install and activate ESU and the
                                                                           newest updates, no upgrade. Keys and updates from the build
                                                                           (/ISO, or one beside the tool); otherwise the keys are asked
-                                                                          for and the updates downloaded from Microsoft
+                                                                          for and the updates downloaded from Microsoft. Microsoft's
+                                                                          updates are used when newer, unless /NoCatalog
   WindowsUpgradeTool prepare-win11 [/Fix Tpm|SecureBoot|Gpt|All] [/BiosPassword <password>] [/Yes] [/NoRestart]
                                                                           Check the Windows 11 hardware requirements; with /Fix,
                                                                           turn on the TPM and Secure Boot and convert the disk to GPT
@@ -203,7 +212,10 @@ Usage:
                   checks the file system (chkdsk) first, runs cleanup's caches, checks and cleans the component store (DISM)
                   and checks system files (SFC). Rights a
                   policy took from Administrators are offered back to someone at the device, never with /Yes. A restart it
-                  needs ends the run (3010): run the upgrade again after it. The long scans run once a day at most.
+                  needs ends the run (3010). Started at the device, the run goes on when an administrator signs in; started
+                  with /Computer, at startup. A deployment runs the upgrade again. The long scans run once a day at most.
+                  check, scan and upgrade repair WMI and disabled services by themselves, and run the whole repair when they
+                  keep Windows from mounting the ISO. The log has each cause, what was tried and what worked.
   /Computer       check, scan, upgrade: run on that device instead, unattended as SYSTEM, and follow it here. It needs a
                   domain-joined device with its admin shares (ADMIN$, C$), File and Printer Sharing (445), this account an
                   administrator there, and an elevated prompt here. An ISO on this computer is copied to the device first
@@ -249,7 +261,7 @@ Usage:
                   it too, as in Microsoft's script. About 20 minutes more. update-boot does it later for a built ISO.
   /BootEx        boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (KB5025885), for devices
                   with Secure Boot's 2023 certificate; devices without it don't start such a stick.
-  /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only.
+  /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only. esu: only the build's updates.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
 (prepare-win11), 7 change it in the firmware settings (prepare-win11), 3010 restart required. /Computer, nothing started
@@ -434,6 +446,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                 case "scan": command = Command.Scan; return true;
                 case "upgrade": command = Command.Upgrade; return true;
                 case "finish": command = Command.Finish; return true;
+                case "resume": command = Command.Resume; return true;
                 case "register-finish": command = Command.RegisterFinish; return true;
                 case "rollback": command = Command.Rollback; return true;
                 case "cleanup": command = Command.Cleanup; return true;

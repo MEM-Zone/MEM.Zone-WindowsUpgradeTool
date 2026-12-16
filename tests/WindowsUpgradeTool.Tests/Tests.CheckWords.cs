@@ -67,6 +67,8 @@ namespace WindowsUpgradeTool.Tests
             // Media.
             Add(Device(), null);
             Add(Device(), new MediaFacts { LoadError = "The file isn't an ISO." });
+            Add(Device(), new MediaFacts { LoadError = @"The ISO is mounted as \\.\CDROM1, but without a drive letter: Access is denied.", MountFailed = true });
+            Add(Tweaked(d => d.WmiFaults = new List<WmiFault> { new WmiFault { Part = "storage", Namespace = "root", Error = "MSFT_Disk is empty" } }), Media());
             Add(Device(), TweakedMedia(m => m.ManifestSummary = "19045.6575, built 2026-11-18T10:00:00Z, 3 updates"));
             Add(Device(), TweakedMedia(m => m.HashMatches = false));
             Add(Device(), TweakedMedia(m => { m.HashMatches = null; m.IsFolder = true; }));

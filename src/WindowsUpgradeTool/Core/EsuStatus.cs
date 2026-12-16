@@ -53,6 +53,10 @@ namespace WindowsUpgradeTool.Core
         /// </summary>
         public static bool UpToDate(int deviceUbr, int newestUbr, bool listed) => listed || (newestUbr > 0 && deviceUbr >= newestUbr);
 
+        /// <summary>The newest cumulative update a build brings, from its manifest; null for a manifest that doesn't list it.</summary>
+        public static PackageEntry NewestIn(MediaManifest build) =>
+            build?.EsuUpdates?.Where(u => u.Role == PackageRoles.LatestLcu).OrderByDescending(u => u.Ubr).FirstOrDefault();
+
         /// <summary>"Year 2", "Years 1 and 2".</summary>
         public static string Years(IList<int> years) => years.Count == 1 ? $"Year {years[0]}" : $"Years {string.Join(" and ", years)}";
 

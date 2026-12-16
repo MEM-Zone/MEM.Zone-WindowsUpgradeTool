@@ -108,6 +108,8 @@ namespace WindowsUpgradeTool.Gui
         private int _stepPeak;
         /// <summary>The command running, or the last one that ran.</summary>
         private Command _runCommand;
+        /// <summary>Its options: the upgrade's sheet notes the operator's choices there, for a run that goes on after a restart.</summary>
+        private Options _runOptions;
         /// <summary>The current step's parts, when its flow counted them; null: each DISM run has its own bar.</summary>
         private StepParts _parts;
         /// <summary>When the running DISM last showed activity; null when none runs.</summary>
@@ -168,6 +170,7 @@ namespace WindowsUpgradeTool.Gui
             InitResults();
             InitRemote();
             InitSettings();
+            InitEsu();
             if (Enum.TryParse(_settings.Page, out Page remembered) && remembered != Page.BuildRunning && remembered != Page.DeviceDetail)
                 _page = remembered;
             if (launch != null) Prefill(launch);
@@ -406,7 +409,7 @@ namespace WindowsUpgradeTool.Gui
                     Start(new Options { Command = Command.Cleanup });
                     break;
                 case Command.Repair:
-                    Start(new Options { Command = Command.Repair, ForceCheck = _launch.ForceCheck, TempDrive = _launch.TempDrive, Yes = _launch.Yes, NoRestart = _launch.NoRestart });
+                    Start(new Options { Command = Command.Repair, ForceCheck = _launch.ForceCheck, TempDrive = _launch.TempDrive, Yes = _launch.Yes, NoRestart = _launch.NoRestart, Resumed = _launch.Resumed });
                     break;
                 case Command.PatchIso:
                     RunBuild(_launch.FromMicrosoft, _launch);
@@ -452,6 +455,7 @@ namespace WindowsUpgradeTool.Gui
             _runWatching = o.WatchRemote;
             _runElsewhere = o.Computer != null;
             _runIgnoredChecks = o.IgnoreFailedChecks;
+            _runOptions = o;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
             if (IsDeviceCommand(shown) && o.Computer == null && !o.WatchRemote) ClearRestart();
@@ -509,8 +513,9 @@ namespace WindowsUpgradeTool.Gui
                 SetBusy(false);
                 log.Detail("Log: " + log.File);
                 _stoppedStep = ExitCode == Core.ExitCode.Ok || ExitCode == Core.ExitCode.RestartRequired ? null : lastStep;
-                // An upgrade's 3010 from the repair before Setup: nothing was staged, the upgrade runs again after the restart.
-                _repairRestart = shown == Command.Upgrade && ExitCode == Core.ExitCode.RestartRequired && Flows.RepairFlow.Steps.Contains(lastStep);
+                // A 3010 from the repairs: nothing was staged, and the run goes on after the restart.
+                _repairRestart = shown != Command.Remote && ExitCode == Core.ExitCode.RestartRequired && Flows.RepairFlow.RestartAsked
+                                 && (shown == Command.Upgrade || shown == Command.Check || shown == Command.Scan || shown == Command.Repair);
                 RefreshSteps();
                 if (o.WatchRemote && o.Computer == null && ExitCode == Core.ExitCode.Cancelled) _watchHereStopped = true;
                 ShowOutcome(shown, ExitCode);
@@ -537,7 +542,7 @@ namespace WindowsUpgradeTool.Gui
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
                          BtnCheckOnly, ChkSkipChecks, LstIssues, PnlRemote, BtnRemoveShare, BtnAddResults, BtnChangeLocation, BtnDeviceWatch, BtnUpdate, BtnUpdateRestart, BtnSaveLogs, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
-                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource,
+                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource, ChkEsuDownload,
                      })
                 element.IsEnabled = !busy;
             // The other pages' own content, inside their scroll viewers.
@@ -578,6 +583,11 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
+        /// <summary>What happens after the restart the repairs need.</summary>
+        private string RepairRestartText(Command command) =>
+            "The repairs need a restart" + (command == Command.Upgrade ? "; the upgrade hasn't started. " : ". ")
+            + (Flows.RepairFlow.Resumes ? "The tool opens and goes on when an administrator signs in." : "Open the tool again afterwards.");
+
         /// <summary>The card says how the run ended, in a glyph and words, until it's dismissed or the next run starts.</summary>
         private void ShowOutcome(Command command, int exitCode)
         {
@@ -597,7 +607,7 @@ namespace WindowsUpgradeTool.Gui
                     // The repair before Setup stopped the upgrade for a restart: nothing was staged yet.
                     if (_repairRestart)
                     {
-                        glyph = "GlyphAction"; title = "Restart, then upgrade again"; detail = "The repairs before Setup need a restart; the upgrade hasn't started.";
+                        glyph = "GlyphAction"; title = "Restart to continue"; detail = RepairRestartText(command);
                     }
                     else if (command == Command.Remote && Flows.RemoteFlow.LostContact)
                     {
@@ -610,7 +620,7 @@ namespace WindowsUpgradeTool.Gui
                     }
                     else if (command == Command.Remote)
                     {
-                        glyph = "GlyphAction"; title = "The device needs a restart"; detail = "Its repairs need a restart first. Restart it, then start the upgrade again.";
+                        glyph = "GlyphAction"; title = "The device needs a restart"; detail = "Its repairs need a restart first. " + (_lastProblem ?? "");
                     }
                     else
                     {
@@ -786,10 +796,10 @@ namespace WindowsUpgradeTool.Gui
                 ShowLocalSections(true);
                 LoadResults();
             }
-            // Free Up Space from a failed check: what failed is checked again, the rest kept.
-            var recheck = _recheckAfterCleanup;
-            _recheckAfterCleanup = null;
-            if (command == Command.Cleanup && recheck != null && (exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired))
+            // Free Up Space or Repair from a failed check: what failed is checked again, the rest kept.
+            var recheck = _recheckAfter;
+            _recheckAfter = null;
+            if ((command == Command.Cleanup || (command == Command.Repair && !_repairRestart)) && recheck != null && (exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired))
                 Dispatcher.BeginInvoke(new Action(() => CheckFailedAgain(recheck)));
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
             // update-iso, patch-iso, or write-iso changed or replaced the built ISO: ESU updates check runs again.

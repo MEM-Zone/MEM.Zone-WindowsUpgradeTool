@@ -130,6 +130,8 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Drives on USB disks, by letter, other than the one the tool or its media runs from.</summary>
         public List<string> ExternalDrives { get; set; }
         public List<string> ProfileProblems { get; set; }
+        /// <summary>Parts of WMI that don't answer (WmiParts).</summary>
+        public List<WmiFault> WmiFaults { get; set; }
         /// <summary>Required services (Health.RequiredServices) set to Disabled.</summary>
         public List<string> DisabledServices { get; set; }
         public long? SystemPartitionFreeBytes { get; set; }
@@ -157,6 +159,8 @@ namespace WindowsUpgradeTool.Core
         public string SourcePath { get; set; }
         public bool IsFolder { get; set; }
         public string LoadError { get; set; }
+        /// <summary>LoadError is Windows' failure to mount the ISO, which can be the device's fault and not the file's.</summary>
+        public bool MountFailed { get; set; }
         public bool ManifestFound { get; set; }
         public bool? HashMatches { get; set; }
         public string ManifestSummary { get; set; }

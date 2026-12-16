@@ -23,8 +23,8 @@ namespace WindowsUpgradeTool.Gui
         private PrereqFix _pendingFix;
         /// <summary>The running (or last) upgrade ignored failed checks.</summary>
         private bool _runIgnoredChecks;
-        /// <summary>Free Up Space started from a failed check: what failed is checked again when it's done.</summary>
-        private List<string> _recheckAfterCleanup;
+        /// <summary>Free Up Space or Repair started from a failed check: what failed is checked again when it's done.</summary>
+        private List<string> _recheckAfter;
         private string _mediaWin10;
         private string _mediaWin11;
         // What ShowScan last got, kept for switching the target.
@@ -84,6 +84,7 @@ namespace WindowsUpgradeTool.Gui
             if (o.Iso != null) SetMedia(o.Iso);
             if (_needsProKey && o.ProKey != null) PwdProKey.Password = o.ProKey;
             _tempDrive = o.TempDrive;
+            if (o.Resumed) _restartWhenReady = !o.HoldRestart;
             ChkSkipChecks.IsChecked = o.Command == Command.Upgrade && o.SkipChecks;
         }
 
@@ -244,8 +245,15 @@ namespace WindowsUpgradeTool.Gui
             if (_restarting)
             {
                 title = "Restarting…";
-                text = "Windows restarts in a few seconds; the upgrade finishes during the restart. " + RestartWords.UpgradeTakes;
+                text = _repairRestart ? "Windows restarts in a few seconds. " + RepairRestartText(Command.Upgrade)
+                    : "Windows restarts in a few seconds; the upgrade finishes during the restart. " + RestartWords.UpgradeTakes;
                 tile = HeroGreen;
+            }
+            else if (restart && _repairRestart)
+            {
+                title = _restartTimer.IsEnabled ? $"Restarting in 0:{_restartSecondsLeft:00}" : "Restart to continue the upgrade";
+                text = RepairRestartText(Command.Upgrade);
+                tile = HeroOrange;
             }
             else if (restart)
             {
@@ -373,7 +381,8 @@ namespace WindowsUpgradeTool.Gui
                 // flow's own offer (not /NoRestart) both say so.
                 bool offered = _restartReason != null;
                 _restartReason = _restartReason ?? (_repairRestart ? Flows.RepairFlow.RestartReason : "finish the upgrade");
-                if (offered && _restartWhenReady)
+                // Before the sheet was seen nobody chose that: the main card waits for a click.
+                if (offered && _restartWhenReady && _runOptions.Confirmed)
                 {
                     _restartSecondsLeft = 60;
                     // The countdown must be seen: Show Me steps aside.
@@ -655,17 +664,22 @@ namespace WindowsUpgradeTool.Gui
                     "Runs Disk Cleanup's safe set (temporary files, update leftovers, error reports), checks and repairs the Windows component store and cleans it up. It can take 30 minutes or more. The previous Windows, when one is kept, isn't touched.",
                     "Free Up Space", glyph: Glyph("GlyphInfo")))
                 return;
-            _recheckAfterCleanup = recheckAfter;
+            _recheckAfter = recheckAfter;
             Start(new Options { Command = Command.Cleanup });
         }
 
-        private void BtnRepair_Click(object sender, RoutedEventArgs e)
+        private void BtnRepair_Click(object sender, RoutedEventArgs e) => RepairWindows(null);
+
+        /// <param name="recheckAfter">From a failed check: these are checked again when it's done.</param>
+        private void RepairWindows(List<string> recheckAfter)
         {
-            if (SheetWindow.Ask(this, "Repair Windows now?",
+            if (!SheetWindow.Ask(this, "Repair Windows now?",
                     "Checks and repairs system files, disk, WMI and services again, even if a previous repair succeeded. " +
                     "Up to an hour; it may need a restart. Nothing is upgraded.",
                     "Repair", glyph: Glyph("GlyphInfo")))
-                Start(new Options { Command = Command.Repair, ForceCheck = true });
+                return;
+            _recheckAfter = recheckAfter;
+            Start(new Options { Command = Command.Repair, ForceCheck = true });
         }
 
         private void BtnIso_Click(object sender, RoutedEventArgs e) => ChooseMedia();
@@ -699,6 +713,7 @@ namespace WindowsUpgradeTool.Gui
                 case CheckFix.Restart: RestartNow(); break;
                 case CheckFix.CheckAgain: CheckFailedAgain(FailedChecks()); break;
                 case CheckFix.ChooseMedia: BtnIso_Click(sender, e); break;
+                case CheckFix.Repair: RepairWindows(FailedChecks()); break;
                 case CheckFix.EnterKey: PwdProKey.Focus(); break;
                 // The drive came from the command line and won't do: the upgrade picks one itself.
                 case CheckFix.ChooseTempDrive: _tempDrive = null; CheckFailedAgain(FailedChecks()); break;
@@ -712,12 +727,16 @@ namespace WindowsUpgradeTool.Gui
 
         private void RestartNow()
         {
-            if (!SheetWindow.Ask(this, "Restart this device now?", "Pending changes finish during the restart. Save your work first.", "Restart",
+            if (!SheetWindow.Ask(this, "Restart this device now?", "Pending changes finish during the restart. The tool opens and checks again when you sign in. Save your work first.", "Restart",
                     glyph: Glyph("GlyphWarning")))
                 return;
             try
             {
-                Tasks.Restart(new Logger(Program.LogFile(new Options { Command = Command.Check })), 15, "finish pending changes before the upgrade");
+                var log = new Logger(Program.LogFile(new Options { Command = Command.Check }));
+                const string reason = "finish pending changes before the upgrade";
+                var check = new Options { Command = Command.Check, Iso = _media, Target = _win11 ? Target.Win11 : Target.Win10, TempDrive = _tempDrive, ReflectDrivers = _reflectDrivers };
+                if (_media != null) Resume.Save(check, reason, null, null, log);
+                Tasks.Restart(log, 15, reason);
             }
             catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -734,7 +753,8 @@ namespace WindowsUpgradeTool.Gui
         {
             // Choosing the media is the next step, not an error: the run goes on with what was chosen.
             if (_media == null && !ChooseMedia()) return;
-            if (!File.Exists(_media) && !Directory.Exists(_media))
+            // Going on right after a restart, the flow waits for the network or the stick.
+            if (launch?.Resumed != true && !File.Exists(_media) && !Directory.Exists(_media))
             {
                 Problem("Media not found", _media);
                 return;
@@ -754,7 +774,7 @@ namespace WindowsUpgradeTool.Gui
                 TempDrive = _tempDrive,
                 IgnoreWarnings = ignoreWarnings || launch?.IgnoreWarnings == true,
                 SkipRepair = launch?.SkipRepair == true,
-                PassLock = passLock,
+                PassLock = passLock || launch?.PassLock == true,
                 ForceCheck = forceCheck || launch?.ForceCheck == true,
                 Recheck = recheck,
                 IgnoreFailedChecks = ignoreFailedChecks || launch?.IgnoreFailedChecks == true,
@@ -763,6 +783,10 @@ namespace WindowsUpgradeTool.Gui
                 Target = _win11 ? Target.Win11 : Target.Win10,
                 Yes = launch?.Yes == true,
                 NoRestart = launch?.NoRestart == true,
+                Resumed = launch?.Resumed == true,
+                Confirmed = launch?.Confirmed == true,
+                HoldRestart = launch?.HoldRestart == true,
+                ResultShare = launch?.Resumed == true ? launch.ResultShare : null,
             });
         }
 
@@ -938,7 +962,11 @@ namespace WindowsUpgradeTool.Gui
             bool go = SheetWindow.Ask(this, $"Upgrade {Environment.MachineName} to Windows {TargetName}?",
                 "Nothing changes until you choose Upgrade. Updates and activation follow automatically.",
                 "Upgrade", body: new StackPanel { Children = { SheetWindow.Facts(summary), backup, disclosure, technical, restart, warning } });
-            if (go) _restartWhenReady = restart.IsChecked == true;
+            if (go)
+            {
+                _restartWhenReady = restart.IsChecked == true;
+                _runOptions.HoldRestart = !_restartWhenReady;
+            }
             return go;
         }
     }
