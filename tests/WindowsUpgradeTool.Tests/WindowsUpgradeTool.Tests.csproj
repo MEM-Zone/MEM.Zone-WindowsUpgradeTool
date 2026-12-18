@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Compile Include="../../src/WindowsUpgradeTool/Core/**/*.cs" Link="Core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/WindowsUpgradeTool/Platform/SetupLeftovers.cs" Link="Platform/SetupLeftovers.cs" />
     <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
