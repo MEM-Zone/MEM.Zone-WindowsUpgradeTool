@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.45.1] - 2026-12-18
+
+### Fixed
+
+- Repair Windows now continues when Windows denies permission to change file attributes while removing an earlier upgrade attempt's files.
+
 ## [3.45.0] - 2026-12-16
 
 ### Added

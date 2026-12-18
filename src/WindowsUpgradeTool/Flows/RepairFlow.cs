@@ -383,37 +383,10 @@ namespace WindowsUpgradeTool.Flows
                     int kept = WinSetup.CopySetupLogs(dir, earlier, DateTime.MinValue, log);
                     if (kept > 0) record.Tried($"keep its {kept} Setup log file(s) in {earlier}", true);
                 }
-                try
-                {
-                    DeleteTree(new DirectoryInfo(dir));
-                    record.End(record.Tried("remove the folder", true));
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    record.End(record.Tried("remove the folder", false, ex.Message + "; Disk Cleanup's Temporary Setup Files tries next"));
-                }
+                var failure = SetupLeftovers.Remove(new DirectoryInfo(dir));
+                record.End(record.Tried("remove the folder", failure == null,
+                    failure == null ? null : failure + "; Disk Cleanup's Temporary Setup Files tries next"));
             }
-        }
-
-        /// <summary>
-        /// A folder and what's in it. Links inside are removed, never followed: an applied image's junctions point at this
-        /// Windows's own folders (C:\Users).
-        /// </summary>
-        private static void DeleteTree(DirectoryInfo dir)
-        {
-            foreach (var entry in dir.EnumerateFileSystemInfos())
-            {
-                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    entry.Delete();
-                    continue;
-                }
-                entry.Attributes = FileAttributes.Normal;
-                if (entry is DirectoryInfo sub) DeleteTree(sub);
-                else entry.Delete();
-            }
-            dir.Attributes = FileAttributes.Directory;
-            dir.Delete();
         }
 
         /// <summary>
