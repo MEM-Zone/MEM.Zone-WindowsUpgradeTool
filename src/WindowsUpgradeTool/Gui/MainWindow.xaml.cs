@@ -284,7 +284,6 @@ namespace WindowsUpgradeTool.Gui
                 : page == Page.About ? NavAbout
                 : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults
                 : page == Page.Esu ? NavEsu : NavBuild;
-            if (page == Page.Settings || page == Page.About) TglSidebarMore.IsChecked = true;
             if (nav.IsChecked != true) nav.IsChecked = true;
             if (page == Page.Device && SegHere.IsChecked != true) SegHere.IsChecked = true;
             if (page == Page.Remote && SegThere.IsChecked != true) SegThere.IsChecked = true;
@@ -336,15 +335,6 @@ namespace WindowsUpgradeTool.Gui
 
         private void SyncRunCard() =>
             RunCard.Visibility = Show(_runCardShown && ((_page != Page.About && _page != Page.Settings) || (_page == Page.About && _runCommand == Command.Update)));
-
-        private void TglSidebarMore_Changed(object sender, RoutedEventArgs e)
-        {
-            PnlSidebarMore.Visibility = Show(TglSidebarMore.IsChecked == true);
-            SyncSidebarMoreBadge();
-        }
-
-        private void SyncSidebarMoreBadge() =>
-            PillMoreUpdate.Visibility = Show(PillUpdate.Visibility == Visibility.Visible && TglSidebarMore.IsChecked != true);
 
         /// <summary>
         /// Results' attention count, wherever the results code writes it: a pill when there is one, and in the item's
@@ -651,6 +641,14 @@ namespace WindowsUpgradeTool.Gui
                         detail = Flows.RemoteFlow.NeedsRestart
                             ? "Setup is ready. Click Restart Now to restart the device and continue."
                             : "Setup is ready. The upgrade continues after the device restarts.";
+                    }
+                    else if (command == Command.Remote && Flows.RemoteFlow.RestartSent)
+                    {
+                        glyph = "GlyphPassed";
+                        title = $"{Flows.RemoteFlow.Computer ?? "The device"} is restarting";
+                        detail = Flows.RemoteFlow.RestartResumes
+                            ? "Signed-in users get 2 minutes to save their work. The upgrade continues automatically after the restart."
+                            : "Signed-in users get 2 minutes to save their work. Run the upgrade again after the restart.";
                     }
                     else if (command == Command.Remote)
                     {

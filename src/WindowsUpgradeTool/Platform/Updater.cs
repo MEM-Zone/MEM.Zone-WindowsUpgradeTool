@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.Cache;
 using System.Text;
 using WindowsUpgradeTool.Core;
 
@@ -178,6 +179,8 @@ namespace WindowsUpgradeTool.Platform
             request.UserAgent = Updates.Product;
             request.Timeout = 20000;
             request.ReadWriteTimeout = 60000;
+            request.CachePolicy = new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
+            request.Headers[HttpRequestHeader.CacheControl] = "no-cache";
             using (var response = (HttpWebResponse)request.GetResponse())
             using (var input = response.GetResponseStream())
             {

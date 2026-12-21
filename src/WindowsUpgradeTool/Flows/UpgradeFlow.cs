@@ -111,9 +111,9 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        /// <summary>Where this device reports: /ResultShare (a remote run passes the launcher's), else the ISO's, else beside the tool.</summary>
+        /// <summary>Where this device reports: /NoResultShare turns reporting off; else /ResultShare (a remote run passes the launcher's), else the ISO's, else beside the tool.</summary>
         private static string ResultsRoot(Options o, MediaSession media, bool lasting = false) =>
-            !string.IsNullOrWhiteSpace(o.ResultShare) ? o.ResultShare : Results.Root(media.Manifest, lasting);
+            o.NoResultShare ? null : !string.IsNullOrWhiteSpace(o.ResultShare) ? o.ResultShare : Results.Root(media.Manifest, lasting);
 
         /// <summary>The window runs checks in its own process: its last full check, which a check of one row builds on.</summary>
         private static LastCheck _lastCheck;

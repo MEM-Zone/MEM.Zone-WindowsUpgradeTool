@@ -221,20 +221,21 @@ namespace WindowsUpgradeTool.Core
         [DataMember(Order = 25)] public bool PassLock { get; set; }
         /// <summary>How many restarts this run has needed, with this one.</summary>
         [DataMember(Order = 26)] public int Restarts { get; set; } = 1;
+        [DataMember(Order = 27)] public bool NoResultShare { get; set; }
 
         public static ResumePlan From(Options o, string reason, bool unattended, DateTime nowUtc, DateTime bootUtc) => new ResumePlan
         {
             Command = o.Command.ToString(), SavedUtc = FinishPlanner.FormatUtc(nowUtc), BootUtc = FinishPlanner.FormatUtc(bootUtc), Reason = reason,
             Unattended = unattended, Iso = o.Iso, Target = o.Target?.ToString(), TempDrive = o.TempDrive, ReflectDrivers = o.ReflectDrivers,
             IgnoreWarnings = o.IgnoreWarnings, IgnoreFailedChecks = o.IgnoreFailedChecks, SkipChecks = o.SkipChecks, SkipRepair = o.SkipRepair,
-            Yes = o.Yes, Silent = o.Silent, NoRestart = o.NoRestart, Confirmed = o.Confirmed, HoldRestart = o.HoldRestart, PassLock = o.PassLock,
+            Yes = o.Yes, Silent = o.Silent, NoRestart = o.NoRestart, NoResultShare = o.NoResultShare, Confirmed = o.Confirmed, HoldRestart = o.HoldRestart, PassLock = o.PassLock,
         };
 
         public Options ToOptions() => new Options
         {
             Command = (Command)Enum.Parse(typeof(Command), Command), Resumed = true, Iso = Iso, Target = Target == null ? (Target?)null : Targets.FromStored(Target),
             TempDrive = TempDrive, ReflectDrivers = ReflectDrivers, IgnoreWarnings = IgnoreWarnings, IgnoreFailedChecks = IgnoreFailedChecks,
-            SkipChecks = SkipChecks, SkipRepair = SkipRepair, Yes = Yes, Silent = Silent, NoRestart = NoRestart, ResultShare = ResultShare,
+            SkipChecks = SkipChecks, SkipRepair = SkipRepair, Yes = Yes, Silent = Silent, NoRestart = NoRestart, ResultShare = ResultShare, NoResultShare = NoResultShare,
             Confirmed = Confirmed, HoldRestart = HoldRestart, PassLock = PassLock,
         };
 

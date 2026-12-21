@@ -17,6 +17,7 @@ namespace WindowsUpgradeTool.Core
         public const string ServiceName = "WindowsUpgradeToolRemote";
         public const string ServiceVerb = "remote-service";
         public const string RestartVerb = "remote-restart";
+        public const string RestartScheduledMarker = "Remote restart scheduled.";
         /// <summary>Under the device's ProgramData\WindowsUpgradeTool: the tool's copy, its console output and exit code.</summary>
         public const string Folder = "Remote";
         public const string OutputFile = "run.log";
@@ -54,6 +55,17 @@ namespace WindowsUpgradeTool.Core
         /// <summary>How many batches of <see cref="Batch.MaxDevices"/> devices <paramref name="devices"/> take.</summary>
         public static int BatchCount(int devices) => devices <= 0 ? 0 : (devices + Batch.MaxDevices - 1) / Batch.MaxDevices;
 
+        /// <summary>True when <paramref name="computer"/> refers to localhost or <paramref name="thisComputer"/>.</summary>
+        public static bool IsThisComputer(string computer, string thisComputer)
+        {
+            var name = Computer(computer);
+            if (name == null) return false;
+            var shortName = name.Split('.')[0];
+            var self = (thisComputer ?? "").Split('.')[0];
+            return shortName.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || (self.Length > 0 && shortName.Equals(self, StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>Why the run can't go to the device, or null.</summary>
         public static string Problem(Options o, string thisComputer)
         {
@@ -64,8 +76,7 @@ namespace WindowsUpgradeTool.Core
             foreach (var computer in computers)
             {
                 if (Computer(computer) == null) return $"'{computer}' isn't a computer name.";
-                var shortName = computer.Split('.')[0];
-                if (shortName.Equals("localhost", StringComparison.OrdinalIgnoreCase) || shortName.Equals(thisComputer, StringComparison.OrdinalIgnoreCase))
+                if (IsThisComputer(computer, thisComputer))
                     return $"{computer} is this computer: upgrade it without /Computer, or on This Device in the window.";
             }
             if (string.IsNullOrWhiteSpace(o.Iso)) return "Choose the ISO.";
@@ -103,6 +114,22 @@ namespace WindowsUpgradeTool.Core
             path != null && path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal)
             && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
 
+        /// <summary>
+        /// True when <paramref name="share"/> is another computer's own ad-hoc tool share (\\OTHERPC\WindowsUpgradeTool$\...)
+        /// and the tool wasn't started from that share: copying an ISO from another operator's PC mustn't send this operator's
+        /// remote results back to their computer.
+        /// </summary>
+        public static bool IsOtherOperatorShare(string share, string thisComputer, string runningExe)
+        {
+            if (!IsShare(share)) return false;
+            var parts = share.TrimStart('\\').Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) return false;
+            if (!parts[1].Equals("WindowsUpgradeTool$", StringComparison.OrdinalIgnoreCase)) return false;
+            if (IsThisComputer(parts[0], thisComputer)) return false;
+            if (!string.IsNullOrWhiteSpace(runningExe) && runningExe.StartsWith($@"\\{parts[0]}\{parts[1]}\", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+
         /// <summary>The command the device runs: unattended, no window, everything else as given here.</summary>
         /// <param name="deviceIso">Where the device finds the ISO when it was copied there; else /ISO as given.</param>
         public static List<string> DeviceArgs(Options o, string deviceIso = null)
@@ -112,8 +139,10 @@ namespace WindowsUpgradeTool.Core
             if (!string.IsNullOrEmpty(o.ProKey)) args.AddRange(new[] { "/ProKey", o.ProKey });
             if (!string.IsNullOrEmpty(o.TempDrive)) args.AddRange(new[] { "/TempDrive", o.TempDrive });
             if (!string.IsNullOrEmpty(o.ReflectDrivers)) args.AddRange(new[] { "/ReflectDrivers", o.ReflectDrivers });
-            // A folder of the launcher's means nothing to the device: the launcher fetches into it.
+            // A folder of the launcher's means nothing to the device: the launcher fetches into it, and the device mustn't
+            // fall back to another operator's result share left in the ISO's manifest.
             if (IsShare(o.ResultShare)) args.AddRange(new[] { "/ResultShare", o.ResultShare });
+            else args.Add("/NoResultShare");
             if (o.IgnoreWarnings) args.Add("/IgnoreWarnings");
             if (o.SkipChecks) args.Add("/SkipChecks");
             if (o.ForceCheck) args.Add("/ForceCheck");
@@ -128,6 +157,7 @@ namespace WindowsUpgradeTool.Core
         public static List<string> LauncherArgs(Options o, string computer)
         {
             var args = DeviceArgs(o);
+            if (!o.NoResultShare) args.Remove("/NoResultShare");
             args.AddRange(new[] { "/Computer", computer });
             if (!string.IsNullOrEmpty(o.RemoteUser)) args.AddRange(new[] { "/User", o.RemoteUser });
             // Unlike a device, this process can use a folder of this computer.

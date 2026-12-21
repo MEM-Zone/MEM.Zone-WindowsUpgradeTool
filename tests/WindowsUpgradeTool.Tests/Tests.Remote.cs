@@ -29,7 +29,7 @@ namespace WindowsUpgradeTool.Tests
             var o = CommandLine.Parse(new[] { "upgrade", "/ISO", @"\\srv\deploy\w11.iso", "/Target", "Win11", "/ProKey", "QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT",
                 "/SkipChecks", "/IgnoreFailedChecks", "/NoRestart", "/Computer", "PC01" });
             var args = RemoteRun.DeviceArgs(o);
-            Assert.Equal(@"upgrade /ISO \\srv\deploy\w11.iso /Target Win11 /ProKey QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT /SkipChecks /IgnoreFailedChecks /NoRestart /Yes /Silent",
+            Assert.Equal(@"upgrade /ISO \\srv\deploy\w11.iso /Target Win11 /ProKey QQQQQ-WWWWW-EEEEE-RRRRR-TTTTT /NoResultShare /SkipChecks /IgnoreFailedChecks /NoRestart /Yes /Silent",
                 string.Join(" ", args));
             Assert.True(!args.Contains("/Computer"), "the device runs it itself");
             Assert.Equal(@"C:\ProgramData\WindowsUpgradeTool\Media\w11.iso", RemoteRun.DeviceArgs(o, @"C:\ProgramData\WindowsUpgradeTool\Media\w11.iso")[2],
@@ -116,6 +116,13 @@ namespace WindowsUpgradeTool.Tests
 
             Assert.Equal(null, CommandLine.Validate(new Options { Command = Command.Remote, RestartRemote = true, Computer = "PC01" }),
                 "remote restart allowed without /ISO");
+            Assert.True(RemoteRun.IsThisComputer("localhost", "ADMIN01"), "localhost is this computer");
+            Assert.True(RemoteRun.IsThisComputer("ADMIN01.corp.local", "ADMIN01"), "FQDN matching short name is this computer");
+            Assert.True(!RemoteRun.IsThisComputer("PC01", "ADMIN01"), "other computer is not this computer");
+            Assert.True(CommandLine.Validate(new Options { Command = Command.Remote, RestartRemote = true, Computer = "localhost" }) != null,
+                "remote restart rejects localhost");
+            Assert.True(CommandLine.Validate(new Options { Command = Command.Remote, RestartRemote = true, Computer = Environment.MachineName }) != null,
+                "remote restart rejects this computer by name");
         }
 
         public static void LogLinesFindsLastRunWithBomAndCrlf()
@@ -188,6 +195,54 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!finished, "empty bytes not finished");
             Assert.Equal(-1L, LogLines.LastRunOffset(null, out finished), "null bytes");
             Assert.True(!finished, "null bytes not finished");
+        }
+
+        public static void OtherOperatorShareAndNoResultShare()
+        {
+            const string otherShare = @"\\WPRDBES4JD0127\WindowsUpgradeTool$\Results";
+            Assert.True(RemoteRun.IsOtherOperatorShare(otherShare, "PC_B", @"C:\Tools\WindowsUpgradeTool.exe"),
+                "another operator's WindowsUpgradeTool$ share when run locally");
+            Assert.True(!RemoteRun.IsOtherOperatorShare(otherShare, "WPRDBES4JD0127", @"C:\Tools\WindowsUpgradeTool.exe"),
+                "this computer's own share");
+            Assert.True(!RemoteRun.IsOtherOperatorShare(otherShare, "PC_B", @"\\WPRDBES4JD0127\WindowsUpgradeTool$\WindowsUpgradeTool.exe"),
+                "launched directly from that share");
+            Assert.True(!RemoteRun.IsOtherOperatorShare(@"\\fileserver\OSUpgrades\Results", "PC_B", @"C:\Tools\WindowsUpgradeTool.exe"),
+                "central corporate share is allowed");
+            Assert.True(!RemoteRun.IsOtherOperatorShare(otherShare, "WPRDBES4JD0127.corp.local", @"C:\Tools\WindowsUpgradeTool.exe"),
+                "FQDN matching this computer's own share");
+            Assert.True(RemoteRun.IsOtherOperatorShare(otherShare, "PC_B", @"\\WPRDBES4JD0127\WindowsUpgradeTool$2\WindowsUpgradeTool.exe"),
+                "share name prefix collision is still another operator's share");
+            Assert.True(!RemoteRun.IsOtherOperatorShare(@"C:\ProgramData\WindowsUpgradeTool\Results", "PC_B", @"C:\Tools\WindowsUpgradeTool.exe"),
+                "local folder is not another operator's share");
+            Assert.True(!RemoteRun.IsOtherOperatorShare(null, "PC_B", @"C:\Tools\WindowsUpgradeTool.exe"),
+                "null share is not another operator's share");
+
+            var nullShare = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\w10.iso", "/Computer", "PC01" });
+            var nullShareArgs = RemoteRun.DeviceArgs(nullShare);
+            Assert.True(nullShareArgs.Contains("/NoResultShare") && !nullShareArgs.Contains("/ResultShare"),
+                "DeviceArgs passes /NoResultShare when ResultShare is null");
+
+            var localShare = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\w10.iso", "/Computer", "PC01", "/ResultShare", @"C:\ProgramData\WindowsUpgradeTool\Results" });
+            var localShareArgs = RemoteRun.DeviceArgs(localShare);
+            Assert.True(localShareArgs.Contains("/NoResultShare") && !localShareArgs.Contains("/ResultShare"),
+                "DeviceArgs passes /NoResultShare when ResultShare is a local folder");
+
+            var uncShare = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\w10.iso", "/Computer", "PC01", "/ResultShare", @"\\server\Results" });
+            var uncShareArgs = RemoteRun.DeviceArgs(uncShare);
+            Assert.True(uncShareArgs.Contains("/ResultShare") && uncShareArgs.Contains(@"\\server\Results") && !uncShareArgs.Contains("/NoResultShare"),
+                "DeviceArgs passes /ResultShare without /NoResultShare when ResultShare is a UNC share");
+
+            var noShareFlag = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\w10.iso", "/NoResultShare" });
+            Assert.Equal(null, noShareFlag.Error, "/NoResultShare parses cleanly");
+            Assert.True(noShareFlag.NoResultShare, "/NoResultShare sets Options.NoResultShare");
+
+            var noShareLower = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\w10.iso", "/noresultshare" });
+            Assert.Equal(null, noShareLower.Error, "/noresultshare parses cleanly");
+            Assert.True(noShareLower.NoResultShare, "/noresultshare is case-insensitive");
+
+            var launcherArgs = RemoteRun.LauncherArgs(localShare, "PC01");
+            Assert.True(!launcherArgs.Contains("/NoResultShare") && launcherArgs.Contains("/ResultShare") && launcherArgs.Contains(@"C:\ProgramData\WindowsUpgradeTool\Results"),
+                "LauncherArgs keeps local /ResultShare without /NoResultShare");
         }
     }
 }

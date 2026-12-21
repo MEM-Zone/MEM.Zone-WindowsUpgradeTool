@@ -80,46 +80,38 @@
     <Border Background="{StaticResource Sidebar}" BorderBrush="{StaticResource SidebarBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="10,16,10,14">
         <StackPanel DockPanel.Dock="Bottom">
-          <Border Height="1" Background="{StaticResource SidebarBorder}" Margin="6,8,6,6"/>
-          <ToggleButton x:Name="TglSidebarMore" Style="{StaticResource SidebarMoreToggle}" Checked="TglSidebarMore_Changed" Unchecked="TglSidebarMore_Changed"
-                        AutomationProperties.Name="Settings, Help and About">
-            <DockPanel>
-              <Border x:Name="PillMoreUpdate" DockPanel.Dock="Right" Background="{StaticResource WarningTint}" CornerRadius="8" Padding="6,0" VerticalAlignment="Center" Visibility="Collapsed">
-                <TextBlock Text="Update" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningText}"/>
-              </Border>
-              <TextBlock Text="More" VerticalAlignment="Center" FontWeight="Medium"/>
-            </DockPanel>
-          </ToggleButton>
-          <StackPanel x:Name="PnlSidebarMore" Visibility="Collapsed" Margin="0,4,0,0">
-            <RadioButton x:Name="NavSettings" GroupName="Nav" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Settings">
+          <Border Height="1" Background="{StaticResource SidebarBorder}" Margin="6,8,6,8"/>
+          <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,0,0">
+              <!-- The built-in help; F1 opens it on what's on screen. -->
+              <Button x:Name="BtnHelp" Style="{StaticResource SidebarIconButton}" Click="BtnHelp_Click"
+                      ToolTip="Help (F1)" AutomationProperties.Name="Help">
+                <Path Data="{StaticResource IconHelp}" Width="16" Height="16" Stretch="Uniform"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                      StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Button>
+              <RadioButton x:Name="NavAbout" GroupName="Nav" Style="{StaticResource SidebarIconNav}" Margin="2,0,0,0"
+                           Checked="Nav_Checked" ToolTip="About" AutomationProperties.Name="About">
+                <Grid Width="32" Height="32">
+                  <Path Data="{StaticResource IconInfo}" Width="16" Height="16" Stretch="Uniform"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                        StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <Border x:Name="PillUpdate" Width="8" Height="8" CornerRadius="4"
+                          Background="{StaticResource WarningText}" BorderBrush="{StaticResource Sidebar}" BorderThickness="1.5"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0" Visibility="Collapsed"/>
+                </Grid>
+              </RadioButton>
+            </StackPanel>
+            <RadioButton x:Name="NavSettings" GroupName="Nav" Style="{StaticResource NavItem}" Margin="0"
+                         Checked="Nav_Checked" ToolTip="Settings" AutomationProperties.Name="Settings">
               <StackPanel Orientation="Horizontal">
                 <Border Style="{StaticResource NavTile}"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconSliders}"/></Border>
                 <TextBlock Text="Settings" VerticalAlignment="Center"/>
               </StackPanel>
             </RadioButton>
-            <!-- The built-in help; F1 opens it on what's on screen. -->
-            <Button x:Name="BtnHelp" Style="{StaticResource NavButton}" Click="BtnHelp_Click"
-                    AutomationProperties.Name="Help" ToolTip="Help (F1)">
-              <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="F1" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
-                <Border Style="{StaticResource NavTile}">
-                  <TextBlock Text="?" Foreground="#55555B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <TextBlock Text="Help" VerticalAlignment="Center"/>
-              </DockPanel>
-            </Button>
-            <RadioButton x:Name="NavAbout" GroupName="Nav" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="About">
-              <DockPanel Width="182">
-                <Border x:Name="PillUpdate" DockPanel.Dock="Right" Background="{StaticResource WarningTint}" CornerRadius="8" Padding="6,0" VerticalAlignment="Center" Visibility="Collapsed">
-                  <TextBlock Text="Update" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningText}"/>
-                </Border>
-                <Border Style="{StaticResource NavTile}">
-                  <TextBlock Text="i" Foreground="#55555B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <TextBlock Text="About" VerticalAlignment="Center"/>
-              </DockPanel>
-            </RadioButton>
-          </StackPanel>
+          </DockPanel>
         </StackPanel>
         <!-- Whose tool this is: the brand's logo (a wide one alone, a symbol with the name), else MEM.Zone's wordmark. -->
         <DockPanel x:Name="PnlBrand" DockPanel.Dock="Top" Margin="8,2,8,16" MinHeight="36">
