@@ -74,7 +74,12 @@ namespace WindowsUpgradeTool.Flows
             }
             if (d.RebootPendingCbs || d.RebootPendingWu)
             {
-                log.Error("A restart is pending. Restart the device, then run this again.");
+                var reasons = new List<string>();
+                if (d.RebootPendingCbs) reasons.Add("Component Based Servicing (RebootPending)");
+                if (d.RebootPendingWu) reasons.Add("Windows Update (RebootRequired)");
+                var detail = string.Join(", ", reasons);
+                log.Detail("Pending restart flag(s): " + detail);
+                log.Error($"A restart is pending ({detail}). Restart the device, then run this again.");
                 return ExitCode.Blocked;
             }
             if (d.HasBattery && !d.OnAc)

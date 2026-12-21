@@ -325,7 +325,7 @@ namespace WindowsUpgradeTool.Gui
             TxtCountdown.Visibility = Show(countdown);
             if (!countdown) return;
             TxtCountdown.Text = _restarting ? "Windows restarts in a few seconds." : $"The device restarts in 0:{_restartSecondsLeft:00}. Save open work.";
-            RunCard.Visibility = Visibility.Visible;
+            SetRunCard(true);
         }
 
         /// <summary>This device already runs what the target installs: Windows 10 22H2, or any Windows 11.</summary>
@@ -375,6 +375,24 @@ namespace WindowsUpgradeTool.Gui
         {
             HeroDevice.Visibility = PnlRemote.Visibility = Visibility.Visible;
             PnlDeviceSteps.Visibility = PnlRemoteSteps.Visibility = Visibility.Collapsed;
+            if (command == Command.Remote)
+            {
+                if (Flows.RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(Flows.RemoteFlow.Computer))
+                {
+                    _remoteRestartComputer = Flows.RemoteFlow.Computer;
+                    _remoteRestartAccount = Flows.RemoteFlow.RestartAccount;
+                    _remoteRestartForRepairs = Flows.RemoteFlow.RestartForRepairs;
+                    _remoteRestartResumes = Flows.RemoteFlow.RestartResumes;
+                }
+                else if (_remoteRestartComputer != null
+                         && Same(_remoteRestartComputer, Flows.RemoteFlow.Computer ?? _runRemoteComputer)
+                         && (exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired || !(_runOptions?.RestartRemote == true || _runOptions?.WatchRemote == true)))
+                {
+                    ClearRemoteRestart();
+                }
+                RefreshRemote();
+                ShowRemoteRuns();
+            }
             if (command == Command.Upgrade && exitCode == Core.ExitCode.RestartRequired)
             {
                 // Setup staged it: the main card asks for the restart, counting down only when the sheet's choice and the
@@ -401,7 +419,7 @@ namespace WindowsUpgradeTool.Gui
                             || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null && upgradeShown);
             // The countdown keeps the card: it says when the device restarts.
             // A run on another device keeps its card: nothing on this page says how it went.
-            if (expected && command != Command.Cleanup && command != Command.Remote && !_restartTimer.IsEnabled) RunCard.Visibility = Visibility.Collapsed;
+            if (expected && command != Command.Cleanup && command != Command.Remote && !_restartTimer.IsEnabled) SetRunCard(false);
             RenderHero();
         }
 

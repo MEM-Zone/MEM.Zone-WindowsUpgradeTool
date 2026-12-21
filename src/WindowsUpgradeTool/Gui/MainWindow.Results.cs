@@ -40,6 +40,8 @@ namespace WindowsUpgradeTool.Gui
         private List<DeviceStatus> _devices = new List<DeviceStatus>();
         private string _detailComputer = "";
         private int _resultsGen, _detailGen, _shareTestGen;
+        /// <summary>True when the configured share is unreachable and Results is showing the local copy instead.</summary>
+        private bool _resultsFallback;
         /// <summary>Set while the share sheet's command runs: the location to use when it succeeds.</summary>
         private string _pendingShare;
 
@@ -266,9 +268,10 @@ namespace WindowsUpgradeTool.Gui
         private async void DeleteDevice(string computer)
         {
             if (DeviceFolder(computer) == null) return;
-            var root = ResultsRoot;
+            bool fallback = _resultsFallback;
+            var root = fallback ? Results.DefaultFolder : ResultsRoot;
             if (!SheetWindow.Ask(this, $"Delete {computer}'s results and logs?",
-                    $"They're deleted from {root}{(ResultsKind == KindShare ? ", for everyone who uses it" : "")}. This can't be undone. " +
+                    $"They're deleted from {root}{(fallback ? " (the local copy on this computer)" : ResultsKind == KindShare ? ", for everyone who uses it" : "")}. This can't be undone. " +
                     $"{computer} keeps its own logs, and appears again if it reports a new result.",
                     "Delete", SheetRole.Destructive, Glyph("GlyphWarning")))
                 return;
@@ -432,31 +435,62 @@ namespace WindowsUpgradeTool.Gui
             bool unchanged = false;
             try
             {
-                // The build's share is only read: nothing was chosen here that other results may be added to.
-                // A batch's processes collect from their own devices while they follow them.
-                var busy = _batch?.Read(b => b.Devices.Where(d => d.Active).Select(d => d.Computer).ToList()) ?? new List<string>();
-                if (!ResultsFromKit && !_busy)
-                    foreach (var note in await Task.Run(() => BringTogether(root, busy, _passwords, QuietLog()))) Note(note);
-                if (gen != _resultsGen) return;
                 bool exists = await Task.Run(() => Directory.Exists(root));
                 if (gen != _resultsGen) return;
                 // A missing Results folder is normal before the first report; a share that can't be reached isn't.
                 var parent = Path.GetDirectoryName(root.TrimEnd('\\'));
-                bool reachable = exists || kind == KindHere || string.IsNullOrEmpty(parent) || await Task.Run(() => Directory.Exists(parent));
+                var where = string.IsNullOrEmpty(parent) ? root : parent;
+                bool reachable = exists || kind == KindHere || (!string.IsNullOrEmpty(parent) && await Task.Run(() => Directory.Exists(parent)));
                 if (gen != _resultsGen) return;
-                var devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
-                if (gen != _resultsGen) return;
-                unchanged = LstDevices.ItemsSource != null && devices.Select(Shown).SequenceEqual(_devices.Select(Shown));
-                _devices = devices;
-                TxtLocAccess.Text = exists || reachable ? Computers(_devices.Count)
-                                                          + (OwnShare() != null && _devices.Count > 0 && _devices.All(d => d.Status != "InProgress")
-                                                              ? " · no upgrades in progress, so you can remove the share if it's no longer needed" : "")
-                    : $"Can't reach {parent}: check the network, the share's name and its permissions, then Refresh.";
+                if (reachable)
+                {
+                    bool wasFallback = _resultsFallback;
+                    _resultsFallback = false;
+                    // The build's share is only read: nothing was chosen here that other results may be added to.
+                    // A batch's processes collect from their own devices while they follow them.
+                    var busy = _batch?.Read(b => b.Devices.Where(d => d.Active).Select(d => d.Computer).ToList()) ?? new List<string>();
+                    if (!ResultsFromKit && !_busy)
+                        foreach (var note in await Task.Run(() => BringTogether(root, busy, _passwords, QuietLog()))) Note(note);
+                    if (gen != _resultsGen) return;
+                    exists = exists || await Task.Run(() => Directory.Exists(root));
+                    if (gen != _resultsGen) return;
+                    var devices = exists ? await Task.Run(() => Results.Read(root)) : new List<DeviceStatus>();
+                    if (gen != _resultsGen) return;
+                    unchanged = !wasFallback && LstDevices.ItemsSource != null && devices.Select(Shown).SequenceEqual(_devices.Select(Shown));
+                    _devices = devices;
+                    TxtLocAccess.Text = Computers(_devices.Count)
+                                        + (OwnShare() != null && _devices.Count > 0 && _devices.All(d => d.Status != "InProgress")
+                                            ? " · no upgrades in progress, so you can remove the share if it's no longer needed" : "");
+                }
+                else if (kind == KindShare)
+                {
+                    var local = Results.DefaultFolder;
+                    bool localExists = await Task.Run(() => Directory.Exists(local));
+                    if (gen != _resultsGen) return;
+                    var devices = localExists ? await Task.Run(() => Results.Read(local)) : new List<DeviceStatus>();
+                    if (gen != _resultsGen) return;
+                    bool wasFallback = _resultsFallback;
+                    _resultsFallback = localExists && devices.Count > 0;
+                    unchanged = wasFallback == _resultsFallback && LstDevices.ItemsSource != null && devices.Select(Shown).SequenceEqual(_devices.Select(Shown));
+                    _devices = devices;
+                    TxtLocAccess.Text = _resultsFallback
+                        ? $"Can't reach {where}; showing the local copy on this computer ({Computers(_devices.Count)}). Check the share and Refresh."
+                        : $"Can't reach {where}: check the network, the share's name and its permissions, then Refresh.";
+                }
+                else
+                {
+                    _resultsFallback = false;
+                    var devices = new List<DeviceStatus>();
+                    unchanged = LstDevices.ItemsSource != null && devices.Select(Shown).SequenceEqual(_devices.Select(Shown));
+                    _devices = devices;
+                    TxtLocAccess.Text = $"Can't reach {where}: check the network, the share's name and its permissions, then Refresh.";
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
                                        || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 if (gen != _resultsGen) return;
+                _resultsFallback = false;
                 _devices = new List<DeviceStatus>();
                 TxtLocAccess.Text = "Can't read it: " + ex.Message;
             }
@@ -465,6 +499,7 @@ namespace WindowsUpgradeTool.Gui
             // Read again in the background: without news, the device someone is reading stays as it is.
             if (!unchanged) ShowDevices();
             ShowRemoteRuns();
+            RefreshRemote();
         }
 
         private static string Shown(DeviceStatus d) => $"{d.Computer}|{d.Status}|{d.Detail}|{d.Build}|{d.UpdatedUtc:o}";
@@ -498,8 +533,11 @@ namespace WindowsUpgradeTool.Gui
                 : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
             bool ready = SegReady.IsChecked == true && shown.Count > 0;
-            BtnUpgradeReady.Visibility = Show(ready);
-            TxtResultsHint.Text = shown.Count > 0 && !ready ? "Select a device to see what happened" : "";
+            bool attention = SegAttention.IsChecked == true && shown.Count > 0;
+            BtnUpgradeReady.Visibility = Show(ready || attention);
+            if (ready) BtnUpgradeReady.Content = "Upgrade These…";
+            else if (attention) BtnUpgradeReady.Content = "Try These Again…";
+            TxtResultsHint.Text = shown.Count > 0 && !ready && !attention ? "Select a device to see what happened" : "";
             // Selecting opens the device; nothing selected clears the pane.
             if (shown.Count > 0) LstDevices.SelectedIndex = Math.Max(0, shown.FindIndex(d => d.Computer == selected));
             else ShowSelected();
@@ -552,11 +590,11 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        /// <summary>Only a folder directly under the results location, whatever the files say.</summary>
+        /// <summary>Only a folder directly under the results location (or the local fallback), whatever the files say.</summary>
         private string DeviceFolder(string computer)
         {
             if (string.IsNullOrEmpty(computer) || computer.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || computer.Contains("..")) return null;
-            var folder = Path.Combine(ResultsRoot, computer);
+            var folder = Path.Combine(_resultsFallback ? Results.DefaultFolder : ResultsRoot, computer);
             return Directory.Exists(folder) ? folder : null;
         }
 
@@ -576,6 +614,14 @@ namespace WindowsUpgradeTool.Gui
             {
                 Problem("The logs weren't exported", ex.Message);
             }
+        }
+
+        private void BtnDeviceRetry_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_detailComputer)) return;
+            TxtRemoteName.Text = _detailComputer;
+            SegThere.IsChecked = true;
+            ShowPage(Page.Remote);
         }
 
         private async void OpenDevice(string computer)
@@ -601,6 +647,14 @@ namespace WindowsUpgradeTool.Gui
             if (progress != null && status.UpdatedUtc == Utc(progress.FinishedUtc)) result = progress;
 
             BtnDeviceWatch.Visibility = Show(upgrading);
+            BtnDeviceRetry.Visibility = Show(!upgrading);
+            if (!upgrading)
+            {
+                bool ready = status.Status == "Ready";
+                bool success = status.Status == "Success";
+                BtnDeviceRetry.Content = ready || success ? "Upgrade Remotely…" : "Try Again…";
+                BtnDeviceRetry.Style = StyleOf(success ? "Btn" : "BtnDefault");
+            }
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
             TxtDetailComputer.Text = computer;
             TxtDetailTitle.Text = DetailTitle(status.Status);

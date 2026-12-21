@@ -74,9 +74,12 @@ namespace WindowsUpgradeTool.Core
 
         private readonly int _copies;
         private int _failuresAllowed = MaxFailures;
+        private int _wave;
 
-        public Batch(IEnumerable<string> computers, bool testFirst, bool isoOnShare)
+        public Batch(IEnumerable<string> computers, bool testFirst, bool isoOnShare, int batchSize = MaxDevices)
         {
+            if (batchSize < 1) throw new ArgumentOutOfRangeException(nameof(batchSize), batchSize, "Batch size must be at least 1.");
+            BatchSize = batchSize;
             Devices = computers.Select(c => new BatchDevice { Computer = c }).ToList();
             TestFirst = testFirst && Devices.Count > TestDevices;
             _copies = isoOnShare ? CopiesFromShare : CopiesFromHere;
@@ -84,6 +87,9 @@ namespace WindowsUpgradeTool.Core
 
         public List<BatchDevice> Devices { get; }
         public bool TestFirst { get; }
+        public int BatchSize { get; }
+        public int BatchCount => Devices.Count == 0 ? 0 : (Devices.Count + BatchSize - 1) / BatchSize;
+        public int CurrentBatch => BatchCount == 0 ? 0 : _wave + 1;
 
         /// <summary>Too many failed: the others aren't started until someone says so (<see cref="Continue"/>).</summary>
         public bool Held => Count(BatchState.Failed) >= _failuresAllowed && Devices.Any(Startable);
@@ -100,12 +106,14 @@ namespace WindowsUpgradeTool.Core
         public List<BatchDevice> Next(DateTime nowUtc)
         {
             if (Held) return new List<BatchDevice>();
+            AdvanceWave();
             int free = _copies - Count(BatchState.Copying);
             int ready = Count(BatchState.Ready) + Count(BatchState.Done);
             // One that's blocked, offline or fails doesn't test anything: the next one takes its place.
             if (TestFirst && ready < TestDevices) free = Math.Min(free, TestDevices - ready - Devices.Count(d => d.Active));
-            return Devices.Where(d => d.State == BatchState.Waiting)
-                .Concat(Devices.Where(d => d.State == BatchState.Offline && d.RetryUtc <= nowUtc))
+            var scope = Devices.Take(WaveEnd(_wave));
+            return scope.Where(d => d.State == BatchState.Waiting)
+                .Concat(scope.Where(d => d.State == BatchState.Offline && d.RetryUtc <= nowUtc))
                 .Take(Math.Max(0, free)).ToList();
         }
 
@@ -174,7 +182,7 @@ namespace WindowsUpgradeTool.Core
             }
         }
 
-        /// <summary>"12 devices: 2 copying, 4 upgrading, 6 waiting".</summary>
+        /// <summary>"12 devices: 2 copying, 4 upgrading, 6 waiting", or "Batch 1 of 3 (120 devices): ..." when there are several batches.</summary>
         public string Summary()
         {
             var parts = new[]
@@ -183,7 +191,26 @@ namespace WindowsUpgradeTool.Core
                 Part(BatchState.Offline, "offline"), Part(BatchState.NeedsRestart, "to restart"), Part(BatchState.Blocked, "blocked"), Part(BatchState.Failed, "failed"),
                 Part(BatchState.Stopped, "stopped"),
             };
-            return $"{Devices.Count} devices: " + string.Join(", ", parts.Where(p => p != null));
+            var head = BatchCount > 1 ? $"Batch {DisplayBatch()} of {BatchCount} ({Devices.Count} devices): " : $"{Devices.Count} devices: ";
+            return head + string.Join(", ", parts.Where(p => p != null));
+        }
+
+        private int WaveEnd(int wave) => Math.Min((wave + 1) * BatchSize, Devices.Count);
+
+        // Offline devices in an earlier wave don't stall the next wave; they still retry when due.
+        private bool WaveComplete(int wave) => !Devices.Take(WaveEnd(wave)).Any(d => d.State == BatchState.Waiting || d.Active);
+
+        private void AdvanceWave()
+        {
+            while (!Held && _wave + 1 < BatchCount && WaveComplete(_wave)) _wave++;
+        }
+
+        private int DisplayBatch()
+        {
+            if (BatchCount == 0) return 0;
+            int wave = _wave;
+            while (!Held && wave + 1 < BatchCount && WaveComplete(wave)) wave++;
+            return wave + 1;
         }
 
         private string Part(BatchState state, string word) => Count(state) is int count && count > 0 ? $"{count} {word}" : null;

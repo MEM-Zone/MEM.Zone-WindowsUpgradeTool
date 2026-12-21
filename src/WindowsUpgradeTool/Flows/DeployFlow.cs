@@ -94,6 +94,27 @@ if ($existing) {{
             }
             log.Step("Stop sharing");
             Proc.PowerShell($"Remove-SmbShare -Name {Proc.Ps(o.ShareName)} -Force", log);
+            var unc = $@"\\{Environment.MachineName}\{o.ShareName}";
+            var uncPrefix = unc + @"\";
+            foreach (var manifestPath in Directory.GetFiles(folder, "*" + PackageIndex.ManifestSuffix))
+            {
+                try
+                {
+                    var manifest = Json.ReadFile<MediaManifest>(manifestPath);
+                    if (manifest == null || string.IsNullOrEmpty(manifest.ResultShare)) continue;
+                    if (string.Equals(manifest.ResultShare, unc, StringComparison.OrdinalIgnoreCase)
+                        || manifest.ResultShare.StartsWith(uncPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        manifest.ResultShare = null;
+                        Json.WriteFile(manifestPath, manifest);
+                        log.Detail($"Cleared ResultShare in {Path.GetFileName(manifestPath)}");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+                {
+                    log.Detail($"Couldn't update {Path.GetFileName(manifestPath)}: {ex.Message}");
+                }
+            }
             log.Success($"{o.ShareName} is no longer shared; {folder} stays on this computer.");
             var results = Path.Combine(folder, "Results");
             if (!o.DeleteResults || !Directory.Exists(results)) return ExitCode.Ok;

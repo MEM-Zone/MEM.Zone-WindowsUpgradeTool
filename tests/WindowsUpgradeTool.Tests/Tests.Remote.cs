@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using WindowsUpgradeTool.Core;
 
 namespace WindowsUpgradeTool.Tests
@@ -88,6 +89,105 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("\"C:\\Program Files\\\\\"", RemoteRun.Quote(@"C:\Program Files\"), "trailing backslash doubled");
             Assert.Equal("\"say \\\"hi\\\"\"", RemoteRun.Quote("say \"hi\""), "quotes escaped");
             Assert.Equal("\"a\\\\\\\"b\"", RemoteRun.Quote("a\\\"b"), "backslash before a quote");
+        }
+
+        public static void RemoteRestartArgsAndPreservedOutput()
+        {
+            var args = RemoteRun.RestartArgs(120, "Restarting...");
+            Assert.Equal(3, args.Length, "restart arg count");
+            Assert.Equal(RemoteRun.RestartVerb, args[0], "restart verb");
+            Assert.Equal("120", args[1], "restart delay");
+            Assert.Equal("Restarting...", args[2], "restart message");
+
+            var noMessage = RemoteRun.RestartArgs(120, null);
+            Assert.Equal(3, noMessage.Length, "restart arg count without message");
+            Assert.Equal(RemoteRun.RestartVerb, noMessage[0], "restart verb without message");
+            Assert.Equal("120", noMessage[1], "restart delay without message");
+            Assert.Equal("", noMessage[2], "null message becomes empty");
+
+            Assert.True(RemoteRun.PreservesRunOutput(new[] { "finish" }), "finish preserves run output");
+            Assert.True(RemoteRun.PreservesRunOutput(new[] { "FINISH", "/Yes", "/Silent" }), "FINISH preserves run output");
+            Assert.True(RemoteRun.PreservesRunOutput(new[] { "resume", "/Yes", "/Silent" }), "resume preserves run output");
+            Assert.True(RemoteRun.PreservesRunOutput(new[] { RemoteRun.RestartVerb, "120", "msg" }), "remote-restart preserves run output");
+            Assert.True(!RemoteRun.PreservesRunOutput(new[] { "upgrade", "/ISO", "x.iso" }), "upgrade does not preserve run output");
+            Assert.True(!RemoteRun.PreservesRunOutput(new[] { "check", "/ISO", "x.iso" }), "check does not preserve run output");
+            Assert.True(!RemoteRun.PreservesRunOutput(new string[0]), "empty args do not preserve run output");
+            Assert.True(!RemoteRun.PreservesRunOutput(null), "null args do not preserve run output");
+
+            Assert.Equal(null, CommandLine.Validate(new Options { Command = Command.Remote, RestartRemote = true, Computer = "PC01" }),
+                "remote restart allowed without /ISO");
+        }
+
+        public static void LogLinesFindsLastRunWithBomAndCrlf()
+        {
+            var run1 = "2026-12-21 10:00:00 [DEBUG] Windows Upgrade Tool 3.35";
+            var run1Body = "2026-12-21 10:00:01 [INFO] Check";
+            var run1End = @"2026-12-21 10:00:05 [DEBUG] Log: C:\ProgramData\WindowsUpgradeTool\Logs\WindowsUpgradeTool.log";
+            var run2 = "2026-12-21 11:00:00 [DEBUG] Windows Upgrade Tool 3.35";
+            var run2Body = "2026-12-21 11:00:02 [INFO] Upgrade";
+            var run2End = @"2026-12-21 11:05:00 [DEBUG] Log: C:\ProgramData\WindowsUpgradeTool\Logs\WindowsUpgradeTool.log";
+            var run3 = "2026-12-21 12:00:00 [DEBUG] Windows Upgrade Tool 3.35";
+            var run3Body = "2026-12-21 12:00:03 [INFO] Running Setup";
+
+            byte[] WithBom(params string[] lines)
+            {
+                var bom = new byte[] { 0xEF, 0xBB, 0xBF };
+                var body = Encoding.UTF8.GetBytes(string.Join("\r\n", lines) + "\r\n");
+                return bom.Concat(body).ToArray();
+            }
+
+            var finishedLines = new[] { run1, run1Body, run1End, run2, run2Body, run2End };
+            Assert.Equal(3, LogLines.LastRunLine(finishedLines, out var finished), "last finished run line");
+            Assert.True(finished, "last run ended with Log: marker");
+
+            var finishedBytes = WithBom(finishedLines);
+            var expectedFinishedOffset = 3L + Encoding.UTF8.GetByteCount(string.Join("\r\n", new[] { run1, run1Body, run1End }) + "\r\n");
+            Assert.Equal(expectedFinishedOffset, LogLines.LastRunOffset(finishedBytes, out finished), "last finished run byte offset with BOM+CRLF");
+            Assert.True(finished, "byte offset scan sees closing Log: marker");
+
+            var activeLines = new[] { run1, run1Body, run1End, run2, run2Body, run2End, run3, run3Body };
+            Assert.Equal(6, LogLines.LastRunLine(activeLines, out finished), "active run line");
+            Assert.True(!finished, "active run has no closing Log: marker");
+
+            var activeBytes = WithBom(activeLines);
+            var expectedActiveOffset = 3L + Encoding.UTF8.GetByteCount(string.Join("\r\n", finishedLines) + "\r\n");
+            Assert.Equal(expectedActiveOffset, LogLines.LastRunOffset(activeBytes, out finished), "active run byte offset with BOM+CRLF");
+            Assert.True(!finished, "byte offset scan sees active run");
+
+            // BOM on line 0 is skipped so the timestamp matches for sinceLocal.
+            var singleRunBytes = WithBom(run1, run1Body);
+            Assert.Equal(3L, LogLines.LastRunOffset(singleRunBytes, out finished, new DateTime(2026, 12, 21, 10, 1, 0)),
+                "BOM skipped before timestamp match");
+            Assert.True(!finished, "single active run not finished");
+
+            // sinceLocal selects the run at/after the timestamp (with 2-minute skew), and falls back cleanly.
+            var skewedLines = new[]
+            {
+                run1, run1End,
+                run2, run2Body,
+                "2026-12-21 10:30:00 [DEBUG] Windows Upgrade Tool 3.35",
+            };
+            Assert.Equal(2, LogLines.LastRunLine(skewedLines, out finished, new DateTime(2026, 12, 21, 11, 1, 0)),
+                "sinceLocal selects run within 2-minute skew over older clock line");
+            Assert.True(!finished, "selected run has no closing Log: marker");
+            Assert.Equal(4, LogLines.LastRunLine(skewedLines, out finished, new DateTime(2026, 12, 21, 15, 0, 0)),
+                "sinceLocal past all headers falls back to last header");
+            Assert.True(!finished, "fallback run has no closing Log: marker");
+            Assert.Equal(6, LogLines.LastRunLine(activeLines, out finished, new DateTime(2026, 12, 21, 11, 59, 0)),
+                "sinceLocal selects run at or after timestamp");
+            Assert.True(!finished, "selected active run not finished");
+
+            var noHeader = new[] { "2026-12-21 10:00:00 [INFO] Hello", run1End };
+            Assert.Equal(-1, LogLines.LastRunLine(noHeader, out finished), "log without run header");
+            Assert.True(!finished, "no header is not finished");
+            Assert.Equal(-1L, LogLines.LastRunOffset(WithBom(noHeader), out finished), "offset scan without run header");
+            Assert.True(!finished, "offset scan with no header is not finished");
+            Assert.Equal(-1, LogLines.LastRunLine(null, out finished), "null lines");
+            Assert.True(!finished, "null lines not finished");
+            Assert.Equal(-1L, LogLines.LastRunOffset(new byte[0], out finished), "empty bytes");
+            Assert.True(!finished, "empty bytes not finished");
+            Assert.Equal(-1L, LogLines.LastRunOffset(null, out finished), "null bytes");
+            Assert.True(!finished, "null bytes not finished");
         }
     }
 }

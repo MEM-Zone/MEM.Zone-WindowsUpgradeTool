@@ -44,6 +44,11 @@ namespace WindowsUpgradeTool.Gui
         private bool _runWatching;
         /// <summary>The running command works on another device: its progress is on Another Device.</summary>
         private bool _runElsewhere;
+        /// <summary>The remote computer of the running or last command; null for local commands or watching this device.</summary>
+        private string _runRemoteComputer;
+        /// <summary>The last remote run that ended waiting for a restart, for the contextual Restart Now buttons.</summary>
+        private string _remoteRestartComputer, _remoteRestartAccount;
+        private bool _remoteRestartForRepairs, _remoteRestartResumes;
         /// <summary>Stop was chosen while following this device's remote run: it isn't shown again until the window reopens.</summary>
         private bool _watchHereStopped;
 
@@ -69,12 +74,69 @@ namespace WindowsUpgradeTool.Gui
             ShowPage(SegThere.IsChecked == true ? Page.Remote : Page.Device);
         }
 
+        private enum RemoteAction { Upgrade, Follow, Restart }
+
+        private void ClearRemoteRestart()
+        {
+            _remoteRestartComputer = _remoteRestartAccount = null;
+            _remoteRestartForRepairs = _remoteRestartResumes = false;
+        }
+
+        private RemoteAction RemoteActionFor(List<string> computers)
+        {
+            if (computers.Count != 1) return RemoteAction.Upgrade;
+            var pc = computers[0];
+            if (_remoteRestartComputer != null && Same(pc, _remoteRestartComputer)) return RemoteAction.Restart;
+            if (Pending.Read().Find(pc) != null
+                || _devices.Any(d => Same(d.Computer, pc.Split('.')[0]) && (d.Status == "InProgress" || d.Status == StatusText.NoContact))
+                || _batch?.Read(b => b.Devices.Any(d => Same(d.Computer, pc) && d.State == BatchState.Upgrading)) == true)
+                return RemoteAction.Follow;
+            return RemoteAction.Upgrade;
+        }
+
         /// <summary>What an upgrade started now would use, in words.</summary>
         private void RefreshRemote()
         {
             if (TxtRemoteOptions == null) return;
             var computers = RemoteRun.Computers(TxtRemoteName.Text);
-            TxtRemoteTitle.Text = computers.Count > 1 ? $"Upgrade {computers.Count} devices to Windows {TargetName}" : $"Upgrade another device to Windows {TargetName}";
+            int batches = RemoteRun.BatchCount(computers.Count);
+            bool multiBatch = computers.Count > Batch.MaxDevices;
+            TxtRemoteCount.Text = computers.Count == 0 ? ""
+                : computers.Count == 1 ? "1 device"
+                : !multiBatch ? $"{computers.Count} devices"
+                : $"{computers.Count} devices · {batches} batches of {Batch.MaxDevices}";
+            BoxRemoteBatchWarn.Visibility = Show(multiBatch);
+            if (multiBatch)
+                TxtRemoteBatchWarn.Text = $"{computers.Count} devices entered (limit is {Batch.MaxDevices} per batch). The rest will proceed automatically in {batches} batches of up to {Batch.MaxDevices}.";
+            var action = RemoteActionFor(computers);
+            if (action == RemoteAction.Restart)
+            {
+                BtnRemote.Content = "Restart Now";
+                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Restart this device now");
+                TxtRemoteTitle.Text = $"{computers[0]} needs a restart";
+                TxtRemoteSubtitle.Text = _remoteRestartForRepairs && !_remoteRestartResumes
+                    ? "Its repairs need a restart before the upgrade can run again."
+                    : "Signed-in users get 2 minutes to save their work. The upgrade continues automatically after the restart.";
+                BtnRemote.IsEnabled = !_busy;
+            }
+            else if (action == RemoteAction.Follow)
+            {
+                BtnRemote.Content = "Follow Upgrade";
+                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Follow this device's upgrade");
+                TxtRemoteTitle.Text = $"Follow {computers[0]}'s upgrade";
+                TxtRemoteSubtitle.Text = "An upgrade is already running on this device. Follow its progress here.";
+                BtnRemote.IsEnabled = !_busy;
+            }
+            else
+            {
+                BtnRemote.Content = "Upgrade Now…";
+                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Upgrade another device from here");
+                TxtRemoteTitle.Text = computers.Count > 1 ? $"Upgrade {computers.Count} devices to Windows {TargetName}" : $"Upgrade another device to Windows {TargetName}";
+                TxtRemoteSubtitle.Text = computers.Count > 1
+                    ? "The upgrade runs unattended. You can follow its progress here."
+                    : "Connects to upgrade the device, or follows an upgrade already running there.";
+                BtnRemote.IsEnabled = !_busy && computers.Count > 0;
+            }
             ChkRemoteTest.Visibility = Show(computers.Count > Batch.TestDevices);
             TxtRemoteMedia.Text = _media ?? "None selected";
             var share = RemoteShare();
@@ -88,7 +150,6 @@ namespace WindowsUpgradeTool.Gui
                 ChkRemoteSkip.IsChecked == true ? "checks skipped" : ChkRemoteIgnore.IsChecked == true ? "some failed checks ignored" : "all checks",
                 ChkRemoteNoRestart.IsChecked == true ? "no restart" : computers.Count > 1 ? "restart when no user is signed in" : "restart when ready",
             });
-            BtnRemote.IsEnabled = !_busy && computers.Count > 0;
         }
 
         /// <summary>The share the device reports to itself: the one Results reads, else the one its build names; null when its results are collected here.</summary>
@@ -124,6 +185,17 @@ namespace WindowsUpgradeTool.Gui
         private void BtnRemote_Click(object sender, RoutedEventArgs e)
         {
             var computers = RemoteRun.Computers(TxtRemoteName.Text);
+            var action = RemoteActionFor(computers);
+            if (action == RemoteAction.Restart)
+            {
+                RestartRemoteDevice(computers[0]);
+                return;
+            }
+            if (action == RemoteAction.Follow)
+            {
+                Follow(computers[0]);
+                return;
+            }
             var user = Optional(TxtRemoteUser.Text);
             var share = RemoteShare();
             var run = new Options
@@ -152,6 +224,7 @@ namespace WindowsUpgradeTool.Gui
                 return;
             }
             bool several = computers.Count > 1;
+            int batches = RemoteRun.BatchCount(computers.Count);
             if (several && _batch?.Read(b => !b.Ended) == true)
             {
                 Problem("Devices are still being upgraded", "Wait until the upgrades below have started, or stop them first.");
@@ -162,6 +235,8 @@ namespace WindowsUpgradeTool.Gui
                     body: SheetWindow.Facts(new[]
                     {
                         new KeyValuePair<string, string>("Devices", !several ? null : string.Join(", ", computers.Take(10)) + (computers.Count > 10 ? $" and {computers.Count - 10} more" : "")),
+                        new KeyValuePair<string, string>("Batches", computers.Count <= Batch.MaxDevices ? null
+                            : $"{batches} batches of up to {Batch.MaxDevices} ({computers.Count} devices total); each batch starts automatically after the previous one"),
                         new KeyValuePair<string, string>("Order", !several ? null : run.AllAtOnce
                             ? $"All, up to {(RemoteRun.IsShare(_media) ? Batch.CopiesFromShare : Batch.CopiesFromHere)} copying at a time"
                             : $"{Batch.TestDevices} devices first, the others when these are ready. After {Batch.MaxFailures} failures, no more are started."),
@@ -329,22 +404,68 @@ namespace WindowsUpgradeTool.Gui
             Follow(RemoteRun.Computer(computer.Text));
         }
 
+        private void BtnRemoteRestart_Click(object sender, RoutedEventArgs e)
+        {
+            var computer = RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(RemoteFlow.Computer) ? RemoteFlow.Computer : _remoteRestartComputer;
+            if (!string.IsNullOrEmpty(computer)) RestartRemoteDevice(computer);
+        }
+
+        private void RestartRemoteDevice(string computer)
+        {
+            if (_busy) return;
+            bool tracked = Same(computer, _remoteRestartComputer);
+            bool forRepairs = tracked && _remoteRestartForRepairs;
+            bool resumes = tracked && _remoteRestartResumes;
+            var message = forRepairs && !resumes
+                ? "Signed-in users get 2 minutes to save their work. Run the upgrade again after the restart."
+                : forRepairs
+                    ? "Signed-in users get 2 minutes to save their work. Its repairs and the upgrade continue automatically after the restart."
+                    : "Signed-in users get 2 minutes to save their work. The upgrade continues automatically after the restart.";
+            if (!SheetWindow.Ask(this, $"Restart {computer} now?", message, "Restart", glyph: Glyph("GlyphWarning"), cancel: "Not Now"))
+                return;
+            var account = (tracked ? _remoteRestartAccount : null) ?? Pending.Read().Find(computer)?.Account ?? Optional(TxtRemoteUser.Text);
+            if (!TryGetRemotePassword(computer, account, $"The device was reached as {account}.", out var password))
+                return;
+            Start(new Options
+            {
+                Command = Command.Remote,
+                RestartRemote = true,
+                Computer = computer,
+                ResultShare = ResultsRoot,
+                RemoteUser = account,
+                RemotePassword = account == null ? null : password,
+            });
+        }
+
+        private bool TryGetRemotePassword(string computer, string account, string reason, out string password)
+        {
+            password = "";
+            if (account == null) return true;
+            var typed = Optional(TxtRemoteUser.Text);
+            if (Same(account, typed) && PwdRemote.Password.Length > 0) password = PwdRemote.Password;
+            else if (_passwords.TryGetValue(account, out var known)) password = known;
+            if (password.Length == 0)
+            {
+                var box = new PasswordBox { Width = 260 };
+                if (!SheetWindow.Ask(this, $"Connect to {computer}", reason, "Connect",
+                        body: SheetWindow.Group(SheetWindow.Field("Password", box, true)),
+                        validate: () => box.Password.Length == 0 ? "Enter the password." : null))
+                    return false;
+                password = box.Password;
+            }
+            _passwords[account] = password;
+            return true;
+        }
+
         /// <summary>Shows a device's run from its start, with the account it was started with: its password isn't kept, so it's asked for.</summary>
         private void Follow(string computer)
         {
             if (_busy) return;
             var typed = Optional(TxtRemoteUser.Text);
             var account = Pending.Read().Find(computer)?.Account ?? typed;
-            var password = account == null ? "" : Same(account, typed) ? PwdRemote.Password : _passwords.TryGetValue(account, out var known) ? known : "";
-            if (account != null && password.Length == 0)
-            {
-                var box = new PasswordBox { Width = 260 };
-                if (!SheetWindow.Ask(this, $"Connect to {computer}", $"The upgrade was started as {account}.", "Connect",
-                        body: SheetWindow.Group(SheetWindow.Field("Password", box, true)), validate: () => box.Password.Length == 0 ? "Enter the password." : null))
-                    return;
-                password = box.Password;
-            }
-            if (account != null) _passwords[account] = password;
+            if (!TryGetRemotePassword(computer, account, $"The upgrade was started as {account}.", out var password))
+                return;
+            if (string.IsNullOrWhiteSpace(TxtRemoteName.Text)) TxtRemoteName.Text = computer;
             Start(new Options
             {
                 Command = Command.Remote, WatchRemote = true, Computer = computer, ResultShare = ResultsRoot,

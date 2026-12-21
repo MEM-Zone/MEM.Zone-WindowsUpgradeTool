@@ -47,10 +47,10 @@ namespace WindowsUpgradeTool.Flows
                 try
                 {
                     RepairFlow.NewRun();
-                    if (o.Resumed) WaitForMedia(o.Iso, log);
-                    else Resume.Clear(log);
                     preflightOptions.Lock = o.PassLock ? null : LockFile.Read();
                     preflightOptions.InProgress = UnfinishedUpgrade();
+                    if (o.Resumed) WaitForMedia(o.Iso, log);
+                    else if (o.Command == Command.Upgrade && preflightOptions.InProgress == null && preflightOptions.Lock == null) Resume.Clear(log);
                     return Evaluate(o, preflightOptions, log);
                 }
                 finally { mutex.ReleaseMutex(); }
@@ -239,7 +239,13 @@ namespace WindowsUpgradeTool.Flows
                 if (!report.CanProceed)
                 {
                     // Results lists it with what blocks it, as after a check. An upgrade still going on reports for itself.
-                    if (preflightOptions.InProgress == null) Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
+                    if (preflightOptions.InProgress == null)
+                    {
+                        if (o.Command == Command.Upgrade && OnlyAlreadyOnTarget(report, device, target) && AlreadySucceededFor(target, log))
+                            log.Detail("Keeping the existing Success result; device is already on the target version.");
+                        else
+                            Results.PublishReadiness(ReadinessResult.From(device.ComputerName, "check", report, device, null, target), ResultsRoot(o, media), log);
+                    }
                     log.Error(BlockedBy(report));
                     return ExitCode.Blocked;
                 }
@@ -364,6 +370,30 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>"Blocked: No matching Windows image. The media is…": what to fix, not where to look for it.</summary>
         private static string BlockedBy(PreflightReport report) => "Blocked: " + string.Join(" ", report.Checks.Where(c => c.Severity == Severity.Stop)
             .Select(c => c.Title + (string.IsNullOrEmpty(c.Detail) ? "." : ". " + c.Detail)));
+
+        private static bool OnlyAlreadyOnTarget(PreflightReport report, DeviceFacts device, Target target)
+        {
+            var stops = report.Checks.Where(c => c.Severity == Severity.Stop).ToList();
+            return stops.Count > 0 && stops.All(c =>
+                (c.Id == "lane" && c.Title.StartsWith("Already Windows 10 22H2", StringComparison.Ordinal))
+                || (c.Id == "release" && c.Title.StartsWith("Already on ", StringComparison.Ordinal))
+                || (c.Id == "os" && target == Target.Win11 && device.Build >= 22000 && c.Title == "Windows 11 detected"));
+        }
+
+        private static bool AlreadySucceededFor(Target target, Logger log)
+        {
+            if (!File.Exists(Paths.Result)) return false;
+            try
+            {
+                var previous = Json.ReadFile<UpgradeResult>(Paths.Result);
+                return previous != null && previous.Outcome == "Success" && Targets.FromStored(previous.Target) == target;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                log.Detail($"result.json unreadable while checking previous success ({ex.Message}).");
+                return false;
+            }
+        }
 
         private static int Scan(Options o, MediaSession media, DeviceFacts device, PreflightReport report, PreflightOptions pfo, string fingerprint, Logger log)
         {

@@ -163,7 +163,14 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Blocked;
             }
             if (o.RemoteUser != null && o.RemotePassword == null) o.RemotePassword = Ui.ReadSecret($"Password for {o.RemoteUser}: ");
-            if (!o.Yes && !Ui.Confirm($"Run {o.Command.ToString().ToLowerInvariant()} on {RemoteRun.Computers(o.Computer).Count} devices?", "They run unattended and restart when no user is signed in."))
+            var computers = RemoteRun.Computers(o.Computer);
+            int batches = RemoteRun.BatchCount(computers.Count);
+            if (computers.Count > Batch.MaxDevices)
+                log.Warn($"{computers.Count} devices exceed the {Batch.MaxDevices}-device limit per batch. The rest will proceed in {batches} batches of up to {Batch.MaxDevices}.");
+            var detail = computers.Count > Batch.MaxDevices
+                ? $"They run unattended in {batches} batches of up to {Batch.MaxDevices} and restart when no user is signed in."
+                : "They run unattended and restart when no user is signed in.";
+            if (!o.Yes && !Ui.Confirm($"Run {o.Command.ToString().ToLowerInvariant()} on {computers.Count} devices?", detail))
                 return ExitCode.Cancelled;
             using (var run = new BatchRun(o, log))
             {

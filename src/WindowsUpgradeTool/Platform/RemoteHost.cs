@@ -56,12 +56,12 @@ namespace WindowsUpgradeTool.Platform
             {
                 // Only the device's own window's heading lacks it.
             }
-            // The restart after an upgrade's run belongs to that run: its output and exit code stay for whoever follows it.
-            bool restart = args.Length > 0 && args[0] == "finish";
+            // Follow-up calls (finish, resume, remote-restart) belong to the run: its output and exit code stay for whoever follows it.
+            bool preserve = RemoteRun.PreservesRunOutput(args);
             int code = Core.ExitCode.Error;
             try
             {
-                using (var writer = new StreamWriter(new FileStream(output, restart ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                using (var writer = new StreamWriter(new FileStream(output, preserve ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
                            new UTF8Encoding(false)) { AutoFlush = true })
                 using (var tool = new Process())
                 using (var outDone = new ManualResetEvent(false))
@@ -107,7 +107,7 @@ namespace WindowsUpgradeTool.Platform
             {
                 // run.log itself couldn't be written; exit.txt still says how it ended.
             }
-            if (!restart) try
+            if (!preserve) try
             {
                 File.WriteAllText(Path.Combine(dir, RemoteRun.ExitFile), code.ToString(CultureInfo.InvariantCulture));
             }
@@ -186,6 +186,58 @@ namespace WindowsUpgradeTool.Platform
             if (!LogonUser(user, domain, password, Logon32LogonNewCredentials, Logon32ProviderWinnt50, out var token))
                 throw new ToolException($"Can't use the account {account}: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
             using (token) return WindowsIdentity.RunImpersonated(token, work);
+        }
+
+        /// <summary>
+        /// Runs <paramref name="work"/> as this process's own account instead of the account <see cref="As{T}"/> connects with,
+        /// so network writes to a results share use the operator's credentials rather than the target account's.
+        /// </summary>
+        public static void AsSelf(Action work)
+        {
+            using (WindowsIdentity.Impersonate(IntPtr.Zero)) work();
+        }
+
+        /// <summary>
+        /// Runs on the target device as SYSTEM (invoked by the remote service with remote-restart &lt;seconds&gt; &lt;message&gt;).
+        /// </summary>
+        public static int RestartLocal(string[] args)
+        {
+            int seconds = 120;
+            if (args.Length >= 2 && int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                seconds = Math.Max(0, Math.Min(3600, parsed));
+            var message = args.Length >= 3 && !string.IsNullOrEmpty(args[2]) ? args[2] : "restart the device";
+            Logger log = null;
+            try
+            {
+                Fs.EnsureSecureDir(Paths.WorkDir);
+                log = new Logger(Path.Combine(Paths.Logs, "WindowsUpgradeTool.log"), echo: false);
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                // Still request the restart even if the log file can't be opened.
+            }
+            try
+            {
+                log?.Info($"Restart requested remotely ({seconds} seconds): {message}");
+                if (log != null) Tasks.RestartWithMessage(log, seconds, message);
+                else
+                {
+                    var comment = message.Replace('"', '\'');
+                    using (var p = Process.Start(new ProcessStartInfo(Paths.Shutdown, $"/r /t {seconds} /c \"{comment}\"") { UseShellExecute = false, CreateNoWindow = true }))
+                    {
+                        p.WaitForExit();
+                        if (p.ExitCode != 0 && p.ExitCode != 1115 && p.ExitCode != 1190)
+                            throw new ToolException($"Restart request failed (0x{unchecked((uint)p.ExitCode):X8}).");
+                    }
+                }
+                return Core.ExitCode.Ok;
+            }
+            catch (Exception ex) when (ex is ToolException || ex is Win32Exception || ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+            {
+                log?.Error($"Remote restart failed: {ex.Message}");
+                Console.Error.WriteLine($"Remote restart failed: {ex.Message}");
+                return Core.ExitCode.Error;
+            }
         }
 
         /// <summary>

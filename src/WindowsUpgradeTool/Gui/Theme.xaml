@@ -563,6 +563,51 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <!-- Collapsible sidebar footer toggle (Settings, Help, About) -->
+  <Style x:Key="SidebarMoreToggle" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{StaticResource Secondary}"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Margin" Value="0,1"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="8,0">
+            <DockPanel>
+              <Path x:Name="Chevron" DockPanel.Dock="Right" Data="M6,9 L12,15 L18,9" Stroke="{StaticResource Secondary}"
+                    StrokeThickness="2" Width="12" Height="12" Stretch="Uniform"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Margin="6,0,2,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                <Path.RenderTransform><RotateTransform Angle="0"/></Path.RenderTransform>
+              </Path>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource NavHover}"/>
+              <Setter Property="Foreground" Value="{StaticResource Label}"/>
+              <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource Label}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource NavHover}"/>
+              <Setter Property="Foreground" Value="{StaticResource Label}"/>
+              <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource Label}"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter Property="Foreground" Value="{StaticResource Label}"/>
+              <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource Label}"/>
+              <Setter TargetName="Chevron" Property="RenderTransform">
+                <Setter.Value><RotateTransform Angle="180"/></Setter.Value>
+              </Setter>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <!-- Sidebar icons: grey whatever the brand; the selected page's marker carries the colour. -->
   <Style x:Key="NavTile" TargetType="Border">
     <Setter Property="Background" Value="Transparent"/>
@@ -641,6 +686,42 @@
                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
           </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource FieldDisabled}"/>
+              <Setter Property="Foreground" Value="{StaticResource Tertiary}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="MultiField" TargetType="TextBox">
+    <Setter Property="MinHeight" Value="84"/>
+    <Setter Property="MaxHeight" Value="156"/>
+    <Setter Property="Padding" Value="8,6"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="AcceptsReturn" Value="True"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="VerticalContentAlignment" Value="Top"/>
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="BorderBrush" Value="{StaticResource ControlBorder}"/>
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+            <ScrollViewer x:Name="PART_ContentHost" Padding="{TemplateBinding Padding}" VerticalAlignment="Stretch" Focusable="False"
+                          HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"
+                          VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="#9E9EA7"/>
+            </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
             </Trigger>
