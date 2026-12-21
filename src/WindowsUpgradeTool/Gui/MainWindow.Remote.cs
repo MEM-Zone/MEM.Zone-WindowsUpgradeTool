@@ -99,10 +99,11 @@ namespace WindowsUpgradeTool.Gui
         {
             if (TxtRemoteOptions == null) return;
             var computers = RemoteRun.Computers(TxtRemoteName.Text);
+            bool multi = computers.Count > 1 || TxtRemoteName.Text.IndexOfAny(new[] { '\r', '\n', ',', ';' }) >= 0;
+            TxtRemoteName.MinHeight = multi ? 88 : 30;
             int batches = RemoteRun.BatchCount(computers.Count);
             bool multiBatch = computers.Count > Batch.MaxDevices;
-            TxtRemoteCount.Text = computers.Count == 0 ? ""
-                : computers.Count == 1 ? "1 device"
+            TxtRemoteCount.Text = computers.Count <= 1 ? ""
                 : !multiBatch ? $"{computers.Count} devices"
                 : $"{computers.Count} devices · {batches} batches of {Batch.MaxDevices}";
             BoxRemoteBatchWarn.Visibility = Show(multiBatch);
@@ -161,7 +162,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 _namedShareFor = _media;
                 var named = ReadShared<MediaManifest>(MediaAccess.Beside(_media, PackageIndex.ManifestSuffix))?.ResultShare;
-                _namedShare = RemoteRun.IsShare(named) ? named : null;
+                _namedShare = RemoteRun.IsShare(named) && !RemoteRun.IsOtherOperatorShare(named, Environment.MachineName, Paths.RunningExe) ? named : null;
             }
             return _namedShare;
         }
@@ -423,8 +424,12 @@ namespace WindowsUpgradeTool.Gui
                     : "Signed-in users get 2 minutes to save their work. The upgrade continues automatically after the restart.";
             if (!SheetWindow.Ask(this, $"Restart {computer} now?", message, "Restart", glyph: Glyph("GlyphWarning"), cancel: "Not Now"))
                 return;
-            var account = (tracked ? _remoteRestartAccount : null) ?? Pending.Read().Find(computer)?.Account ?? Optional(TxtRemoteUser.Text);
-            if (!TryGetRemotePassword(computer, account, $"The device was reached as {account}.", out var password))
+            var typed = Optional(TxtRemoteUser.Text);
+            var account = typed ?? (tracked ? _remoteRestartAccount : null) ?? Pending.Read().Find(computer)?.Account;
+            var reason = Same(account, typed)
+                ? $"Enter the password for {account}, switch to another account, or use your Windows credentials."
+                : $"The last connection used {account}. Enter its password, switch to another account, or use your Windows credentials.";
+            if (!TryGetRemoteCredentials(computer, ref account, reason, out var password))
                 return;
             Start(new Options
             {
@@ -437,22 +442,84 @@ namespace WindowsUpgradeTool.Gui
             });
         }
 
-        private bool TryGetRemotePassword(string computer, string account, string reason, out string password)
+        private bool TryGetRemoteCredentials(string computer, ref string account, string reason, out string password)
         {
-            password = "";
+            password = null;
             if (account == null) return true;
             var typed = Optional(TxtRemoteUser.Text);
-            if (Same(account, typed) && PwdRemote.Password.Length > 0) password = PwdRemote.Password;
-            else if (_passwords.TryGetValue(account, out var known)) password = known;
-            if (password.Length == 0)
+            if (Same(account, typed) && PwdRemote.Password.Length > 0)
             {
-                var box = new PasswordBox { Width = 260 };
-                if (!SheetWindow.Ask(this, $"Connect to {computer}", reason, "Connect",
-                        body: SheetWindow.Group(SheetWindow.Field("Password", box, true)),
-                        validate: () => box.Password.Length == 0 ? "Enter the password." : null))
-                    return false;
-                password = box.Password;
+                password = PwdRemote.Password;
+                _passwords[account] = password;
+                return true;
             }
+            if (_passwords.TryGetValue(account, out var known) && known.Length > 0)
+            {
+                password = known;
+                return true;
+            }
+            var currentUser = string.IsNullOrEmpty(Environment.UserDomainName)
+                ? Environment.UserName
+                : Environment.UserDomainName + "\\" + Environment.UserName;
+            var rbWindows = new RadioButton
+            {
+                GroupName = "RemoteAuth",
+                Content = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = "Use my Windows credentials" },
+                        new TextBlock { Text = currentUser, Style = StyleOf("Sub") },
+                    },
+                },
+                Margin = new Thickness(0, 2, 0, 2),
+            };
+            var rbOther = new RadioButton
+            {
+                GroupName = "RemoteAuth",
+                Content = "Use another account",
+                IsChecked = true,
+                Margin = new Thickness(0, 2, 0, 2),
+            };
+            var userBox = new TextBox { Style = StyleOf("Field"), Width = 260, Text = account };
+            var pwdBox = new PasswordBox { Width = 260 };
+            void SyncEnabled()
+            {
+                bool other = rbOther.IsChecked == true;
+                userBox.IsEnabled = other;
+                pwdBox.IsEnabled = other;
+            }
+            rbWindows.Checked += (s, e) => SyncEnabled();
+            rbOther.Checked += (s, e) => SyncEnabled();
+            SyncEnabled();
+            var rows = new StackPanel
+            {
+                Children =
+                {
+                    SheetWindow.Row(rbWindows, first: true),
+                    SheetWindow.Row(rbOther, first: false),
+                    SheetWindow.Field("Account", userBox, first: false),
+                    SheetWindow.Field("Password", pwdBox, first: false),
+                },
+            };
+            if (!SheetWindow.Ask(this, $"Connect to {computer}", reason, "Connect",
+                    body: SheetWindow.Group(rows),
+                    validate: () =>
+                    {
+                        if (rbWindows.IsChecked == true) return null;
+                        if (!RemoteRun.SplitAccount(userBox.Text, out _, out _)) return "Give the account as DOMAIN\\user or user@domain.";
+                        if (pwdBox.Password.Length == 0) return "Enter the password.";
+                        return null;
+                    }))
+                return false;
+            if (rbWindows.IsChecked == true)
+            {
+                account = null;
+                password = null;
+                return true;
+            }
+            account = userBox.Text.Trim();
+            password = pwdBox.Password;
             _passwords[account] = password;
             return true;
         }
@@ -462,8 +529,11 @@ namespace WindowsUpgradeTool.Gui
         {
             if (_busy) return;
             var typed = Optional(TxtRemoteUser.Text);
-            var account = Pending.Read().Find(computer)?.Account ?? typed;
-            if (!TryGetRemotePassword(computer, account, $"The upgrade was started as {account}.", out var password))
+            var account = typed ?? Pending.Read().Find(computer)?.Account;
+            var reason = Same(account, typed)
+                ? $"Enter the password for {account}, switch to another account, or use your Windows credentials."
+                : $"The last connection used {account}. Enter its password, switch to another account, or use your Windows credentials.";
+            if (!TryGetRemoteCredentials(computer, ref account, reason, out var password))
                 return;
             if (string.IsNullOrWhiteSpace(TxtRemoteName.Text)) TxtRemoteName.Text = computer;
             Start(new Options

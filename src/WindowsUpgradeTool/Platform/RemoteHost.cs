@@ -222,14 +222,15 @@ namespace WindowsUpgradeTool.Platform
                 if (log != null) Tasks.RestartWithMessage(log, seconds, message);
                 else
                 {
-                    var comment = message.Replace('"', '\'');
-                    using (var p = Process.Start(new ProcessStartInfo(Paths.Shutdown, $"/r /t {seconds} /c \"{comment}\"") { UseShellExecute = false, CreateNoWindow = true }))
+                    var comment = Tasks.ShutdownComment(message);
+                    using (var p = Process.Start(new ProcessStartInfo(Paths.Shutdown, $"/r /f /t {seconds} /c \"{comment}\"") { UseShellExecute = false, CreateNoWindow = true }))
                     {
                         p.WaitForExit();
                         if (p.ExitCode != 0 && p.ExitCode != 1115 && p.ExitCode != 1190)
                             throw new ToolException($"Restart request failed (0x{unchecked((uint)p.ExitCode):X8}).");
                     }
                 }
+                Console.WriteLine(RemoteRun.RestartScheduledMarker);
                 return Core.ExitCode.Ok;
             }
             catch (Exception ex) when (ex is ToolException || ex is Win32Exception || ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)

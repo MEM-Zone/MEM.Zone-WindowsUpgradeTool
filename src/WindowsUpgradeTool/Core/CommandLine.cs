@@ -101,6 +101,8 @@ namespace WindowsUpgradeTool.Core
         /// <summary>update-iso: swap the newest ESU updates into the ISO.</summary>
         public bool Updates { get; set; }
         public string ResultShare { get; set; }
+        /// <summary>Suppress reporting to a result share named in the ISO's manifest when a launcher collects results locally.</summary>
+        public bool NoResultShare { get; set; }
         /// <summary>/Computer from the window: the folder its Results page reads when that isn't a share. What's fetched from the device goes there too.</summary>
         public string ResultsCopyTo { get; set; }
         /// <summary>unshare: also delete the devices' results and logs in the shared folder.</summary>
@@ -358,6 +360,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                         o.EsuYear = y;
                         break;
                     case "resultshare": if (!Value(args, ref i, out var share)) return Missing(o, a); o.ResultShare = share; break;
+                    case "noresultshare": o.NoResultShare = true; break;
                     case "target":
                         if (!Value(args, ref i, out var target)) return Missing(o, a);
                         o.Target = Targets.Parse(target);
@@ -420,7 +423,16 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
             if (o.SkipChecks && o.Command != Command.Upgrade) return "/SkipChecks applies to upgrade.";
             if (o.SkipChecks && o.ForceCheck) return "Choose either /SkipChecks or /ForceCheck.";
             if (o.IgnoreFailedChecks && o.Command != Command.Upgrade) return "/IgnoreFailedChecks applies to upgrade.";
-            if (o.Computer != null && !o.WatchRemote && !o.RestartRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
+            if (o.RestartRemote)
+            {
+                if (RemoteRun.Computer(o.Computer) == null)
+                    return string.IsNullOrWhiteSpace(o.Computer) ? "Enter a computer name." : $"'{o.Computer}' isn't a computer name.";
+                if (RemoteRun.IsThisComputer(o.Computer, Environment.MachineName))
+                    return $"{o.Computer} is this computer: restart it from This Device.";
+                if (o.RemoteUser != null && !RemoteRun.SplitAccount(o.RemoteUser, out _, out _))
+                    return "Give the account as DOMAIN\\user or user@domain.";
+            }
+            else if (o.Computer != null && !o.WatchRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
             if (o.RemoteUser != null && o.Computer == null) return "/User applies with /Computer.";
             if (o.AllAtOnce && RemoteRun.Computers(o.Computer).Count < 2) return "/AllAtOnce applies to several devices (/Computer PC01,PC02,…).";
             if (o.DeleteResults && o.Command != Command.Unshare) return "/DeleteResults applies to unshare.";

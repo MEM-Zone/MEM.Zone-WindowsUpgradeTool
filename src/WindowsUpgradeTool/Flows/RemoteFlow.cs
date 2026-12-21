@@ -42,13 +42,15 @@ namespace WindowsUpgradeTool.Flows
         internal static bool RestartForRepairs { get; private set; }
         /// <summary>The device goes on automatically after the pending restart (resume.json).</summary>
         internal static bool RestartResumes { get; private set; }
+        /// <summary>A remote restart was already sent during this run.</summary>
+        internal static bool RestartSent { get; private set; }
         /// <summary>The account used to connect to the remote device, if different from the operator's own.</summary>
         internal static string RestartAccount { get; private set; }
 
         private static void ResetState(string computer, string account)
         {
             LostContact = Started = Staged = FollowingOnly = false;
-            NeedsRestart = RestartForRepairs = RestartResumes = false;
+            NeedsRestart = RestartForRepairs = RestartResumes = RestartSent = false;
             DeviceExitCode = null;
             NotReached = Waiting = null;
             Computer = computer;
@@ -97,6 +99,11 @@ namespace WindowsUpgradeTool.Flows
         public static int Restart(Options o, Logger log)
         {
             ResetState(RemoteRun.Computer(o.Computer), o.RemoteUser);
+            if (RemoteRun.IsThisComputer(o.Computer, Environment.MachineName))
+            {
+                log.Error($"{o.Computer} is this computer.");
+                return ExitCode.Blocked;
+            }
             if (!SystemProbe.IsAdmin())
             {
                 log.Error("Restarting a remote device needs an elevated prompt here.");
@@ -150,6 +157,9 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Error;
             }
             NeedsRestart = false;
+            RestartSent = true;
+            RestartForRepairs = repairs;
+            RestartResumes = resuming;
             log.Success($"{computer} restarts in {minutes} minutes. Signed-in users were notified.");
             if (underway)
             {
@@ -167,6 +177,7 @@ namespace WindowsUpgradeTool.Flows
                     if (p.Find(computer) == null) p.Add(computer, o.RemoteUser, DateTime.UtcNow);
                     p.WaitsForRestart(computer);
                 });
+                Gather(computer, shareWork, copies, log);
             }
             return ExitCode.Ok;
         }
@@ -462,6 +473,7 @@ namespace WindowsUpgradeTool.Flows
             // A share the device reports to itself; or a folder of this computer, which fetches from the device instead.
             var results = o.ResultShare ?? ManifestShare(o.Iso, log) ?? o.ResultsCopyTo ?? Results.DefaultFolder;
             bool reports = RemoteRun.IsShare(results);
+            if (o.ResultShare == null && reports) o.ResultShare = results;
             var facts = ReachProbe.Look(computer, Results.RestartLikely(results, computer.Split('.')[0]), log);
             var reach = RemoteReach.Of(facts);
             if (reach == Reach.Restarting && Ui.Interactive && !o.Yes) reach = WaitForRestart(computer, log, ref facts);
@@ -537,6 +549,18 @@ namespace WindowsUpgradeTool.Flows
 
             LostContact = !finished;
             int code = finished ? ExitOf(shareRemote, log) : Lost(o.Command, log);
+            if (finished && code == ExitCode.Blocked && Ui.Interactive && BlockedByActiveRun(Path.Combine(shareRemote, RemoteRun.OutputFile)))
+            {
+                // A local run already holds Global\WindowsUpgradeTool.Upgrade before state.json exists: clean up our probe files and follow its log live.
+                try
+                {
+                    Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
+                    Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.OutputFile));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                log.Info($"A run is already active on {computer}; following its log.");
+                return WatchLocal(computer, deviceWork, shareWork, shareRemote, copies, log);
+            }
             // A failed run keeps the device's last step as the one that failed; its logs are still collected under it.
             if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
@@ -720,9 +744,10 @@ namespace WindowsUpgradeTool.Flows
                 log.Warn("Couldn't copy all the device's logs: " + ex.Message);
             }
             var state = DeviceState(shareWork);
+            bool resuming = Resuming(shareWork);
             RemoteHost.AsSelf(() =>
             {
-                foreach (var place in places) PublishCollected(place, computer, state, local, log);
+                foreach (var place in places) PublishCollected(place, computer, state, resuming, local, log);
             });
             return copied;
         }
@@ -862,7 +887,7 @@ namespace WindowsUpgradeTool.Flows
         /// allowed to write there, and an upgrade writes its own result only when it ends. Only what's newer than what's
         /// there; the device's own later writes are newer still and win.
         /// </summary>
-        private static void PublishCollected(string root, string computer, FinishState state, string local, Logger log)
+        private static void PublishCollected(string root, string computer, FinishState state, bool resuming, string local, Logger log)
         {
             // Under the device's own name, which it reports under itself, not the address it was reached at (an IP, say).
             var name = state?.ComputerName ?? ReadinessName(Path.Combine(local, "readiness.json")) ?? computer;
@@ -888,6 +913,8 @@ namespace WindowsUpgradeTool.Flows
                 var toolLog = Path.Combine(local, "WindowsUpgradeTool.log");
                 if (state != null && !state.Terminal)
                     Results.PublishProgress(state, state.Doing, log, root, toolLog);
+                else if (resuming)
+                    Results.PublishProgress(new FinishState { ComputerName = name, StartedUtc = Json.UtcNow(), StartedFrom = StartedFrom.Remote }, "Waiting for restart before the upgrade", log, root, toolLog);
                 else if (File.Exists(toolLog)) File.Copy(toolLog, Path.Combine(target, "WindowsUpgradeTool.log"), true);
                 Results.Copied(target);
                 log.Info($"{name} is listed under Results ({target}).");
@@ -918,7 +945,8 @@ namespace WindowsUpgradeTool.Flows
                 var manifest = MediaAccess.Beside(iso, PackageIndex.ManifestSuffix);
                 if (!File.Exists(manifest)) return null;
                 var share = Json.ReadFile<MediaManifest>(manifest).ResultShare;
-                return string.IsNullOrWhiteSpace(share) ? null : share;
+                if (string.IsNullOrWhiteSpace(share) || RemoteRun.IsOtherOperatorShare(share, Environment.MachineName, Paths.RunningExe)) return null;
+                return share;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
             {
@@ -1241,6 +1269,21 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
+        private static bool BlockedByActiveRun(string outputPath)
+        {
+            try
+            {
+                if (!File.Exists(outputPath)) return false;
+                var text = File.ReadAllText(outputPath);
+                return text.IndexOf("is running on this device", StringComparison.OrdinalIgnoreCase) >= 0
+                    || text.IndexOf("is already running on this device", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
         private static bool HasRebootStop(string shareWork) =>
             HasRebootStop(ReadReadiness(Path.Combine(shareWork, Path.GetFileName(Paths.Readiness))));
 
@@ -1326,6 +1369,8 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>Tries a direct remote restart first; falls back to running shutdown.exe as SYSTEM via the remote service.</summary>
         private static void TriggerRestart(string computer, string deviceWork, string shareRemote, int seconds, string message, Logger log)
         {
+            if (RemoteRun.IsThisComputer(computer, Environment.MachineName))
+                throw new ToolException($"{computer} is this computer.");
             try
             {
                 RemoteHost.Restart(computer, seconds, message);
@@ -1336,20 +1381,34 @@ namespace WindowsUpgradeTool.Flows
                 log.Detail($"Direct remote restart didn't succeed ({ex.Message}); restarting through the remote service as SYSTEM.");
             }
             var shareWork = Path.GetDirectoryName(shareRemote);
-            var exe = Path.Combine(shareRemote, "WindowsUpgradeTool.exe");
+            var exeName = "WindowsUpgradeTool.exe";
+            var exe = Path.Combine(shareRemote, exeName);
+            string tempExe = null;
             try
             {
                 Fs.EnsureSecureDir(shareWork);
                 Fs.EnsureSecureDir(shareRemote);
-                File.Copy(Paths.RunningExe, exe, true);
+                try
+                {
+                    File.Copy(Paths.RunningExe, exe, true);
+                }
+                catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32)
+                {
+                    exeName = "WindowsUpgradeTool-restart.exe";
+                    var altExe = Path.Combine(shareRemote, exeName);
+                    log.Detail($"The tool copy on {computer} is in use; using {exeName} for the restart request.");
+                    File.Copy(Paths.RunningExe, altExe, true);
+                    tempExe = altExe;
+                }
                 BrandingFile.CopyTo(shareRemote);
-            }
-            catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32 && File.Exists(exe))
-            {
-                // Already in use on the device; the copy is already there.
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
+                if (tempExe != null)
+                {
+                    try { Fs.DeleteFileIfExists(tempExe); }
+                    catch (Exception cleanEx) when (cleanEx is IOException || cleanEx is UnauthorizedAccessException) { }
+                }
                 throw new ToolException($"Couldn't prepare the remote restart on {computer}: {ex.Message}", ex);
             }
             var output = Path.Combine(shareRemote, RemoteRun.OutputFile);
@@ -1357,63 +1416,70 @@ namespace WindowsUpgradeTool.Flows
             long beforeLen = 0;
             try { if (hadOutput) beforeLen = new FileInfo(output).Length; }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
-            var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, "WindowsUpgradeTool.exe")) + " " + RemoteRun.ServiceVerb;
+            var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, exeName)) + " " + RemoteRun.ServiceVerb;
             var args = RemoteRun.RestartArgs(seconds, message);
-            var until = DateTime.UtcNow.AddMinutes(1);
-            while (true)
-            {
-                try
-                {
-                    using (var service = RemoteHost.Start(computer, binary, args))
-                    {
-                        var waitUntil = DateTime.UtcNow.AddMinutes(1);
-                        try
-                        {
-                            while (!service.Stopped() && DateTime.UtcNow < waitUntil) Thread.Sleep(Poll);
-                        }
-                        finally
-                        {
-                            service.TryRemove(log);
-                        }
-                    }
-                    break;
-                }
-                catch (ToolException ex) when ((ex.InnerException as System.ComponentModel.Win32Exception)?.NativeErrorCode == ServiceMarkedForDelete && DateTime.UtcNow < until)
-                {
-                    Thread.Sleep(Poll);
-                }
-            }
             try
             {
-                if (File.Exists(output))
+                var until = DateTime.UtcNow.AddMinutes(1);
+                while (true)
                 {
-                    using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    try
                     {
-                        if (stream.Length > beforeLen)
+                        using (var service = RemoteHost.Start(computer, binary, args))
                         {
-                            stream.Seek(beforeLen, SeekOrigin.Begin);
-                            var bytes = new byte[stream.Length - beforeLen];
-                            int read = stream.Read(bytes, 0, bytes.Length);
-                            var added = Encoding.UTF8.GetString(bytes, 0, read);
-                            if (added.IndexOf("Remote restart failed:", StringComparison.OrdinalIgnoreCase) >= 0)
-                                throw new ToolException(added.Trim());
+                            var waitUntil = DateTime.UtcNow.AddMinutes(1);
+                            try
+                            {
+                                while (!service.Stopped() && DateTime.UtcNow < waitUntil) Thread.Sleep(Poll);
+                            }
+                            finally
+                            {
+                                service.TryRemove(log);
+                            }
+                        }
+                        break;
+                    }
+                    catch (ToolException ex) when ((ex.InnerException as System.ComponentModel.Win32Exception)?.NativeErrorCode == ServiceMarkedForDelete && DateTime.UtcNow < until)
+                    {
+                        Thread.Sleep(Poll);
+                    }
+                }
+                string added = "";
+                try
+                {
+                    if (File.Exists(output))
+                    {
+                        using (var stream = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        {
+                            if (stream.Length > beforeLen)
+                            {
+                                stream.Seek(beforeLen, SeekOrigin.Begin);
+                                var bytes = new byte[stream.Length - beforeLen];
+                                int read = stream.Read(bytes, 0, bytes.Length);
+                                added = Encoding.UTF8.GetString(bytes, 0, read);
+                            }
                         }
                     }
                 }
-            }
-            catch (ToolException)
-            {
-                throw;
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                // Couldn't inspect run.log; the service ran to completion.
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    throw new ToolException($"Couldn't verify the remote restart on {computer}: {ex.Message}", ex);
+                }
+                if (added.IndexOf("Remote restart failed:", StringComparison.OrdinalIgnoreCase) >= 0)
+                    throw new ToolException(added.Trim());
+                if (added.IndexOf(RemoteRun.RestartScheduledMarker, StringComparison.OrdinalIgnoreCase) < 0)
+                    throw new ToolException($"The remote restart service on {computer} didn't confirm the restart{(string.IsNullOrWhiteSpace(added) ? "." : ": " + added.Trim())}");
             }
             finally
             {
                 if (!hadOutput)
                 {
                     try { Fs.DeleteFileIfExists(output); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                }
+                if (tempExe != null)
+                {
+                    try { Fs.DeleteFileIfExists(tempExe); }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
                 }
             }
@@ -1446,6 +1512,9 @@ namespace WindowsUpgradeTool.Flows
             {
                 TriggerRestart(computer, deviceWork, shareRemote, RestartWarningSeconds, RestartMessage(minutes, repairs), log);
                 NeedsRestart = false;
+                RestartSent = true;
+                RestartForRepairs = repairs;
+                RestartResumes = resuming;
                 log.Success($"{computer} restarts in {minutes} minutes. Signed-in users were notified.");
                 return true;
             }

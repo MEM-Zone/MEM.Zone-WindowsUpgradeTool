@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.46.1] - 2026-12-21
+
+### Changed
+
+- Replaced the collapsible sidebar menu with a single-row footer bar keeping Settings, Help, and About (with an update dot) always visible.
+- Another Device: the Computers input stays single-line for one device and expands into a scrollable multi-line box only when entering multiple devices or pasting a CSV list.
+- Another Device: Follow and Restart credential prompts now let you switch to a different account or use your signed-in Windows credentials instead of requiring the original operator's password.
+
+### Fixed
+
+- Remote runs no longer adopt another operator's `WindowsUpgradeTool$` share from a copied ISO's manifest, and pass `/NoResultShare` when collecting results locally so the device doesn't try to report to another computer's share.
+- Remote restarts now force-close blocking applications (`/f`), sanitize long comments, confirm scheduling on the remote service (using a separate copy if the tool exe is locked), reject targeting this computer, and show the device as restarting (and **Upgrading** in Results while waiting to resume) instead of stale status.
+- Connecting remotely while a local run is already active before `state.json` exists now follows the local log live instead of stopping as blocked.
+- System checks now log which pending-restart registry flag (CBS or Windows Update) triggered and the device's last boot time.
+- Update checks bypass HTTP caches so newly published releases appear immediately on Check Now.
+
 ## [3.46.0] - 2026-12-21
 
 ### Added

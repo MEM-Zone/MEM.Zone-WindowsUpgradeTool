@@ -57,10 +57,16 @@ namespace WindowsUpgradeTool.Platform
             RestartWithMessage(log, delaySeconds, RestartWords.Comment(reason, Branding.Current));
         }
 
+        internal static string ShutdownComment(string message)
+        {
+            var comment = (message ?? "").Replace('"', '\'').Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return comment.Length > 512 ? comment.Substring(0, 512) : comment;
+        }
+
         public static void RestartWithMessage(Logger log, int delaySeconds, string fullMessage)
         {
-            var comment = (fullMessage ?? "").Replace('"', '\'');
-            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"{comment}\"", log);
+            var comment = ShutdownComment(fullMessage);
+            var r = Proc.Run(Paths.Shutdown, $"/r /f /t {delaySeconds} /c \"{comment}\"", log);
             // 1115: a shutdown is in progress; 1190: one is already scheduled.
             if (r.ExitCode == 1115 || r.ExitCode == 1190)
             {

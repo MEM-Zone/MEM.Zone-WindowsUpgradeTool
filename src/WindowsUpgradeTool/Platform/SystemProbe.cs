@@ -20,6 +20,7 @@ namespace WindowsUpgradeTool.Platform
         {
             var d = new DeviceFacts();
             ReadQuick(d);
+            LogPendingReboot(d, log);
             if (launchOnly) return d;
             foreach (var group in new[] { ProbeGroup.Activation, ProbeGroup.Security, ProbeGroup.Win11, ProbeGroup.Health }) Probe(d, group, log);
             return d;
@@ -30,9 +31,19 @@ namespace WindowsUpgradeTool.Platform
         {
             var d = earlier.Copy();
             ReadQuick(d);
+            LogPendingReboot(d, log);
             d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
             foreach (var group in groups.Where(g => g != ProbeGroup.Quick).Distinct()) Probe(d, group, log);
             return d;
+        }
+
+        private static void LogPendingReboot(DeviceFacts d, Logger log)
+        {
+            if (!d.RebootPendingCbs && !d.RebootPendingWu) return;
+            var flags = new List<string>();
+            if (d.RebootPendingCbs) flags.Add("CBS (RebootPending)");
+            if (d.RebootPendingWu) flags.Add("Windows Update (RebootRequired)");
+            log.Detail($"Pending restart: {string.Join(", ", flags)}; last boot {Native.LastBootUtc().ToLocalTime():yyyy-MM-dd HH:mm:ss}");
         }
 
         private static void ReadQuick(DeviceFacts d)
