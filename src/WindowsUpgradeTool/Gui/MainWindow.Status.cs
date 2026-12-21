@@ -268,8 +268,24 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnFinish_Click(object sender, RoutedEventArgs e) => Start(new Options { Command = Command.Finish });
 
-        private void BtnExportLogs_Click(object sender, RoutedEventArgs e)
+        private async void BtnExportLogs_Click(object sender, RoutedEventArgs e)
         {
+            if (sender == BtnOutcomeExport && _runRemoteComputer != null)
+            {
+                var remoteDir = Path.Combine(Paths.WorkDir, RemoteRun.Folder, _runRemoteComputer);
+                var zipPath = PickZip($"{_runRemoteComputer}-logs-{DateTime.Now:yyyyMMdd-HHmm}.zip");
+                if (zipPath == null) return;
+                try
+                {
+                    await System.Threading.Tasks.Task.Run(() => LogBundle.ExportFolder(remoteDir, zipPath, QuietLog()));
+                    ShowInExplorer(zipPath);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ToolException)
+                {
+                    Problem("The logs weren't exported", ex.Message);
+                }
+                return;
+            }
             var zip = PickZip($"{Environment.MachineName}-logs-{DateTime.Now:yyyyMMdd-HHmm}.zip");
             if (zip != null) Start(new Options { Command = Command.ExportLogs, Out = zip });
         }

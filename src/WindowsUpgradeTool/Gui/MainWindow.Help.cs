@@ -183,6 +183,8 @@ namespace WindowsUpgradeTool.Gui
                 else if (_busy) note = "That's on another page. Show Me goes there once what's running has finished.";
                 else ShowPage(page);
             }
+            if (stop.Target == "NavSettings" || stop.Target == "BtnHelp" || stop.Target == "NavAbout")
+                TglSidebarMore.IsChecked = true;
             // Measured once the page has laid out.
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {

@@ -54,7 +54,19 @@ namespace WindowsUpgradeTool.Platform
         {
             log.Info($"Restarting in {delaySeconds} seconds: {reason}");
             // The comment is what a signed-in user sees: how long it may take too.
-            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"{RestartWords.Comment(reason, Branding.Current)}\"", log);
+            RestartWithMessage(log, delaySeconds, RestartWords.Comment(reason, Branding.Current));
+        }
+
+        public static void RestartWithMessage(Logger log, int delaySeconds, string fullMessage)
+        {
+            var comment = (fullMessage ?? "").Replace('"', '\'');
+            var r = Proc.Run(Paths.Shutdown, $"/r /t {delaySeconds} /c \"{comment}\"", log);
+            // 1115: a shutdown is in progress; 1190: one is already scheduled.
+            if (r.ExitCode == 1115 || r.ExitCode == 1190)
+            {
+                log.Info($"A restart is already in progress or scheduled ({r.Hex}).");
+                return;
+            }
             if (r.ExitCode != 0) throw new ToolException($"Restart request failed ({r.Hex}).");
         }
     }

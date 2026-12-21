@@ -3,6 +3,29 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.46.0] - 2026-12-21
+
+### Added
+
+- Another Device: restarting a remote device falls back to the tool's own remote service (running as SYSTEM) when the signed-in account doesn't have remote shutdown rights.
+- Another Device: a contextual action button switches between **Upgrade Now…**, **Follow Upgrade**, and **Restart Now**, with a **Restart Now** button on the outcome card whenever a remote device waits for a restart.
+- Another Device: connecting to a device with an upgrade already running (started remotely or locally) follows it automatically and replays the latest run's steps and messages from its log.
+- Another Device: entering more than 50 devices warns and runs them automatically in batches of 50, with a multi-line input box for pasting CSV lists.
+- Results: a **Try Again…** / **Upgrade Remotely…** button on each device's details (and **Try These Again…** on Needs Attention) opens Another Device pre-filled with those devices.
+
+### Changed
+
+- Remote runs always keep a local copy of results and logs on the launcher computer, and Results shows the local copy when the configured share can't be reached.
+- Settings, Help, and About are grouped in a collapsible **More** menu at the bottom of the sidebar, the tool version is shown on About rather than the main sidebar, and the run progress banner stays hidden on About and Settings.
+
+### Fixed
+
+- Go Back treated DISM's `0x00000BC2` (restart required) exit code from `/Initiate-OSUninstall /NoRestart` as a failure instead of completing the rollback and restarting.
+- Publishing collected remote results to a share used the `/User` credentials instead of the operator's own account, and Open Log / Export Logs on a remote run opened the local computer's logs instead of the remote device's collected logs.
+- Following a remote upgrade that had already finished replayed the old `3010` exit code instead of showing the device's final `result.json` outcome.
+- Unsharing a deployment folder left the removed share path in its ISO's `.manifest.json`.
+- ESU and Updates now logs which pending-restart registry flag blocked the run, and running a check or blocked upgrade no longer wipes a pending repair resume or masks an earlier successful upgrade on the same Windows target.
+
 ## [3.45.1] - 2026-12-18
 
 ### Fixed

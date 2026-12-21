@@ -59,7 +59,6 @@ namespace WindowsUpgradeTool.Gui
             Title = branding.Tool;
             Icon = BrandingLook.Icon(branding);
             ShowBrand(branding, ImgBrand, TxtBrand, MemZoneMark);
-            TxtVersion.Text = "v" + Program.Version;
             RenderHero();
         }
 
@@ -316,6 +315,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 _release = await Task.Run(() => Updater.Check(QuietLog()));
                 BtnUpdate.Visibility = PillUpdate.Visibility = Show(_release != null);
+                SyncSidebarMoreBadge();
                 AutomationProperties.SetName(NavAbout, _release != null ? "About, update available" : "About");
                 if (_release != null) ShowUpdate("GlyphAction", $"Version {_release.Version} is available", $"Installed version: {Program.Version}");
                 else ShowUpdate("GlyphPassed", "The tool is up to date", $"Version {Program.Version} · checked just now");
@@ -419,6 +419,7 @@ namespace WindowsUpgradeTool.Gui
             if (UpdateFlow.Installed == null) return;
             _release = null;
             BtnUpdate.Visibility = PillUpdate.Visibility = BtnUpdateCheck.Visibility = Visibility.Collapsed;
+            SyncSidebarMoreBadge();
             BtnUpdateRestart.Visibility = Visibility.Visible;
             ShowUpdate("GlyphPassed", $"Updated to version {UpdateFlow.Installed}", "Restart the tool to use it.");
         }

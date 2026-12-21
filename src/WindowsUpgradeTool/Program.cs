@@ -25,6 +25,7 @@ namespace WindowsUpgradeTool
             BrandingProblem = BrandingFile.Load();
             // Started by the SCM for a remote run: no window, no log of its own (the tool it starts writes both).
             if (args.Length == 1 && args[0] == RemoteRun.ServiceVerb) return RemoteService.Run();
+            if (args.Length >= 2 && args[0] == RemoteRun.RestartVerb) return RemoteHost.RestartLocal(args);
             // The tool the remote service started: its window is the launcher's, which reads these events.
             if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1") Ui.Sink = new EventSink();
             var o = CommandLine.Parse(args);
@@ -124,6 +125,7 @@ namespace WindowsUpgradeTool
             try
             {
                 if (o.WatchRemote) return RemoteFlow.Watch(o, log);
+                if (o.RestartRemote) return RemoteFlow.Restart(o, log);
                 if (o.Computer != null) return RemoteRun.Computers(o.Computer).Count > 1 ? BatchFlow.Run(o, log) : RemoteFlow.Run(o, log);
                 if (o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade) PrereqFlow.RenewBitLockerAfterConversion(log);
                 switch (o.Command)

@@ -108,6 +108,7 @@ namespace WindowsUpgradeTool.Gui
         private int _stepPeak;
         /// <summary>The command running, or the last one that ran.</summary>
         private Command _runCommand;
+        private bool _runCardShown;
         /// <summary>Its options: the upgrade's sheet notes the operator's choices there, for a run that goes on after a restart.</summary>
         private Options _runOptions;
         /// <summary>The current step's parts, when its flow counted them; null: each DISM run has its own bar.</summary>
@@ -283,6 +284,7 @@ namespace WindowsUpgradeTool.Gui
                 : page == Page.About ? NavAbout
                 : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults
                 : page == Page.Esu ? NavEsu : NavBuild;
+            if (page == Page.Settings || page == Page.About) TglSidebarMore.IsChecked = true;
             if (nav.IsChecked != true) nav.IsChecked = true;
             if (page == Page.Device && SegHere.IsChecked != true) SegHere.IsChecked = true;
             if (page == Page.Remote && SegThere.IsChecked != true) SegThere.IsChecked = true;
@@ -308,6 +310,7 @@ namespace WindowsUpgradeTool.Gui
             BoxBuildTarget.Visibility = Show(page == Page.BuildSetup);
             // Every page's default button sits in its main card now.
             Footer.Visibility = Visibility.Collapsed;
+            SyncRunCard();
 
             if (page == Page.Device) RefreshStatus();
             if (page == Page.Results) LoadResults();
@@ -324,6 +327,24 @@ namespace WindowsUpgradeTool.Gui
         }
 
         private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+
+        private void SetRunCard(bool visible)
+        {
+            _runCardShown = visible;
+            SyncRunCard();
+        }
+
+        private void SyncRunCard() =>
+            RunCard.Visibility = Show(_runCardShown && ((_page != Page.About && _page != Page.Settings) || (_page == Page.About && _runCommand == Command.Update)));
+
+        private void TglSidebarMore_Changed(object sender, RoutedEventArgs e)
+        {
+            PnlSidebarMore.Visibility = Show(TglSidebarMore.IsChecked == true);
+            SyncSidebarMoreBadge();
+        }
+
+        private void SyncSidebarMoreBadge() =>
+            PillMoreUpdate.Visibility = Show(PillUpdate.Visibility == Visibility.Visible && TglSidebarMore.IsChecked != true);
 
         /// <summary>
         /// Results' attention count, wherever the results code writes it: a pill when there is one, and in the item's
@@ -454,6 +475,9 @@ namespace WindowsUpgradeTool.Gui
             _runCommand = shown;
             _runWatching = o.WatchRemote;
             _runElsewhere = o.Computer != null;
+            _runRemoteComputer = o.Computer != null ? RemoteRun.Computer(o.Computer) : null;
+            if (_runRemoteComputer != null && !o.RestartRemote && !o.WatchRemote && Same(_runRemoteComputer, _remoteRestartComputer))
+                ClearRemoteRestart();
             _runIgnoredChecks = o.IgnoreFailedChecks;
             _runOptions = o;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
@@ -469,7 +493,9 @@ namespace WindowsUpgradeTool.Gui
             }
             if (o.Computer != null)
             {
-                TxtRemoteStepsHeader.Text = "Running on " + RemoteRun.Computer(o.Computer);
+                TxtRemoteStepsHeader.Text = o.RestartRemote ? "Restarting " + _runRemoteComputer
+                    : o.WatchRemote ? "Following " + _runRemoteComputer
+                    : "Running on " + _runRemoteComputer;
                 ShowPage(Page.Remote);
             }
             _checksArrived = false;
@@ -549,7 +575,7 @@ namespace WindowsUpgradeTool.Gui
             foreach (var page in new[] { PageResultsSetup, PageBuildSetup, PageBuildReady })
                 ((UIElement)page.Content).IsEnabled = !busy;
             UpdateGate();
-            RunCard.Visibility = Visibility.Visible;
+            SetRunCard(true);
             // A device command's progress takes the main card's place, with its step circles; the card comes back after.
             if (busy && IsDeviceCommand(_runCommand))
             {
@@ -559,6 +585,7 @@ namespace WindowsUpgradeTool.Gui
             }
             BtnCancel.Visibility = Show(busy);
             BtnCancel.IsEnabled = busy;
+            if (busy) BtnRemoteRestart.Visibility = Visibility.Collapsed;
             BtnDismiss.Visibility = Show(!busy);
             PbProgress.Visibility = Show(busy);
             ResetStepBar();
@@ -602,6 +629,11 @@ namespace WindowsUpgradeTool.Gui
                         title = $"{Flows.RemoteFlow.Computer} is upgraded";
                         detail = waiting + " Its result is collected when it's done.";
                     }
+                    else if (command == Command.Remote && _runOptions?.RestartRemote == true)
+                    {
+                        title = $"{Flows.RemoteFlow.Computer ?? "The device"} is restarting";
+                        detail = _lastProblem ?? "Signed-in users get 2 minutes to save their work.";
+                    }
                     break;
                 case Core.ExitCode.RestartRequired:
                     // The repair before Setup stopped the upgrade for a restart: nothing was staged yet.
@@ -616,11 +648,20 @@ namespace WindowsUpgradeTool.Gui
                     else if (command == Command.Remote && Flows.RemoteFlow.Staged)
                     {
                         glyph = "GlyphPassed"; title = "Upgrade started on the device";
-                        detail = "Setup is ready. The upgrade continues after the device restarts.";
+                        detail = Flows.RemoteFlow.NeedsRestart
+                            ? "Setup is ready. Click Restart Now to restart the device and continue."
+                            : "Setup is ready. The upgrade continues after the device restarts.";
                     }
                     else if (command == Command.Remote)
                     {
-                        glyph = "GlyphAction"; title = "The device needs a restart"; detail = "Its repairs need a restart first. " + (_lastProblem ?? "");
+                        glyph = "GlyphAction"; title = "The device needs a restart";
+                        detail = Flows.RemoteFlow.NeedsRestart
+                            ? Flows.RemoteFlow.RestartForRepairs
+                                ? Flows.RemoteFlow.RestartResumes
+                                    ? "Its repairs need a restart first. Click Restart Now to restart and continue automatically."
+                                    : "Its repairs need a restart first. Click Restart Now to restart the device."
+                                : string.Join(" ", new[] { "Click Restart Now to restart the device.", _lastProblem }.Where(s => !string.IsNullOrEmpty(s)))
+                            : "Its repairs need a restart first. " + (_lastProblem ?? "");
                     }
                     else
                     {
@@ -666,10 +707,13 @@ namespace WindowsUpgradeTool.Gui
             TxtStepDetail.Text = detail;
             WrapStepDetail(true);
             TxtElapsed.Text = "Took " + Words(DateTime.Now - _runStarted);
+            BtnRemoteRestart.Visibility = Show(command == Command.Remote && Flows.RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(Flows.RemoteFlow.Computer));
             PnlOutcomeLogs.Visibility = Show(glyph == "GlyphProblem");
             BtnRunLog.Visibility = Show(glyph != "GlyphProblem");
-            // The bundle holds this device's logs: offered when this run's log is among them, which a build's isn't.
-            BtnOutcomeExport.Visibility = Show(_logFile != null && _logFile.StartsWith(Paths.Logs, StringComparison.OrdinalIgnoreCase));
+            // The bundle holds this device's logs or the remote computer's collected folder: offered when one of them is there.
+            var remoteDir = _runRemoteComputer != null ? Path.Combine(Paths.WorkDir, RemoteRun.Folder, _runRemoteComputer) : null;
+            BtnOutcomeExport.Visibility = Show((_logFile != null && _logFile.StartsWith(Paths.Logs, StringComparison.OrdinalIgnoreCase))
+                                               || (remoteDir != null && Directory.Exists(remoteDir)));
         }
 
         /// <summary>Where this run's logs are, on the device and elsewhere: only places they were really written to.</summary>
@@ -850,23 +894,42 @@ namespace WindowsUpgradeTool.Gui
             TxtStepDetail.Text = message;
         }
 
-        private void BtnDismiss_Click(object sender, RoutedEventArgs e) => RunCard.Visibility = Visibility.Collapsed;
+        private void BtnDismiss_Click(object sender, RoutedEventArgs e) => SetRunCard(false);
 
-        private void BtnOpenLog_Click(object sender, RoutedEventArgs e) => ShowLogs(_logFile);
+        private void BtnOpenLog_Click(object sender, RoutedEventArgs e)
+        {
+            bool forRemote = (sender == BtnRunLog || sender == BtnOutcomeLog) && _runRemoteComputer != null;
+            ShowLogs(forRemote || _runRemoteComputer == null ? _logFile : null, forRemote);
+        }
 
         /// <summary>
-        /// This device's logs in the log reader: the last run's, the tool's, Setup's and SetupDiag's, with <paramref name="select"/>
-        /// shown first.
+        /// This device's logs (or the last remote run's) in the log reader, with <paramref name="select"/> shown first.
         /// </summary>
-        private void ShowLogs(string select)
+        private void ShowLogs(string select, bool forRemote = false)
         {
             var logs = new List<KeyValuePair<string, string>>();
+            if (forRemote && _runRemoteComputer != null)
+            {
+                var remoteDir = Path.Combine(Paths.WorkDir, RemoteRun.Folder, _runRemoteComputer);
+                var launcher = Path.Combine(remoteDir, "launcher.log");
+                var output = Path.Combine(remoteDir, RemoteRun.OutputFile);
+                if (File.Exists(launcher)) logs.Add(new KeyValuePair<string, string>("Remote run", launcher));
+                if (File.Exists(output)) logs.Add(new KeyValuePair<string, string>("Device output", output));
+                if (!string.IsNullOrEmpty(_logFile) && File.Exists(_logFile)
+                    && !logs.Any(l => string.Equals(l.Value, _logFile, StringComparison.OrdinalIgnoreCase)))
+                    logs.Add(new KeyValuePair<string, string>("Last run: " + Path.GetFileName(_logFile), _logFile));
+                if (Directory.Exists(remoteDir))
+                    foreach (var log in LogBundle.Viewable(new[] { remoteDir }))
+                        if (!logs.Any(l => string.Equals(l.Value, log.Value, StringComparison.OrdinalIgnoreCase))) logs.Add(log);
+                LogWindow.Open(this, "Logs · " + _runRemoteComputer, logs, select ?? _logFile);
+                return;
+            }
             // A build's or ISO update's log sits beside its ISO, not in the work folder.
-            if (!string.IsNullOrEmpty(_logFile) && File.Exists(_logFile)) logs.Add(new KeyValuePair<string, string>("Last run: " + Path.GetFileName(_logFile), _logFile));
+            if (!string.IsNullOrEmpty(select) && File.Exists(select)) logs.Add(new KeyValuePair<string, string>("Last run: " + Path.GetFileName(select), select));
             var tempDrive = WinSetup.RecordedTempDrive();
             foreach (var log in LogBundle.Viewable(new[] { Paths.Logs }.Concat(WinSetup.SetupFolders(tempDrive).Select(f => Path.Combine(f, @"Sources\Panther")))))
                 if (!logs.Any(l => string.Equals(l.Value, log.Value, StringComparison.OrdinalIgnoreCase))) logs.Add(log);
-            LogWindow.Open(this, "Logs · " + Environment.MachineName, logs, select ?? _logFile);
+            LogWindow.Open(this, "Logs · " + Environment.MachineName, logs, select);
         }
 
         private void BeginStep(string name, int parts)

@@ -38,8 +38,9 @@ namespace WindowsUpgradeTool.Flows
             }
 
             // Start it without restarting first: if DISM refuses (e.g. the uninstall window has passed), nothing has changed.
+            // With /NoRestart, DISM returns 0 or 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) when the uninstall is queued.
             var r = Proc.Dism("/Online /Initiate-OSUninstall /NoRestart", log);
-            if (r.ExitCode != 0)
+            if (r.ExitCode != 0 && r.ExitCode != ExitCode.RestartRequired)
             {
                 log.Error($"DISM couldn't start going back ({r.Hex}): {r.Tail()}");
                 return ExitCode.Failed;

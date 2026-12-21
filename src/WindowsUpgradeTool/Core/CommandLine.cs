@@ -73,6 +73,11 @@ namespace WindowsUpgradeTool.Core
         /// running it. No command-line switch.
         /// </summary>
         public bool WatchRemote { get; set; }
+        /// <summary>
+        /// The window's Restart Now: restarts Computer through the tool and follows it if an upgrade is underway.
+        /// No command-line switch.
+        /// </summary>
+        public bool RestartRemote { get; set; }
         /// <summary>upgrade: upgrade even when the checks PreflightReport.Ignorable names fail; the others still block.</summary>
         public bool IgnoreFailedChecks { get; set; }
         /// <summary>
@@ -415,7 +420,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
             if (o.SkipChecks && o.Command != Command.Upgrade) return "/SkipChecks applies to upgrade.";
             if (o.SkipChecks && o.ForceCheck) return "Choose either /SkipChecks or /ForceCheck.";
             if (o.IgnoreFailedChecks && o.Command != Command.Upgrade) return "/IgnoreFailedChecks applies to upgrade.";
-            if (o.Computer != null && !o.WatchRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
+            if (o.Computer != null && !o.WatchRemote && !o.RestartRemote && RemoteRun.Problem(o, Environment.MachineName) is string remote) return remote;
             if (o.RemoteUser != null && o.Computer == null) return "/User applies with /Computer.";
             if (o.AllAtOnce && RemoteRun.Computers(o.Computer).Count < 2) return "/AllAtOnce applies to several devices (/Computer PC01,PC02,…).";
             if (o.DeleteResults && o.Command != Command.Unshare) return "/DeleteResults applies to unshare.";

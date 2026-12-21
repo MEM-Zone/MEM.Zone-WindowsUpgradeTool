@@ -79,35 +79,48 @@
     <!-- Sidebar -->
     <Border Background="{StaticResource Sidebar}" BorderBrush="{StaticResource SidebarBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="10,16,10,14">
-        <TextBlock x:Name="TxtVersion" DockPanel.Dock="Bottom" Style="{StaticResource Sub}" Margin="8,0"/>
-        <RadioButton x:Name="NavAbout" GroupName="Nav" DockPanel.Dock="Bottom" Style="{StaticResource NavItem}" Margin="0,0,0,10" Checked="Nav_Checked" AutomationProperties.Name="About">
-          <DockPanel Width="182">
-            <Border x:Name="PillUpdate" DockPanel.Dock="Right" Background="{StaticResource WarningTint}" CornerRadius="8" Padding="6,0" VerticalAlignment="Center" Visibility="Collapsed">
-              <TextBlock Text="Update" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningText}"/>
-            </Border>
-            <Border Style="{StaticResource NavTile}">
-              <TextBlock Text="i" Foreground="#55555B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <TextBlock Text="About" VerticalAlignment="Center"/>
-          </DockPanel>
-        </RadioButton>
-        <!-- The built-in help; F1 opens it on what's on screen. -->
-        <Button x:Name="BtnHelp" DockPanel.Dock="Bottom" Style="{StaticResource NavButton}" Margin="0" Click="BtnHelp_Click"
-                AutomationProperties.Name="Help" ToolTip="Help (F1)">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Text="F1" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
-            <Border Style="{StaticResource NavTile}">
-              <TextBlock Text="?" Foreground="#55555B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <TextBlock Text="Help" VerticalAlignment="Center"/>
-          </DockPanel>
-        </Button>
-        <RadioButton x:Name="NavSettings" GroupName="Nav" DockPanel.Dock="Bottom" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Settings">
-          <StackPanel Orientation="Horizontal">
-            <Border Style="{StaticResource NavTile}"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconSliders}"/></Border>
-            <TextBlock Text="Settings" VerticalAlignment="Center"/>
+        <StackPanel DockPanel.Dock="Bottom">
+          <Border Height="1" Background="{StaticResource SidebarBorder}" Margin="6,8,6,6"/>
+          <ToggleButton x:Name="TglSidebarMore" Style="{StaticResource SidebarMoreToggle}" Checked="TglSidebarMore_Changed" Unchecked="TglSidebarMore_Changed"
+                        AutomationProperties.Name="Settings, Help and About">
+            <DockPanel>
+              <Border x:Name="PillMoreUpdate" DockPanel.Dock="Right" Background="{StaticResource WarningTint}" CornerRadius="8" Padding="6,0" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock Text="Update" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningText}"/>
+              </Border>
+              <TextBlock Text="More" VerticalAlignment="Center" FontWeight="Medium"/>
+            </DockPanel>
+          </ToggleButton>
+          <StackPanel x:Name="PnlSidebarMore" Visibility="Collapsed" Margin="0,4,0,0">
+            <RadioButton x:Name="NavSettings" GroupName="Nav" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="Settings">
+              <StackPanel Orientation="Horizontal">
+                <Border Style="{StaticResource NavTile}"><Path Style="{StaticResource NavTileIcon}" Data="{StaticResource IconSliders}"/></Border>
+                <TextBlock Text="Settings" VerticalAlignment="Center"/>
+              </StackPanel>
+            </RadioButton>
+            <!-- The built-in help; F1 opens it on what's on screen. -->
+            <Button x:Name="BtnHelp" Style="{StaticResource NavButton}" Click="BtnHelp_Click"
+                    AutomationProperties.Name="Help" ToolTip="Help (F1)">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="F1" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                <Border Style="{StaticResource NavTile}">
+                  <TextBlock Text="?" Foreground="#55555B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="Help" VerticalAlignment="Center"/>
+              </DockPanel>
+            </Button>
+            <RadioButton x:Name="NavAbout" GroupName="Nav" Style="{StaticResource NavItem}" Checked="Nav_Checked" AutomationProperties.Name="About">
+              <DockPanel Width="182">
+                <Border x:Name="PillUpdate" DockPanel.Dock="Right" Background="{StaticResource WarningTint}" CornerRadius="8" Padding="6,0" VerticalAlignment="Center" Visibility="Collapsed">
+                  <TextBlock Text="Update" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource WarningText}"/>
+                </Border>
+                <Border Style="{StaticResource NavTile}">
+                  <TextBlock Text="i" Foreground="#55555B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="About" VerticalAlignment="Center"/>
+              </DockPanel>
+            </RadioButton>
           </StackPanel>
-        </RadioButton>
+        </StackPanel>
         <!-- Whose tool this is: the brand's logo (a wide one alone, a symbol with the name), else MEM.Zone's wordmark. -->
         <DockPanel x:Name="PnlBrand" DockPanel.Dock="Top" Margin="8,2,8,16" MinHeight="36">
           <Viewbox x:Name="MemZoneMark" Height="15" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.Name="MEM.Zone">
@@ -211,6 +224,7 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
               <TextBlock x:Name="TxtPercent" FontSize="17" FontWeight="SemiBold" Margin="12,2,14,0"/>
               <Button x:Name="BtnCancel" Style="{StaticResource Btn}" Content="Cancel" Click="BtnCancel_Click"/>
+              <Button x:Name="BtnRemoteRestart" Style="{StaticResource BtnDefault}" Content="Restart Now" Height="28" Padding="12,0" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnRemoteRestart_Click"/>
               <Button x:Name="BtnDismiss" Style="{StaticResource Btn}" Content="Done" Click="BtnDismiss_Click"/>
             </StackPanel>
             <StackPanel>
@@ -223,7 +237,7 @@
               <TextBlock x:Name="TxtSupport" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
               <!-- A failed run: what IT needs, one click away. -->
               <StackPanel x:Name="PnlOutcomeLogs" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
-                <Button Style="{StaticResource Btn}" Content="Open Log" Click="BtnOpenLog_Click" AutomationProperties.Name="Open the log of this run"/>
+                <Button x:Name="BtnOutcomeLog" Style="{StaticResource Btn}" Content="Open Log" Click="BtnOpenLog_Click" AutomationProperties.Name="Open the log of this run"/>
                 <Button x:Name="BtnOutcomeExport" Style="{StaticResource Btn}" Content="Export Logs…" Margin="10,0,0,0" Click="BtnExportLogs_Click"
                         AutomationProperties.Name="Export this device's logs"/>
                 <Button x:Name="BtnOutcomeHelp" Style="{StaticResource BtnLink}" Content="What Now?" Margin="14,0,0,0" VerticalAlignment="Center" Click="BtnOutcomeHelp_Click"
@@ -567,16 +581,21 @@
                           Margin="20,0,0,0" Click="BtnRemote_Click" AutomationProperties.Name="Upgrade another device from here"/>
                   <StackPanel>
                     <TextBlock x:Name="TxtRemoteTitle" FontFamily="{StaticResource DisplayFont}" TextOptions.TextFormattingMode="Ideal" FontSize="18" TextWrapping="Wrap"/>
-                    <TextBlock Text="The upgrade runs unattended. You can follow its progress here." TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                      <TextBlock Text="Computers" VerticalAlignment="Top" Margin="0,5,12,0"/>
-                      <StackPanel>
-                        <!-- Takes a list pasted from a spreadsheet: a single-line box would keep only its first name. -->
-                        <TextBox x:Name="TxtRemoteName" Style="{StaticResource Field}" Width="300" HorizontalAlignment="Left" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto"
-                                 AutomationProperties.Name="Computers" TextChanged="TxtRemoteName_TextChanged"/>
-                        <TextBlock Text="One name, or a list: up to 50, one per line or separated by commas." Style="{StaticResource Sub}" Margin="0,4,0,0"/>
-                        <CheckBox x:Name="ChkRemoteTest" Content="Start with 3 devices, and the others when these are ready" IsChecked="True" Margin="0,10,0,0" Visibility="Collapsed"/>
-                      </StackPanel>
+                    <TextBlock x:Name="TxtRemoteSubtitle" Text="The upgrade runs unattended. You can follow its progress here." TextWrapping="Wrap" Foreground="#3A3A3C" Margin="0,4,0,0"/>
+                    <StackPanel Margin="0,14,0,0">
+                      <DockPanel>
+                        <TextBlock x:Name="TxtRemoteCount" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Computers" VerticalAlignment="Center"/>
+                      </DockPanel>
+                      <!-- Takes a CSV or list pasted from a spreadsheet: a single-line box would keep only its first name. -->
+                      <TextBox x:Name="TxtRemoteName" Style="{StaticResource MultiField}" HorizontalAlignment="Stretch" Margin="0,6,0,0"
+                               AutomationProperties.Name="Computers" TextChanged="TxtRemoteName_TextChanged"/>
+                      <TextBlock Style="{StaticResource Sub}" Margin="0,5,0,0" TextWrapping="Wrap"
+                                 Text="One computer name, or paste a CSV or list — one per line, or separated by commas or semicolons."/>
+                      <Border x:Name="BoxRemoteBatchWarn" Background="{StaticResource WarningTint}" CornerRadius="6" Padding="10,7" Margin="0,8,0,0" Visibility="Collapsed">
+                        <TextBlock x:Name="TxtRemoteBatchWarn" Foreground="{StaticResource WarningText}" TextWrapping="Wrap"/>
+                      </Border>
+                      <CheckBox x:Name="ChkRemoteTest" Content="Start with 3 devices, and the others when these are ready" IsChecked="True" Margin="0,8,0,0" Visibility="Collapsed"/>
                     </StackPanel>
                   </StackPanel>
                 </DockPanel>
@@ -856,6 +875,7 @@
                   <Button Style="{StaticResource Btn}" Content="Export Logs…" Click="BtnDeviceExport_Click"/>
                   <Button x:Name="BtnDeviceWatch" Style="{StaticResource Btn}" Content="Follow" Margin="0,8,0,0" Click="BtnDeviceWatch_Click"
                           AutomationProperties.Name="Follow this device's upgrade"/>
+                  <Button x:Name="BtnDeviceRetry" Style="{StaticResource BtnDefault}" Content="Try Again…" Margin="0,8,0,0" Visibility="Collapsed" Click="BtnDeviceRetry_Click"/>
                   <Border Style="{StaticResource PillTag}" Margin="0,8,0,0" HorizontalAlignment="Right">
                     <TextBlock Text="Read-only" FontSize="12" Foreground="#3A3A3C"/>
                   </Border>
@@ -1596,7 +1616,7 @@
 
         <!-- About: MEM.Zone's own, whatever the branding; and the tool's updates -->
         <ScrollViewer x:Name="PageAbout" Style="{StaticResource PageScroll}" Visibility="Collapsed">
-          <StackPanel Margin="32,20,32,24" MaxWidth="760" HorizontalAlignment="Left" Width="720">
+          <StackPanel Margin="32,20,32,24" HorizontalAlignment="Stretch" MaxWidth="760">
             <Border Style="{StaticResource Group}" Padding="20">
               <DockPanel>
                 <Image Source="{StaticResource MemZoneIcon}" Width="56" Height="56" Margin="0,0,18,0" AutomationProperties.Name="MEM.Zone"/>

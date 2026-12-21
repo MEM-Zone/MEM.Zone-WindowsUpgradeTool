@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -15,6 +16,7 @@ namespace WindowsUpgradeTool.Core
     {
         public const string ServiceName = "WindowsUpgradeToolRemote";
         public const string ServiceVerb = "remote-service";
+        public const string RestartVerb = "remote-restart";
         /// <summary>Under the device's ProgramData\WindowsUpgradeTool: the tool's copy, its console output and exit code.</summary>
         public const string Folder = "Remote";
         public const string OutputFile = "run.log";
@@ -41,10 +43,16 @@ namespace WindowsUpgradeTool.Core
             return HostName.IsMatch(name) ? name : null;
         }
 
-        /// <summary>The names in a list someone typed or pasted: one a line, or separated by commas, semicolons or spaces. Each once.</summary>
+        /// <summary>The names in a list someone typed or pasted: one a line, or separated by commas, semicolons or spaces (with or without CSV quotes). Each once.</summary>
         public static List<string> Computers(string value) =>
             (value ?? "").Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(n => Computer(n) ?? n).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .Select(n => n.Trim('"', '\''))
+                .Where(n => n.Length > 0)
+                .Select(n => Computer(n) ?? n)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>How many batches of <see cref="Batch.MaxDevices"/> devices <paramref name="devices"/> take.</summary>
+        public static int BatchCount(int devices) => devices <= 0 ? 0 : (devices + Batch.MaxDevices - 1) / Batch.MaxDevices;
 
         /// <summary>Why the run can't go to the device, or null.</summary>
         public static string Problem(Options o, string thisComputer)
@@ -53,7 +61,6 @@ namespace WindowsUpgradeTool.Core
                 return "/Computer applies to check, scan and upgrade.";
             var computers = Computers(o.Computer);
             if (computers.Count == 0) return "Enter a computer name.";
-            if (computers.Count > Batch.MaxDevices) return $"{computers.Count} devices are too many at once. Start up to {Batch.MaxDevices}, then the next ones.";
             foreach (var computer in computers)
             {
                 if (Computer(computer) == null) return $"'{computer}' isn't a computer name.";
@@ -143,6 +150,16 @@ namespace WindowsUpgradeTool.Core
             }
             return rest;
         }
+
+        public static string[] RestartArgs(int seconds, string message) =>
+            new[] { RestartVerb, seconds.ToString(CultureInfo.InvariantCulture), message ?? "" };
+
+        /// <summary>Follow-up service calls keep the earlier run's run.log (appended) and exit.txt intact.</summary>
+        public static bool PreservesRunOutput(string[] args) =>
+            args != null && args.Length > 0
+            && (args[0].Equals("finish", StringComparison.OrdinalIgnoreCase)
+                || args[0].Equals("resume", StringComparison.OrdinalIgnoreCase)
+                || args[0].Equals(RestartVerb, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>A command line that CommandLineToArgvW (and .NET's Main) splits back into <paramref name="args"/>.</summary>
         public static string Join(IEnumerable<string> args) => string.Join(" ", args.Select(Quote));

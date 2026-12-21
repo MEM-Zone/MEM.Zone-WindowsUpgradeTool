@@ -100,11 +100,54 @@ namespace WindowsUpgradeTool.Tests
         public static void ComputerNamesComeFromAnyList()
         {
             Assert.Equal("PC01,PC02,pc03.corp.local,10.1.1.5", string.Join(",", RemoteRun.Computers("PC01\r\nPC02; pc03.corp.local,, \\\\pc01\t10.1.1.5 ")), "pasted from a spreadsheet, each once");
+            Assert.Equal("PC01,PC02,pc03", string.Join(",", RemoteRun.Computers("\"PC01\", \"PC02\", '', \"\", 'pc03'")), "CSV quotes stripped and empty tokens skipped");
             string Error(string computers) => CommandLine.Parse(new[] { "upgrade", "/ISO", @"D:\w11.iso", "/Computer", computers }).Error;
             Assert.Equal(null, Error("PC01,PC02"));
+            Assert.Equal(null, Error("\"PC01\", \"PC02\""));
             Assert.True(Error("PC01,PC_2!").Contains("'PC_2!' isn't a computer name"), "the wrong one is named");
+            Assert.True(Error("PC01,\"PC_2!\"").Contains("'PC_2!' isn't a computer name"), "quoted invalid name is still reported");
             Assert.True(Error("PC01," + Environment.MachineName.Split('.')[0]) != null, "this computer among them");
-            Assert.True(Error(string.Join(",", Enumerable.Range(1, 51).Select(i => "PC" + i))).Contains("too many"), "51");
+            Assert.Equal(null, Error(string.Join(",", Enumerable.Range(1, 51).Select(i => "PC" + i))), "51 allowed in batches");
+            Assert.Equal(0, RemoteRun.BatchCount(0));
+            Assert.Equal(1, RemoteRun.BatchCount(50));
+            Assert.Equal(2, RemoteRun.BatchCount(51));
+            Assert.Equal(3, RemoteRun.BatchCount(120));
+        }
+
+        public static void BatchProceedsInBatchesOfLimit()
+        {
+            var batch = new Batch(Enumerable.Range(1, 10).Select(i => "PC" + i.ToString("00")), testFirst: false, isoOnShare: false, batchSize: 4);
+            Assert.Equal(4, batch.BatchSize);
+            Assert.Equal(3, batch.BatchCount);
+            Assert.Equal(1, batch.CurrentBatch);
+
+            var first = StartNext(batch);
+            Assert.Equal("PC01,PC02,PC03,PC04", string.Join(",", first.Select(d => d.Computer)), "batch 1 only");
+            Assert.Equal(0, StartNext(batch).Length, "PC05 waits while batch 1 is active");
+            Assert.True(batch.Summary().StartsWith("Batch 1 of 3 (10 devices):"), batch.Summary());
+
+            foreach (var device in first.Take(3)) Batch.End(device, ExitCode.RestartRequired, true, BatchNow);
+            Batch.End(first[3], ExitCode.DeviceNoAnswer, false, BatchNow);
+            Assert.True(batch.Summary().StartsWith("Batch 2 of 3 (10 devices):"), "summary previews next batch once batch 1 settles");
+
+            var second = StartNext(batch);
+            Assert.Equal(2, batch.CurrentBatch);
+            Assert.Equal("PC05,PC06,PC07,PC08", string.Join(",", second.Select(d => d.Computer)), "offline PC04 does not stall batch 2");
+            Assert.Equal(0, StartNext(batch, BatchNow.AddMinutes(9)).Length, "PC04 not due yet");
+            Assert.Equal("PC04", StartNext(batch, BatchNow.AddMinutes(10)).Single().Computer, "offline PC04 retries when due");
+            Batch.End(first[3], ExitCode.Ok, false, BatchNow.AddMinutes(10));
+
+            Assert.Equal(0, StartNext(batch, BatchNow.AddMinutes(10)).Length, "batch 3 waits while batch 2 is active");
+            foreach (var device in second) Batch.End(device, ExitCode.RestartRequired, true, BatchNow.AddMinutes(10));
+            var third = StartNext(batch, BatchNow.AddMinutes(10));
+            Assert.Equal(3, batch.CurrentBatch);
+            Assert.Equal("PC09,PC10", string.Join(",", third.Select(d => d.Computer)), "batch 3 starts the rest");
+            Assert.True(batch.Summary().StartsWith("Batch 3 of 3 (10 devices):"), batch.Summary());
+
+            var large = BatchOf(60);
+            Assert.Equal(Batch.MaxDevices, large.BatchSize);
+            Assert.Equal(2, large.BatchCount);
+            Assert.Equal(1, large.CurrentBatch);
         }
 
         public static void BatchProcessesGetTheSameRunWithoutThePassword()
