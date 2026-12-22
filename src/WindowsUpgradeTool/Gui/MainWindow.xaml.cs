@@ -108,6 +108,9 @@ namespace WindowsUpgradeTool.Gui
         private int _stepPeak;
         /// <summary>The command running, or the last one that ran.</summary>
         private Command _runCommand;
+        private Page _runOwnerPage = Page.Device;
+        private bool _runOwnerRemoteUpdates;
+        private bool _runOwnerMaintBulk;
         private bool _runCardShown;
         /// <summary>Its options: the upgrade's sheet notes the operator's choices there, for a run that goes on after a restart.</summary>
         private Options _runOptions;
@@ -210,6 +213,7 @@ namespace WindowsUpgradeTool.Gui
             Loaded += (s, e) =>
             {
                 FitScreen();
+                FitLogBoxes();
                 ShowPage(_page == Page.ResultsSetup ? Page.Results : _page);
                 AutoRun();
                 WatchLocalRun();
@@ -265,10 +269,22 @@ namespace WindowsUpgradeTool.Gui
             base.OnClosing(e);
         }
 
-        private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e) => FitRunCard();
+        private void MainColumn_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            FitRunCard();
+            FitLogBoxes();
+        }
 
         /// <summary>The progress card takes about half the column at most, so the page below keeps room and scrolls.</summary>
         private void FitRunCard() => RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * 0.55);
+
+        private void FitLogBoxes()
+        {
+            if (MainColumn == null || MainColumn.ActualHeight <= 0) return;
+            double detailHeight = Math.Max(220, Math.Round(MainColumn.ActualHeight - 260));
+            if (TxtDetailLog != null) TxtDetailLog.Height = detailHeight;
+            if (TxtLog != null) TxtLog.Height = Math.Max(200, Math.Round(MainColumn.ActualHeight * 0.42));
+        }
 
         /// <summary>WPF doesn't keep a window on screen: on a small display the window shrinks and its pages scroll.</summary>
         private void FitScreen()
@@ -368,7 +384,6 @@ namespace WindowsUpgradeTool.Gui
                 : "Build ISO";
             BoxWhere.Visibility = Show(page == Page.Device || page == Page.Esu || page == Page.Remote || page == Page.Maintenance);
             BoxTarget.Visibility = Show(page == Page.Device || (page == Page.Remote && !_remoteForUpdates));
-            BoxEsuMode.Visibility = Show(page == Page.Esu || (page == Page.Remote && _remoteForUpdates));
             BoxBuildMode.Visibility = Show(page == Page.BuildSetup || page == Page.BuildReady);
             BoxBuildTarget.Visibility = Show(page == Page.BuildSetup);
             BoxSettingsPane.Visibility = Show(page == Page.Settings);
@@ -395,10 +410,86 @@ namespace WindowsUpgradeTool.Gui
             SyncRunCard();
         }
 
-        private void SyncRunCard() =>
-            RunCard.Visibility = Show(_runCardShown && (_busy || _restartTimer.IsEnabled || _restarting
-                || (_page != Page.About && _page != Page.Settings)
-                || (_page == Page.About && _runCommand == Command.Update)));
+        private Page DetermineRunOwner(Options o, Command shown)
+        {
+            switch (shown)
+            {
+                case Command.PatchIso:
+                case Command.WriteIso:
+                case Command.UpdateIso:
+                case Command.UpdateBoot:
+                case Command.Stick:
+                case Command.BootStick:
+                    return Page.BuildSetup;
+                case Command.Share:
+                    return _page == Page.BuildReady || _page == Page.BuildSetup || _page == Page.BuildRunning
+                        ? Page.BuildSetup : Page.Results;
+                case Command.Unshare:
+                    return Page.Results;
+                case Command.Remote:
+                case Command.RemoteRestart:
+                    if (o.Computer == null && o.WatchRemote) return Page.Device;
+                    _runOwnerRemoteUpdates = o.Command == Command.Esu || _remoteForUpdates;
+                    return Page.Remote;
+                case Command.Esu:
+                    if (o.Computer != null)
+                    {
+                        _runOwnerRemoteUpdates = true;
+                        return Page.Remote;
+                    }
+                    return Page.Esu;
+                case Command.Update:
+                    return _page;
+                case Command.Cleanup:
+                case Command.Repair:
+                case Command.GoBack:
+                case Command.Confirm:
+                case Command.Unlock:
+                    if (o.Computer != null)
+                    {
+                        _runOwnerRemoteUpdates = _remoteForUpdates;
+                        return Page.Remote;
+                    }
+                    if (_page == Page.Maintenance)
+                    {
+                        _runOwnerMaintBulk = false;
+                        return Page.Maintenance;
+                    }
+                    return Page.Device;
+                default:
+                    if (o.Computer != null)
+                    {
+                        _runOwnerRemoteUpdates = _remoteForUpdates;
+                        return Page.Remote;
+                    }
+                    return Page.Device;
+            }
+        }
+
+        private bool BannerBelongsToCurrentPage()
+        {
+            if (_runOwnerPage == Page.BuildSetup || _runOwnerPage == Page.BuildRunning || _runOwnerPage == Page.BuildReady)
+                return _page == Page.BuildSetup || _page == Page.BuildRunning || _page == Page.BuildReady;
+            if (_runOwnerPage == Page.Results || _runOwnerPage == Page.ResultsSetup || _runOwnerPage == Page.DeviceDetail)
+                return _page == Page.Results || _page == Page.ResultsSetup || _page == Page.DeviceDetail;
+            if (_runOwnerPage == Page.Remote)
+                return _page == Page.Remote && _remoteForUpdates == _runOwnerRemoteUpdates;
+            if (_runOwnerPage == Page.Maintenance)
+                return _page == Page.Maintenance && (SegThere?.IsChecked == true) == _runOwnerMaintBulk;
+            if (_runOwnerPage == Page.About || _runOwnerPage == Page.Settings)
+            {
+                if (_runCommand == Command.Update)
+                    return _page == Page.About || (_page == Page.Settings && SegSetGeneral?.IsChecked == true);
+                return _page == _runOwnerPage;
+            }
+            return _page == _runOwnerPage;
+        }
+
+        private void SyncRunCard()
+        {
+            if (RunCard == null) return;
+            RunCard.Visibility = Show(_runCardShown && BannerBelongsToCurrentPage());
+        }
 
         /// <summary>
         /// Results' attention count, wherever the results code writes it: a pill when there is one, and in the item's
@@ -527,6 +618,7 @@ namespace WindowsUpgradeTool.Gui
             // A run on another device is the window's own kind: this device's page and story stay as they are.
             var shown = o.Command == Command.RemoteRestart ? Command.RemoteRestart
                 : o.Computer != null ? Command.Remote : o.Command;
+            _runOwnerPage = DetermineRunOwner(o, shown);
             _runCommand = shown;
             _runWatching = o.WatchRemote;
             _runElsewhere = o.Computer != null;
@@ -622,11 +714,11 @@ namespace WindowsUpgradeTool.Gui
             foreach (var element in new UIElement[]
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
-                         BtnCheckOnly, BtnCheckPassed, ChkSkipChecks, LstIssues, PnlRemote, BtnRemoveShare, BtnAddResults, BtnChangeLocation,
+                         BtnCheckOnly, BtnCheckPassed, ChkSkipChecks, ChkUpgradeOnline, LstIssues, PnlRemote, BtnRemoteMediaClear, ChkRemoteOnline, BtnRemoveShare, BtnAddResults, BtnChangeLocation,
                          BtnDeviceWatch, BtnDeviceRetry, BtnUpgradeReady, BtnUpdate, BtnUpdateRestart, BtnSaveLogs,
                          RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, PnlMaintLocal, PnlMaintBulk,
-                         BoxTarget, BoxBuildTarget, BoxEsuMode, BtnBuild, BtnNewBuild,
-                         BtnEsuInstall, BtnEsuCheck, BtnEsuCheckPassed, BtnEsuSource,
+                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild,
+                         BtnEsuInstall, BtnEsuCheck, BtnEsuCheckPassed, BtnEsuSource, BtnEsuSourceClear, ChkEsuOnline,
                          BtnSetUpdateCheck, BtnSetUpdateInstall, BtnSetUpdateRestart,
                      })
                 element.IsEnabled = !busy;

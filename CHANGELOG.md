@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.49.0] - 2026-12-22
+
+### Added
+
+- Added the **Use online updates** switch on **Upgrade** and **Updates** (**This Device**, **Another Device**, and **Settings**), alongside `/OnlineUpdates` and `/UpdateMonth` support for `upgrade` (both local and remote via `RemoteRun.DeviceArgs`).
+- Added CLI and remote argument tests for `upgrade /OnlineUpdates` and `/UpdateMonth` validation and forwarding.
+
+### Changed
+
+- Consolidated target release selection into a single **Target release** setting in **Settings › Updates & Upgrades**, using the build-first `19045.xxxx · yyyy-MM Month` format (no brackets, no `"Cumulative Update"`), shared by **Updates**, **Upgrade** online updates, and **Build ISO**.
+- Standardized UI names and action labels across every page: **Update Media**, **Installation Media**, **Choose Media…**, **Results Path**, **Choose Location…**, **Output Folder**, **Local Updates Folder**, **Update boot image**, **Latest available**, and clean **Settings** headers without redundant `Defaults`.
+- Updated `HelpContent` tours and quoted labels (including pointing the `esu-page` tour at `RowEsuOnline`) and updated `UpdatePickerTargetReleasesAndMonths` assertions for the build-first format.
+
+### Fixed
+
+- Scoped `RunCard` and remote batch banners to their respective pages so local restart/run banners only appear where their actions can be taken.
+- Scaled **Results** and **Status** log box heights dynamically when the window is resized, maximized, or fullscreen.
+
 ## [3.48.1] - 2026-12-22
 
 ### Fixed

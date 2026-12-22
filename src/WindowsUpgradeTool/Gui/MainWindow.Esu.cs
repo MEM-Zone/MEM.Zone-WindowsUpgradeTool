@@ -80,10 +80,6 @@ namespace WindowsUpgradeTool.Gui
         private void InitEsu()
         {
             _esuSource = Existing(_settings.EsuSource);
-            _syncingEsuMode = true;
-            CmbEsuRelease.ItemsSource = UpdatePicker.AvailableTargetReleases(DateTime.Today);
-            SelectRelease(CmbEsuRelease, _settings.EffectiveEsuRelease);
-            _syncingEsuMode = false;
             LoadEsuDeviceStrip();
         }
 
@@ -95,7 +91,7 @@ namespace WindowsUpgradeTool.Gui
         }
 
         private string EsuPinnedMonth() =>
-            !_settings.EsuBuildOnly && UpdatePicker.TryParseMonth(_settings.EsuUpdateMonth, out _) ? _settings.EsuUpdateMonth : null;
+            !_settings.EsuBuildOnly && UpdatePicker.TryParseMonth(_settings.EffectiveTargetRelease, out _) ? _settings.EffectiveTargetRelease : null;
 
         private void LoadEsuDeviceStrip()
         {
@@ -122,19 +118,13 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        private void CmbEsuRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ChkEsuOnline_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded || _syncingEsuMode) return;
-            var key = (CmbEsuRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
-            bool buildOnly = key == UpdatePicker.ReleaseIsoOnly;
-            string month = !buildOnly && UpdatePicker.TryParseMonth(key, out _) ? key : null;
-            if (_settings.EsuBuildOnly == buildOnly && string.Equals(_settings.EsuUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
-            _settings.EsuBuildOnly = buildOnly;
-            _settings.EsuUpdateMonth = month;
+            if (_syncingEsuMode) return;
+            _settings.EsuBuildOnly = ChkEsuOnline.IsChecked != true;
             _settings.Save();
-            SyncSettingsUpdatesFromEsu();
-            if (_page == Page.Remote && _remoteForUpdates) PrepareRemote();
-            else RefreshEsuPage();
+            SyncSettingsFromPages();
+            RefreshEsuPage();
         }
 
         /// <summary>What the kept check has to match: ISO mode includes the build and manifest time; online mode distinguishes Latest from each pinned month.</summary>
@@ -157,21 +147,24 @@ namespace WindowsUpgradeTool.Gui
             string pinnedMonth = EsuPinnedMonth();
             bool noDotNet = _settings.EsuNoDotNet;
             _syncingEsuMode = true;
-            SelectRelease(CmbEsuRelease, _settings.EffectiveEsuRelease);
+            ChkEsuOnline.IsChecked = !buildOnly;
             _syncingEsuMode = false;
             PillEsuOnline.Style = (Style)FindResource(buildOnly ? "PillLocal" : "PillOnline");
-            TxtEsuOnline.Text = buildOnly ? "Offline · ISO Only" : pinnedMonth != null ? "Online · " + pinnedMonth : "Online · Latest";
+            TxtEsuOnline.Text = buildOnly ? "Offline" : pinnedMonth != null ? "Online · " + pinnedMonth : "Online · Latest";
             TxtEsuOnline.SetResourceReference(TextBlock.ForegroundProperty, buildOnly ? "Label" : "PassedText");
+            TxtEsuOnlineSub.Text = buildOnly
+                ? "Uses updates from Update Media only."
+                : $"Downloads {UpdatePicker.FormatReleaseShort(pinnedMonth)} from Microsoft.";
             var stamp = EsuBuildStamp(source);
             bool hasCustomSource = !string.IsNullOrEmpty(_settings.EsuSource) || _esuSource != null;
             BtnEsuSourceClear.Visibility = Show(hasCustomSource);
             bool hasKeysFile = source != null && File.Exists(source + PackageIndex.EsuSuffix);
             TxtEsuSource.Text = source != null ? Path.GetFileName(source)
-                : buildOnly ? "No Build ISO selected (required for ISO-only mode)"
-                : "Optional — using Microsoft Update directly (will prompt for missing ESU keys)";
+                : buildOnly ? "No Update Media selected (required for offline mode)"
+                : "Optional — prompts for missing ESU keys if not selected";
             TxtEsuSourceSub.Text = buildOnly
-                ? source == null ? "Choose a Windows 10 build ISO, or switch Target release to Latest."
-                    : hasKeysFile ? "Has .esu.dat keys · uses this build's updates only." : "No keys file · uses this build's updates; prompts for missing ESU keys."
+                ? source == null ? "Choose Windows 10 Update Media, or turn on Use online updates."
+                    : hasKeysFile ? "Has .esu.dat keys · uses updates from this media." : "No keys file · uses updates from this media; prompts for missing ESU keys."
                 : source == null
                 ? pinnedMonth != null
                     ? $"Downloads {UpdatePicker.FormatReleaseShort(pinnedMonth)} from Microsoft; prompts for missing ESU keys."
@@ -252,20 +245,20 @@ namespace WindowsUpgradeTool.Gui
                     ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr} · {UpdatePicker.FormatReleaseShort(pinnedMonth)}"
                     : $"Update to {UpdatePicker.FormatReleaseShort(pinnedMonth)}")
                 : buildOnly
-                    ? (r != null && r.TargetUbr > 0 ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr}{monthSuffix} (ISO Only)" : "Update from Selected ISO (Offline)")
-                    : (r != null && r.TargetUbr > 0 ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr}{monthSuffix} (Latest)" : "Update to Latest from Microsoft");
+                    ? (r != null && r.TargetUbr > 0 ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr}{monthSuffix} · Offline" : "Update from Media · Offline")
+                    : (r != null && r.TargetUbr > 0 ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr}{monthSuffix} · Latest" : "Update to Latest from Microsoft");
 
             var checks = r?.Checks ?? new List<EsuFinding>();
             TxtEsuTitle.Text = r != null && !r.Eligible && checks.Count > 0 ? "Windows 10 ESU Not Applicable"
                 : done ? (newerThanPinned ? $"Newer than {pinnedMonth}" : "Up to date")
                 : targetTitle;
             TxtEsuSub.Text = !known ? "Paid security updates for Windows 10 22H2, bought year by year."
-                : !active ? $"Activates {EsuStatus.Years(r.MissingYears)} and installs {(buildOnly ? "the selected build's updates" : pinnedMonth != null ? UpdatePicker.FormatReleaseShort(pinnedMonth) : "Microsoft's latest updates")}."
-                : done ? (newerThanPinned ? "ESU is active. " + r.UpdateNote : $"ESU is active and Windows has {(buildOnly ? "the selected build's updates" : pinnedMonth != null ? UpdatePicker.FormatReleaseShort(pinnedMonth) : "Microsoft's latest updates")}.")
+                : !active ? $"Activates {EsuStatus.Years(r.MissingYears)} and installs {(buildOnly ? "updates from Update Media" : pinnedMonth != null ? UpdatePicker.FormatReleaseShort(pinnedMonth) : "Microsoft's latest updates")}."
+                : done ? (newerThanPinned ? "ESU is active. " + r.UpdateNote : $"ESU is active and Windows has {(buildOnly ? "updates from Update Media" : pinnedMonth != null ? UpdatePicker.FormatReleaseShort(pinnedMonth) : "Microsoft's latest updates")}.")
                 : r.UpToDate == false ? "ESU is active. " + r.UpdateNote
-                : r.UpdateNote ?? (buildOnly ? "Ready to install updates from the selected build." : "Microsoft's latest updates couldn't be checked. Update installs what's needed.");
+                : r.UpdateNote ?? (buildOnly ? "Ready to install updates from Update Media." : "Microsoft's latest updates couldn't be checked. Update installs what's needed.");
             BtnEsuInstall.Content = r != null && !r.Eligible && checks.Count > 0 ? "Go to Upgrade"
-                : buildOnly ? "Update from ISO…"
+                : buildOnly ? "Update from Media…"
                 : pinnedMonth != null ? $"Update to {pinnedMonth}…"
                 : "Update to Latest…";
             BtnEsuInstall.Visibility = Show(!done);
@@ -429,7 +422,7 @@ namespace WindowsUpgradeTool.Gui
             var missing = active.Where(a => !a.Value && a.Key <= yearNow).Select(a => a.Key).ToList();
             page.MissingYears = missing;
             string install = missing.Count == 0
-                ? (buildOnly ? "Update from ISO" : pinnedMonth != null ? $"Update to {pinnedMonth}" : "Update to Latest")
+                ? (buildOnly ? "Update from Media" : pinnedMonth != null ? $"Update to {pinnedMonth}" : "Update to Latest")
                 : "Update";
             List<EndpointResult> endpoints = null;
             var reasons = missing.Count > 0 ? EsuDiagnosis.WhyNotActive(missing, log, out endpoints) : new Dictionary<int, string>();
@@ -540,8 +533,8 @@ namespace WindowsUpgradeTool.Gui
             }
             if (source == null)
             {
-                page.UpdateNote = "There's no build to take updates from, and downloading them is off.";
-                add(Severity.Warn, "No updates to install", "Choose a Windows 10 build ISO, or switch to Latest from Microsoft.");
+                page.UpdateNote = "There's no Update Media to take updates from, and online updates are off.";
+                add(Severity.Warn, "No updates to install", "Choose Windows 10 Update Media, or turn on Use online updates.");
             }
             else if (newest == null || newest.Ubr == 0)
             {
@@ -583,19 +576,20 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnEsuSource_Click(object sender, RoutedEventArgs e)
         {
-            var iso = PickIso(EsuSource() ?? ExeDir, "Windows 10 build (an ISO made with Build ISO)");
+            var iso = PickIso(EsuSource() ?? ExeDir, "Choose Windows 10 Update Media");
             if (iso == null) return;
             var manifest = ReadShared<MediaManifest>(iso + PackageIndex.ManifestSuffix);
             if (manifest == null || Targets.FromStored(manifest.Target) != Target.Win10)
             {
-                Problem("Choose a Windows 10 build", Path.GetFileName(iso) + " isn't a Windows 10 ISO made with Build ISO: its settings file is missing or it's for Windows 11.");
+                Problem("Choose Windows 10 Update Media", Path.GetFileName(iso) + " isn't Windows 10 Update Media made with Build ISO: its settings file is missing or it's for Windows 11.");
                 return;
             }
             _esuSource = iso;
             _settings.EsuSource = iso;
             _settings.Save();
-            SyncSettingsUpdatesFromEsu();
-            RefreshEsuPage();
+            SyncSettingsFromPages();
+            if (_page == Page.Remote && _remoteForUpdates) PrepareRemote();
+            else RefreshEsuPage();
         }
 
         private void BtnEsuSourceClear_Click(object sender, RoutedEventArgs e)
@@ -604,7 +598,7 @@ namespace WindowsUpgradeTool.Gui
             _esuSource = null;
             _settings.EsuSource = null;
             _settings.Save();
-            SyncSettingsUpdatesFromEsu();
+            SyncSettingsFromPages();
             RefreshEsuPage();
         }
 
@@ -619,7 +613,7 @@ namespace WindowsUpgradeTool.Gui
             var source = EsuSource();
             if (source == null && _settings.EsuBuildOnly)
             {
-                Problem("Choose a Windows 10 build", "ISO updates only (offline) mode is enabled, so the updates have to come from a build ISO.");
+                Problem("Choose Windows 10 Update Media", "Offline mode is enabled, so updates have to come from Update Media.");
                 return;
             }
             List<string> maks = null;

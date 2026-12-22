@@ -1144,7 +1144,7 @@ namespace WindowsUpgradeTool.Flows
         /// Every file of the LCU's download dialog goes into a folder of its own (updates\KB&lt;lcu&gt;\): the update and its
         /// checkpoints alone, so a single DISM /Add-Package of the update finds them, as Microsoft documents.
         /// </summary>
-        private static void DownloadLcu(PackageIndex index, CatalogClient catalog, CatalogEntry lcu, int ubr, string updates, Logger log)
+        internal static void DownloadLcu(PackageIndex index, CatalogClient catalog, CatalogEntry lcu, int ubr, string updates, Logger log)
         {
             var urls = catalog.DownloadUrls(lcu);
             var byName = urls.ToDictionary(u => Path.GetFileName(new Uri(u).LocalPath), u => u, StringComparer.OrdinalIgnoreCase);

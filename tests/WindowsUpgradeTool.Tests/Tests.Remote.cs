@@ -279,6 +279,27 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(monthIdx >= 0 && monthIdx + 1 < esuPinnedArgs.Count && esuPinnedArgs[monthIdx + 1] == "2026-03",
                 "esu DeviceArgs emits /UpdateMonth 2026-03");
 
+            var upgradeOnline = CommandLine.Parse(new[] { "upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/OnlineUpdates", "/UpdateMonth", "2026-03", "/NoDotNet", "/Computer", "PC01" });
+            Assert.Equal(null, upgradeOnline.Error, "upgrade /OnlineUpdates /UpdateMonth /NoDotNet /Computer parses cleanly");
+            var upgradeOnlineArgs = RemoteRun.DeviceArgs(upgradeOnline);
+            int upMonthIdx = upgradeOnlineArgs.IndexOf("/UpdateMonth");
+            Assert.True(upgradeOnlineArgs.Contains("/OnlineUpdates") && upgradeOnlineArgs.Contains("/NoDotNet")
+                && upMonthIdx >= 0 && upMonthIdx + 1 < upgradeOnlineArgs.Count && upgradeOnlineArgs[upMonthIdx + 1] == "2026-03",
+                "upgrade DeviceArgs emits /OnlineUpdates, /NoDotNet, and /UpdateMonth 2026-03 for Win10");
+
+            var upgradeOnlineWin11 = new Options
+            {
+                Command = Command.Upgrade,
+                Iso = @"\\srv\deploy\w11.iso",
+                Target = Target.Win11,
+                OnlineUpdates = true,
+                UpdateMonth = "2026-03",
+                Computer = "PC01",
+            };
+            var upgradeOnlineWin11Args = RemoteRun.DeviceArgs(upgradeOnlineWin11);
+            Assert.True(upgradeOnlineWin11Args.Contains("/OnlineUpdates") && !upgradeOnlineWin11Args.Contains("/UpdateMonth"),
+                "upgrade DeviceArgs emits /OnlineUpdates and omits /UpdateMonth for Win11");
+
             Assert.True(RemoteRun.IsShareOnThisComputer(@"\\ADMIN01\WindowsUpgradeTool$\Results", "ADMIN01"),
                 "short name matches this computer");
             Assert.True(RemoteRun.IsShareOnThisComputer(@"\\admin01.corp.local\WindowsUpgradeTool$\Results", "ADMIN01"),

@@ -69,15 +69,28 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 37)] public string EsuUpdateMonth { get; set; }
         /// <summary>Build ISO target month ("YYYY-MM") for Windows 10 22H2 builds; empty/null means Latest.</summary>
         [DataMember(Order = 38)] public string BuildUpdateMonth { get; set; }
+        /// <summary>Unified target release ("YYYY-MM") for Updates, Upgrade, and Build ISO; empty/null means Latest.</summary>
+        [DataMember(Order = 39)] public string UpdateMonth { get; set; }
+        /// <summary>Whether Upgrade downloads newer updates online after upgrading (defaults to false).</summary>
+        [DataMember(Order = 40)] public bool UpgradeOnlineUpdates { get; set; }
 
         public int EffectivePilotCount => RemotePilotCount >= 1 && RemotePilotCount <= 50 ? RemotePilotCount : 3;
 
-        public string EffectiveEsuRelease => EsuBuildOnly
-            ? UpdatePicker.ReleaseIsoOnly
-            : (UpdatePicker.TryParseMonth(EsuUpdateMonth, out _) ? EsuUpdateMonth : UpdatePicker.ReleaseLatest);
+        public string EffectiveTargetRelease =>
+            UpdatePicker.TryParseMonth(UpdateMonth, out _) ? UpdateMonth
+            : UpdatePicker.TryParseMonth(EsuUpdateMonth, out _) ? EsuUpdateMonth
+            : UpdatePicker.TryParseMonth(BuildUpdateMonth, out _) ? BuildUpdateMonth
+            : UpdatePicker.ReleaseLatest;
 
-        public string EffectiveBuildRelease =>
-            UpdatePicker.TryParseMonth(BuildUpdateMonth, out _) ? BuildUpdateMonth : UpdatePicker.ReleaseLatest;
+        public void SetTargetRelease(string month)
+        {
+            var clean = UpdatePicker.TryParseMonth(month, out _) ? month : null;
+            UpdateMonth = EsuUpdateMonth = BuildUpdateMonth = clean;
+        }
+
+        public string EffectiveEsuRelease => EffectiveTargetRelease;
+
+        public string EffectiveBuildRelease => EffectiveTargetRelease;
 
         public static WindowSettings Load()
         {

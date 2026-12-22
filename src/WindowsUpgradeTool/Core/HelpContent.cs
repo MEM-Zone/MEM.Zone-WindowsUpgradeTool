@@ -136,14 +136,14 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     Steps("At the top, choose [Windows 10] (Windows 10 22H2 with ESU) or [Windows 11]. If you're not sure, ask IT; Windows 10 with ESU is the default.",
-                          "Check the installation media under the upgrade. IT usually puts it next to the tool, and the tool finds it. If it says None chosen, use [Choose Media…] or [Choose ISO…].",
+                          "Check the installation media under the upgrade. IT usually puts it next to the tool, and the tool finds it. If it says None chosen, use [Choose Media…].",
                           "Save your work and close your apps.",
                           "Choose [Upgrade Now…]. The tool reuses a current successful device check, or runs the checks and shows anything that needs fixing.",
                           "Read the summary that opens, then choose [Upgrade].",
                           "Leave the computer on and plugged in. The tool applies fixes and prepares the device. Windows Setup often runs for an hour or more.",
                           "When Setup is ready, the computer restarts, two or three times. Then you sign in to the new Windows as usual."),
                     Caution("Back up important files before you start. Setup keeps apps and files and rolls back if it fails, but it doesn't replace a backup."),
-                    P("After the last restart, the tool keeps working in the background: it installs the newest updates and activates Windows and ESU. It may restart the computer once more for the updates, by default only when no user is signed in."),
+                    P("After the last restart, the tool keeps working in the background: it installs the newest updates and activates Windows and ESU. Turn on [Use online updates] to download newer updates from Microsoft using the [Target release] from [Settings] › Updates & Upgrades; otherwise only the updates in [Installation Media] are used. It may restart the computer once more for the updates, by default only when no user is signed in."),
                 },
                 Tour = new[]
                 {
@@ -197,7 +197,7 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     P("The upgrade needs Windows' installation media: an ISO file. IT builds it on the [Build ISO] page, with the newest updates and, for Windows 10, the ESU keys beside it. It sits in a deployment folder next to the tool, on a share or a USB stick."),
-                    P("Under the upgrade, the tool shows which media it will use, whether it was made with Build ISO, and whether ESU keys are beside it. [Choose ISO…] picks another one."),
+                    P("Under the upgrade, the tool shows which media it will use, whether it was made with Build ISO, and whether ESU keys are beside it. [Choose Media…] picks another one."),
                     Tip("A stock ISO from Microsoft works too, but it has no updates or ESU keys: the computer then downloads more afterwards and ESU isn't activated."),
                 },
                 Tour = new[] { Stop("Device", "BtnChangeMedia", "The media the upgrade will use. Change it here.") },
@@ -286,8 +286,8 @@ namespace WindowsUpgradeTool.Core
                     Steps("On [Upgrade] or [Updates], select [Another Device].",
                           "Enter a computer name or IP, paste a CSV list, or choose [Import CSV…].",
                           "Choose [Check Connectivity] to check reachability, OS version, free space, and pending restarts in parallel.",
-                          "Under [Credentials], choose [Current Account] or [Alternate Account]. Under [Run Overrides], adjust pilot wave, restart, checks, or a Pro product key for Home devices.",
-                          "Choose [Upgrade Now…] (or [Update to Latest…] / [Update from ISO…]). When a run is already active, the button becomes [Follow Upgrade] or [Follow Update]; when waiting for reboot, it becomes [Restart Now]."),
+                          "Under [Credentials], choose [Current Account] or [Alternate Account]. Check [Installation Media] (or [Update Media]), [Use online updates], and [Results Path]. Under [Run Overrides], adjust pilot wave, restart, checks, or a Pro product key for Home devices.",
+                          "Choose [Upgrade Now…] (or [Update to Latest…] / [Update from Media…]). When a run is already active, the button becomes [Follow Upgrade] or [Follow Update]; when waiting for reboot, it becomes [Restart Now]."),
                     P("The tool follows the device through its restarts until updates and activation are complete, then collects its results and logs. You can close the window: the run continues, and the results are collected the next time you open the tool."),
                     P("Each restart usually takes less than an hour. If a device stays offline for longer, it's marked [No contact, check the device] here and under Results. It may be stuck, turned off or waiting for input."),
                     P("The device must be domain-joined and online, with File and Printer Sharing (TCP 445) allowed and administrative shares enabled. You need administrator rights on it."),
@@ -418,19 +418,19 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     P("The [Updates] page checks this computer and groups results into [Action Required], [System Information] (with per-year [ESU Licenses] rows and [Results Path]), and [Passed Checks]. The card at the top shows the exact target build and month."),
-                    Steps("At the top, choose [Target release]: [Latest available (Microsoft Update)], [ISO updates only (offline)], or a specific monthly Cumulative Update (for example, 2026-03).",
+                    Steps("Check [Update Media] (for ESU keys and offline updates); choose [Choose Media…] to pick another Windows 10 build or [Clear] to reset.",
+                          "Use [Use online updates] to switch between downloading from Microsoft (including .NET Framework ESU updates when enabled in [Settings]) and using [Update Media] only. The Windows 10 22H2 [Target release] ([Latest available] or a specific month such as 2026-03) is configured once in [Settings] › Updates & Upgrades.",
                           "Review [Action Required] for anything missing or needing attention.",
-                          "Choose [Update to Latest…], [Update from ISO…], or the pinned month's button. The tool shows live steps as it installs updates and activates ESU.",
+                          "Choose [Update to Latest…], [Update from Media…], or the pinned month's button. The tool shows live steps as it installs updates and activates ESU.",
                           "If it asks to restart, restart; it continues afterwards automatically."),
-                    P("Keys and offline updates come from a Windows 10 build next to the tool; under [Build ISO (keys & offline)], choose [Choose Build ISO…] to pick another build or [Clear] to reset. In online modes, updates download from Microsoft (including .NET Framework ESU updates when enabled in [Settings])."),
-                    Tip("The page remembers its last check. It checks again after an update, an upgrade or a restart, once a day, when you change [Target release], or when you choose [Re-run Checks]. Select [Another Device] at the top to update remote Windows 10 22H2 devices."),
+                    Tip("The page remembers its last check. It checks again after an update, an upgrade or a restart, once a day, when you change [Use online updates] or [Target release], or when you choose [Re-run Checks]. Select [Another Device] at the top to update remote Windows 10 22H2 devices."),
                 },
                 Tour = new[]
                 {
-                    Stop("Esu", "BoxEsuMode", "Choose Target release: Latest, ISO updates only (offline), or a specific monthly Cumulative Update."),
+                    Stop("Esu", "RowEsuOnline", "Use online updates switches between downloading from Microsoft and using Update Media only."),
                     Stop("Esu", "BtnEsuInstall", "Installs what's missing and activates ESU."),
                     Stop("Esu", "BtnEsuCheck", "Re-run Checks refreshes this computer's ESU and update status."),
-                    Stop("Esu", "BtnEsuSource", "Choose Build ISO picks the Windows 10 build source for keys and offline updates."),
+                    Stop("Esu", "BtnEsuSource", "Choose Media picks the Windows 10 Update Media for keys and offline updates."),
                 },
                 Related = new[] { "esu", "esu-not-active" },
             },
@@ -502,7 +502,7 @@ namespace WindowsUpgradeTool.Core
                     Terms("This computer|The default. Best if you're the only one running upgrades. Remote devices are collected automatically; no share is created.",
                           "A share on a server|Best for teams, or if you run upgrades from more than one computer. Select the same share on each. Devices report to it directly, even when your computer is off.",
                           "USB stick or other folder|Best for sites without a network."),
-                    P("To change it, choose [Change…] on the Results page, then [Use This Location]. Existing results are copied to the new location; the originals are kept."),
+                    P("To change it, choose [Choose Location…] on the Results page, then [Use This Location]. Existing results are copied to the new location; the originals are kept."),
                     P("[Create a Share on This Computer…] shares a folder from this computer for all devices. When you no longer need it, choose [Remove Share…] on the Results page. Devices can then no longer run the tool from it or report to it. Results are kept unless you choose to delete them."),
                     Caution("Anyone who can read a deployment share can recover the ESU keys stored next to the ISO. Limit read access to the accounts that need it, and remove the share when the rollout is complete."),
                 },
@@ -528,9 +528,9 @@ namespace WindowsUpgradeTool.Core
                           "Choose the editions to keep (Pro, Enterprise or both).",
                           "Windows 10: turn on [Activate ESU after the upgrade] and type each year's key.",
                           "Set [Unattended Restart] behavior and verify the [Results Path].",
-                          "Choose the [Deployment Kit Output Folder], then [Build ISO]. It downloads the updates from Microsoft and adds them, which can take an hour or more."),
+                          "Choose the [Output Folder], then [Build ISO]. It downloads the updates from Microsoft and adds them, which can take an hour or more."),
                     P("The result is a deployment folder: the ISO, its settings, the ESU keys (scrambled) and the tool. Put the folder where computers can reach it."),
-                    Tip("For Windows 10 22H2, [Target release] lets you pick [Latest available (Microsoft Update)] or pin a specific monthly Cumulative Update (for example, 2026-03). Under Updates, [Local Updates Folder (Optional)] lets you use a folder of updates instead of downloading them, and [Update boot image (boot.wim)] prepares the boot image for the bootable stick."),
+                    Tip("For Windows 10 22H2 builds, [Target release] is configured once in [Settings] › Updates & Upgrades, where you can pick [Latest available] or pin a specific month (such as 2026-03). Under Updates, [Local Updates Folder] lets you use a folder of updates instead of downloading them, and [Update boot image] prepares the boot image for the bootable stick."),
                 },
                 Tour = new[]
                 {
@@ -539,7 +539,7 @@ namespace WindowsUpgradeTool.Core
                     Stop("BuildSetup", "TxtSourceIso", "Microsoft's stock ISO the build starts from."),
                     Stop("BuildSetup", "ChkEsu", "Windows 10: the ESU keys, kept beside the ISO."),
                     Stop("BuildSetup", "CmbRestarts", "Unattended Restart: when computers may restart for updates after the upgrade."),
-                    Stop("BuildSetup", "TxtOut", "Deployment Kit Output Folder: where the deployment folder is saved."),
+                    Stop("BuildSetup", "TxtOut", "Output Folder: where the deployment folder is saved."),
                     Stop("BuildSetup", "BtnBuild", "Builds it."),
                 },
                 Related = new[] { "keep-build-current", "deploy", "media" },
@@ -590,7 +590,7 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     Steps("Open [Settings] ([Ctrl+,]) and select [Branding]. Fill in the fields you need; all of them are optional.",
-                          "The other panes configure [General] (update checks, [Results Path], log reminders), Updates & Upgrades ([Default target release], [Default Windows 10 target release], and defaults for Upgrade and Build ISO), and [Remote] (pilot wave count, CSV auto-check, authentication defaults).",
+                          "The other panes configure [General] (update checks, [Results Path], log reminders), Updates & Upgrades (the single [Target release] setting shared by [Updates], [Upgrade] online updates, and [Build ISO], plus [Use online updates] and folder options), and [Remote] (pilot wave count, CSV auto-check, authentication defaults).",
                           "Logo: a wide or square PNG, 72 px high or more. A wide logo shows on its own, a square one with the company name.",
                           "App icon: a square PNG, 256 × 256, for the title bar and taskbar.",
                           "Accent colour: your main colour. The tool makes the shades it needs from it. Dark colour: optional, your brand's own dark colour for text.",

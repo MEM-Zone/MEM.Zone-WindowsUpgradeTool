@@ -415,17 +415,26 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!UpdatePicker.TryParseMonth("", out _), "empty rejected");
             Assert.True(!UpdatePicker.TryParseMonth(null, out _), "null rejected");
 
-            var releases = UpdatePicker.AvailableTargetReleases(new DateTime(2026, 3, 15));
-            Assert.Equal(UpdatePicker.ReleaseLatest, releases[0].Key, "first entry is Latest");
-            Assert.Equal(UpdatePicker.ReleaseIsoOnly, releases[1].Key, "second entry is ISO only");
-            Assert.Equal(8, releases.Count, "Latest + ISO + 6 months (2026-03 down to 2025-10)");
-            Assert.Equal("2026-03", releases[2].Key, "newest month first");
-            Assert.Equal("2025-10", releases[releases.Count - 1].Key, "baseline month last");
-            Assert.True(releases[releases.Count - 1].Value.Contains("Baseline"), "baseline label mentions Baseline");
+            var releases = UpdatePicker.AvailableTargetReleases(new DateTime(2026, 12, 15));
+            Assert.Equal(UpdatePicker.ReleaseLatest, releases[0].Key, "first entry key is Latest");
+            Assert.Equal("Latest available", releases[0].Value, "first entry label is Latest available");
+            Assert.True(!releases.Any(r => r.Key == UpdatePicker.ReleaseIsoOnly), "does not contain ReleaseIsoOnly");
+            Assert.Equal(16, releases.Count, "Latest + 15 months (2026-12 down to 2025-10)");
+            foreach (var r in releases)
+            {
+                Assert.True(!r.Value.Contains("(") && !r.Value.Contains(")"), "no brackets in label: " + r.Value);
+                Assert.True(r.Value.IndexOf("Cumulative", StringComparison.OrdinalIgnoreCase) < 0, "no Cumulative in label: " + r.Value);
+            }
+            Assert.Equal("19045.6456 · 2025-10 October", releases.Single(r => r.Key == "2025-10").Value, "2025-10 build-first label");
+            Assert.Equal("19045.7058 · 2026-03 March", releases.Single(r => r.Key == "2026-03").Value, "2026-03 build-first label");
+            Assert.Equal("19045.7943 · 2026-12 December", releases.Single(r => r.Key == "2026-12").Value, "2026-12 build-first label");
 
-            Assert.Equal("Latest", UpdatePicker.FormatReleaseShort(""), "short Latest");
-            Assert.Equal("ISO Only", UpdatePicker.FormatReleaseShort("ISO"), "short ISO");
-            Assert.Equal("2026-03 · March 2026", UpdatePicker.FormatReleaseShort("2026-03"), "short month");
+            var future = UpdatePicker.AvailableTargetReleases(new DateTime(2027, 2, 15));
+            Assert.Equal("19045 · 2027-01 January", future.Single(r => r.Key == "2027-01").Value, "unknown future month falls back to 19045");
+
+            Assert.Equal("Latest available", UpdatePicker.FormatReleaseShort(""), "short Latest");
+            Assert.Equal("Offline", UpdatePicker.FormatReleaseShort("ISO"), "short Offline");
+            Assert.Equal("19045.7058 · 2026-03 March", UpdatePicker.FormatReleaseShort("2026-03"), "short month");
         }
     }
 }

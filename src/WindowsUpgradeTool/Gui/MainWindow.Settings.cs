@@ -43,11 +43,8 @@ namespace WindowsUpgradeTool.Gui
             TxtAboutVersion.Text = $"by MEM.Zone · version {Program.Version}";
             TxtSetUpdateVer.Text = "v" + Program.Version;
             _fillingSettings = true;
-            var releases = UpdatePicker.AvailableTargetReleases(DateTime.Today);
-            CmbSetEsuRelease.ItemsSource = releases;
-            CmbSetBuildRelease.ItemsSource = releases.Where(kv => kv.Key != UpdatePicker.ReleaseIsoOnly).ToList();
-            SelectRelease(CmbSetEsuRelease, _settings.EffectiveEsuRelease);
-            SelectRelease(CmbSetBuildRelease, _settings.EffectiveBuildRelease);
+            CmbSetTargetRelease.ItemsSource = UpdatePicker.AvailableTargetReleases(DateTime.Today);
+            SelectRelease(CmbSetTargetRelease, _settings.EffectiveTargetRelease);
             SelectSettingsPane(_settings.SettingsPane);
             _fillingSettings = false;
             ShowChanges();
@@ -95,6 +92,7 @@ namespace WindowsUpgradeTool.Gui
             PnlSettingsUpdates.Visibility = Show(SegSetUpdates.IsChecked == true);
             PnlSettingsRemote.Visibility = Show(SegSetRemote.IsChecked == true);
             PnlSettingsBranding.Visibility = Show(SegSetBranding.IsChecked == true);
+            SyncRunCard();
         }
 
         #region Branding
@@ -135,15 +133,16 @@ namespace WindowsUpgradeTool.Gui
             SyncResultsPathDisplays();
 
             // Updates & Upgrades
-            SelectRelease(CmbSetEsuRelease, _settings.EffectiveEsuRelease);
+            SelectRelease(CmbSetTargetRelease, _settings.EffectiveTargetRelease);
+            ChkSetEsuOnline.IsChecked = !_settings.EsuBuildOnly;
             ChkSetEsuDotNet.IsChecked = !_settings.EsuNoDotNet;
             UpdateSetEsuSourceText();
             (_settings.Target == "Win11" ? SegSetTargetWin11 : SegSetTargetWin10).IsChecked = true;
+            ChkSetUpgradeOnline.IsChecked = _settings.UpgradeOnlineUpdates;
             ChkSetAutoRestart.IsChecked = !_settings.NoRestartWhenReady;
             ChkSetCatalog.IsChecked = !_settings.MsuFolderOnly;
-            SelectRelease(CmbSetBuildRelease, _settings.EffectiveBuildRelease);
             ChkSetBuildDotNet.IsChecked = !_settings.NoDotNet;
-            TxtSetMsuFolder.Text = !string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder ? _settings.MsuFolder : "None (online catalog only)";
+            TxtSetMsuFolder.Text = !string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder ? _settings.MsuFolder : "None";
             BtnSetMsuClear.Visibility = Show(!string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder);
             ChkSetBootImage.IsChecked = _settings.BootImage;
             SelectComboTag(CmbSetRestarts, _settings.Restarts, RestartPolicy.WhenSignedOut);
@@ -178,20 +177,14 @@ namespace WindowsUpgradeTool.Gui
             if (Program.BrandingProblem != null) ShowBrandProblem($"{Branding.FileName} next to the tool isn't used: {Program.BrandingProblem}");
         }
 
-        private void SyncSettingsUpdatesFromEsu()
+        private void SyncSettingsFromPages()
         {
-            if (CmbSetEsuRelease == null) return;
+            if (CmbSetTargetRelease == null) return;
             _fillingSettings = true;
-            SelectRelease(CmbSetEsuRelease, _settings.EffectiveEsuRelease);
+            SelectRelease(CmbSetTargetRelease, _settings.EffectiveTargetRelease);
+            if (ChkSetEsuOnline != null) ChkSetEsuOnline.IsChecked = !_settings.EsuBuildOnly;
+            if (ChkSetUpgradeOnline != null) ChkSetUpgradeOnline.IsChecked = _settings.UpgradeOnlineUpdates;
             UpdateSetEsuSourceText();
-            _fillingSettings = false;
-        }
-
-        private void SyncSettingsBuildRelease()
-        {
-            if (CmbSetBuildRelease == null) return;
-            _fillingSettings = true;
-            SelectRelease(CmbSetBuildRelease, _settings.EffectiveBuildRelease);
             _fillingSettings = false;
         }
 
@@ -223,32 +216,16 @@ namespace WindowsUpgradeTool.Gui
             _settings.Save();
         }
 
-        private void CmbSetEsuRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void CmbSetTargetRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_fillingSettings || !IsLoaded) return;
-            var key = (CmbSetEsuRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
-            bool buildOnly = key == UpdatePicker.ReleaseIsoOnly;
-            string month = !buildOnly && UpdatePicker.TryParseMonth(key, out _) ? key : null;
-            if (_settings.EsuBuildOnly == buildOnly && string.Equals(_settings.EsuUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
-            _settings.EsuBuildOnly = buildOnly;
-            _settings.EsuUpdateMonth = month;
+            var key = CmbSetTargetRelease.SelectedValue as string;
+            _settings.SetTargetRelease(key);
             _settings.Save();
-            _syncingEsuMode = true;
-            SelectRelease(CmbEsuRelease, _settings.EffectiveEsuRelease);
-            _syncingEsuMode = false;
-            if (_page == Page.Remote && _remoteForUpdates) PrepareRemote();
-            else RefreshEsuPage();
-        }
-
-        private void CmbSetBuildRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_fillingSettings || !IsLoaded) return;
-            var key = (CmbSetBuildRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
-            var month = UpdatePicker.TryParseMonth(key, out _) ? key : null;
-            if (string.Equals(_settings.BuildUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
-            _settings.BuildUpdateMonth = month;
-            _settings.Save();
+            SyncUpgradeOnlineUi();
             SyncBuildFromSettings();
+            if (_page == Page.Esu) RefreshEsuPage();
+            else if (_page == Page.Remote) PrepareRemote();
         }
 
         private void SettingsUpdates_Changed(object sender, RoutedEventArgs e)
@@ -267,11 +244,25 @@ namespace WindowsUpgradeTool.Gui
         private void SettingsUpdates_Clicked(object sender, RoutedEventArgs e)
         {
             if (_fillingSettings) return;
-            if (sender == ChkSetEsuDotNet)
+            if (sender == ChkSetEsuOnline)
+            {
+                _settings.EsuBuildOnly = ChkSetEsuOnline.IsChecked != true;
+                _settings.Save();
+                if (_page == Page.Esu) RefreshEsuPage();
+                else if (_page == Page.Remote && _remoteForUpdates) PrepareRemote();
+            }
+            else if (sender == ChkSetUpgradeOnline)
+            {
+                _settings.UpgradeOnlineUpdates = ChkSetUpgradeOnline.IsChecked == true;
+                _settings.Save();
+                SyncUpgradeOnlineUi();
+                if (_page == Page.Remote && !_remoteForUpdates) PrepareRemote();
+            }
+            else if (sender == ChkSetEsuDotNet)
             {
                 _settings.EsuNoDotNet = ChkSetEsuDotNet.IsChecked != true;
                 _settings.Save();
-                RefreshEsuPage();
+                if (_page == Page.Esu) RefreshEsuPage();
             }
             else if (sender == ChkSetAutoRestart)
             {
@@ -301,19 +292,19 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnSetEsuSourceChoose_Click(object sender, RoutedEventArgs e)
         {
-            var iso = PickIso(EsuSource() ?? ExeDir, "Windows 10 build (an ISO made with Build ISO)");
+            var iso = PickIso(EsuSource() ?? ExeDir, "Choose Windows 10 Update Media");
             if (iso == null) return;
             var manifest = ReadShared<MediaManifest>(iso + PackageIndex.ManifestSuffix);
             if (manifest == null || Targets.FromStored(manifest.Target) != Target.Win10)
             {
-                Problem("Choose a Windows 10 build", Path.GetFileName(iso) + " isn't a Windows 10 ISO made with Build ISO: its settings file is missing or it's for Windows 11.");
+                Problem("Choose Windows 10 Update Media", Path.GetFileName(iso) + " isn't Windows 10 Update Media made with Build ISO: its settings file is missing or it's for Windows 11.");
                 return;
             }
             _esuSource = iso;
             _settings.EsuSource = iso;
             _settings.Save();
             UpdateSetEsuSourceText();
-            RefreshEsuPage();
+            if (_page == Page.Esu) RefreshEsuPage();
         }
 
         private void BtnSetEsuSourceReset_Click(object sender, RoutedEventArgs e)
@@ -322,7 +313,7 @@ namespace WindowsUpgradeTool.Gui
             _settings.EsuSource = null;
             _settings.Save();
             UpdateSetEsuSourceText();
-            RefreshEsuPage();
+            if (_page == Page.Esu) RefreshEsuPage();
         }
 
         private void BtnSetMsuFolder_Click(object sender, RoutedEventArgs e)
@@ -342,7 +333,7 @@ namespace WindowsUpgradeTool.Gui
             _settings.MsuFolder = null;
             _settings.UseMsuFolder = false;
             _settings.Save();
-            TxtSetMsuFolder.Text = "None (online catalog only)";
+            TxtSetMsuFolder.Text = "None";
             BtnSetMsuClear.Visibility = Visibility.Collapsed;
             SyncBuildFromSettings();
         }
@@ -357,7 +348,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnSetOutFolder_Click(object sender, RoutedEventArgs e)
         {
-            var folder = PickFolder(_settings.Out, "Default deployment kit output folder");
+            var folder = PickFolder(_settings.Out, "Output folder");
             if (folder == null) return;
             _settings.Out = folder;
             _settings.Save();

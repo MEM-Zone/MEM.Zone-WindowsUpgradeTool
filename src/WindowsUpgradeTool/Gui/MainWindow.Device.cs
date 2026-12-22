@@ -46,6 +46,7 @@ namespace WindowsUpgradeTool.Gui
         /// upgrade picks a drive when C: is short.
         /// </summary>
         private string _tempDrive;
+        private bool _syncingUpgradeOnline;
 
         private void InitDevice()
         {
@@ -60,6 +61,7 @@ namespace WindowsUpgradeTool.Gui
             _restartTimer.Tick += RestartTick;
             SetDrivers(null);
             LoadLastReadiness();
+            SyncUpgradeOnlineUi();
             UpdateGate();
         }
 
@@ -161,6 +163,41 @@ namespace WindowsUpgradeTool.Gui
             _win11 = SegWin11.IsChecked == true;
             SetMedia(_win11 ? _mediaWin11 : _mediaWin10);
             LoadLastReadiness();
+            SyncUpgradeOnlineUi();
+        }
+
+        private void SyncUpgradeOnlineUi()
+        {
+            if (ChkUpgradeOnline == null) return;
+            _syncingUpgradeOnline = true;
+            try
+            {
+                bool on = _settings.UpgradeOnlineUpdates;
+                string pinned = !_win11 && UpdatePicker.TryParseMonth(_settings.EffectiveTargetRelease, out _)
+                    ? _settings.EffectiveTargetRelease : null;
+                ChkUpgradeOnline.IsChecked = on;
+                PillUpgradeOnline.Style = (Style)FindResource(on ? "PillOnline" : "PillLocal");
+                TxtUpgradeOnline.Text = !on ? "Offline"
+                    : _win11 ? "Online · Latest"
+                    : (pinned != null ? "Online · " + pinned : "Online · Latest");
+                TxtUpgradeOnline.SetResourceReference(TextBlock.ForegroundProperty, on ? "PassedText" : "Label");
+                TxtUpgradeOnlineSub.Text = !on ? "Uses updates from Installation Media only."
+                    : _win11 ? "Downloads latest Windows 11 updates from Microsoft after upgrading."
+                    : $"Downloads {UpdatePicker.FormatReleaseShort(pinned)} from Microsoft after upgrading.";
+            }
+            finally
+            {
+                _syncingUpgradeOnline = false;
+            }
+        }
+
+        private void ChkUpgradeOnline_Click(object sender, RoutedEventArgs e)
+        {
+            if (_syncingUpgradeOnline) return;
+            _settings.UpgradeOnlineUpdates = ChkUpgradeOnline.IsChecked == true;
+            _settings.Save();
+            SyncUpgradeOnlineUi();
+            SyncSettingsFromPages();
         }
 
         private void SetMedia(string path)
@@ -235,6 +272,7 @@ namespace WindowsUpgradeTool.Gui
         private void RenderHero()
         {
             if (TxtHeroTitle == null) return;
+            SyncUpgradeOnlineUi();
             bool skip = ChkSkipChecks?.IsChecked == true;
             bool known = _checks != null && !_checksStale;
             var stops = known && !skip ? _checks.Where(c => c.Severity == Severity.Stop).ToList() : new List<CheckResult>();
@@ -274,8 +312,8 @@ namespace WindowsUpgradeTool.Gui
             }
             else if (_media == null)
             {
-                title = "Choose the installation media";
-                text = $"Windows {TargetName} installation media made with Build ISO, or a stock one from Microsoft. Nothing changes until you upgrade.";
+                title = "Choose Installation Media";
+                text = $"Windows {TargetName} Installation Media made with Build ISO, or a stock one from Microsoft. Nothing changes until you upgrade.";
             }
             else if (other.Count > 0)
             {
@@ -326,6 +364,7 @@ namespace WindowsUpgradeTool.Gui
             TxtCountdown.Visibility = Show(countdown);
             if (!countdown) return;
             TxtCountdown.Text = _restarting ? "Windows restarts in a few seconds." : $"The device restarts in 0:{_restartSecondsLeft:00}. Save open work.";
+            _runOwnerPage = Page.Device;
             SetRunCard(true);
         }
 
@@ -734,11 +773,15 @@ namespace WindowsUpgradeTool.Gui
             Start(new Options { Command = Command.Repair, ForceCheck = true });
         }
 
-        private void BtnIso_Click(object sender, RoutedEventArgs e) => ChooseMedia();
+        private void BtnIso_Click(object sender, RoutedEventArgs e)
+        {
+            if (_page == Page.Remote && _remoteForUpdates) BtnEsuSource_Click(sender, e);
+            else ChooseMedia();
+        }
 
         private bool ChooseMedia()
         {
-            var iso = PickIso(_media, $"Windows {TargetName} installation media");
+            var iso = PickIso(_media, $"Windows {TargetName} Installation Media");
             if (iso != null) SetMedia(iso);
             return iso != null;
         }
@@ -831,6 +874,10 @@ namespace WindowsUpgradeTool.Gui
                 Recheck = recheck,
                 IgnoreFailedChecks = ignoreFailedChecks || launch?.IgnoreFailedChecks == true,
                 SkipChecks = command == Command.Upgrade && ChkSkipChecks.IsChecked == true,
+                OnlineUpdates = command == Command.Upgrade && _settings.UpgradeOnlineUpdates,
+                UpdateMonth = command == Command.Upgrade && _settings.UpgradeOnlineUpdates && !_win11 && UpdatePicker.TryParseMonth(_settings.EffectiveTargetRelease, out _)
+                    ? _settings.EffectiveTargetRelease : null,
+                NoDotNet = command == Command.Upgrade && _settings.UpgradeOnlineUpdates && _settings.EsuNoDotNet,
                 ReflectDrivers = _reflectDrivers,
                 Target = _win11 ? Target.Win11 : Target.Win10,
                 Yes = launch?.Yes == true,

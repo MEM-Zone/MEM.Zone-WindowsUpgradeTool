@@ -98,6 +98,31 @@ namespace WindowsUpgradeTool.Core
         public const string ReleaseIsoOnly = "ISO";
         public static readonly DateTime EsuBaselineMonth = new DateTime(2025, 10, 1);
 
+        /// <summary>Published Windows 10 22H2 monthly baseline and ESU OS build numbers, keyed by "yyyy-MM".</summary>
+        public static readonly IReadOnlyDictionary<string, string> KnownWin10Builds =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["2025-10"] = "19045.6456",
+                ["2025-11"] = "19045.6575",
+                ["2025-12"] = "19045.6691",
+                ["2026-01"] = "19045.6812",
+                ["2026-02"] = "19045.6937",
+                ["2026-03"] = "19045.7058",
+                ["2026-04"] = "19045.7184",
+                ["2026-05"] = "19045.7291",
+                ["2026-06"] = "19045.7417",
+                ["2026-07"] = "19045.7548",
+                ["2026-08"] = "19045.7663",
+                ["2026-09"] = "19045.7727",
+                ["2026-10"] = "19045.7811",
+                ["2026-11"] = "19045.7850",
+                ["2026-12"] = "19045.7943",
+            };
+
+        /// <summary>Official OS build string for a Windows 10 22H2 release month ("yyyy-MM"), or "19045" for unknown future months.</summary>
+        public static string BuildForMonth(string yyyyMm) =>
+            !string.IsNullOrEmpty(yyyyMm) && KnownWin10Builds.TryGetValue(yyyyMm, out var build) ? build : "19045";
+
         /// <summary>Parses an exact "yyyy-MM" month (2025-10 through 2035) into the first day of that month.</summary>
         public static bool TryParseMonth(string value, out DateTime month)
         {
@@ -111,21 +136,18 @@ namespace WindowsUpgradeTool.Core
             return true;
         }
 
-        /// <summary>Target release options: Latest, ISO only, then each month from <paramref name="today"/> down to October 2025.</summary>
+        /// <summary>Target release options: Latest available, then each month from <paramref name="today"/> down to October 2025.</summary>
         public static List<KeyValuePair<string, string>> AvailableTargetReleases(DateTime today)
         {
             var list = new List<KeyValuePair<string, string>>
             {
-                new KeyValuePair<string, string>(ReleaseLatest, "Latest available (Microsoft Update)"),
-                new KeyValuePair<string, string>(ReleaseIsoOnly, "ISO updates only (offline)"),
+                new KeyValuePair<string, string>(ReleaseLatest, "Latest available"),
             };
             var start = new DateTime(today.Year, today.Month, 1);
             for (var m = start; m >= EsuBaselineMonth; m = m.AddMonths(-1))
             {
                 var key = m.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-                var label = m == EsuBaselineMonth
-                    ? "2025-10 · October 2025 Baseline (19045.6456)"
-                    : $"{key} · {m.ToString("MMMM yyyy", CultureInfo.InvariantCulture)} Cumulative Update";
+                var label = $"{BuildForMonth(key)} · {key} {m.ToString("MMMM", CultureInfo.InvariantCulture)}";
                 list.Add(new KeyValuePair<string, string>(key, label));
             }
             return list;
@@ -134,10 +156,13 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Short display label for a release setting ("", "ISO", or "yyyy-MM").</summary>
         public static string FormatReleaseShort(string value)
         {
-            if (string.IsNullOrEmpty(value)) return "Latest";
-            if (string.Equals(value, ReleaseIsoOnly, StringComparison.OrdinalIgnoreCase)) return "ISO Only";
+            if (string.IsNullOrEmpty(value)) return "Latest available";
+            if (string.Equals(value, ReleaseIsoOnly, StringComparison.OrdinalIgnoreCase)) return "Offline";
             if (TryParseMonth(value, out var m))
-                return $"{m.ToString("yyyy-MM", CultureInfo.InvariantCulture)} · {m.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}";
+            {
+                var key = m.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+                return $"{BuildForMonth(key)} · {key} {m.ToString("MMMM", CultureInfo.InvariantCulture)}";
+            }
             return value;
         }
 
