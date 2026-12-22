@@ -48,19 +48,21 @@ namespace WindowsUpgradeTool.Gui
             }
             bool pending = state != null && !state.Terminal;
             bool rollback = ConfirmFlow.RollbackPresent;
+            string lane = state?.Lane ?? result?.Lane;
+            bool isUpdate = StatusText.IsUpdateLane(lane);
 
             if (pending && state.Waiting != null)
-                ShowStatusHero("GlyphPassed", $"Upgraded to {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())}", state.Waiting);
+                ShowStatusHero("GlyphPassed", isUpdate ? "Updated" : $"Upgraded to {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())}", state.Waiting);
             else if (pending)
-                ShowStatusHero("GlyphRunning", "Upgrade in progress",
+                ShowStatusHero("GlyphRunning", isUpdate ? StatusText.DetailTitle("InProgress", lane) : "Upgrade in progress",
                     state.LastError ?? (state.RestartRequestedUtc != null ? "Waiting for a restart; the task continues afterwards." : "Activation and updates finish automatically at startup and every hour."));
             else if (result?.Outcome == "Success")
-                ShowStatusHero("GlyphPassed", "Upgrade complete",
+                ShowStatusHero("GlyphPassed", isUpdate ? "Update complete" : "Upgrade complete",
                     $"{Targets.Name(Targets.FromStored(result.Target), result.FinalBuild)} {(result.TargetEdition == "Professional" ? "Pro" : result.TargetEdition)} ({result.FinalBuild}) · {Activation(result)} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "Partial")
-                ShowStatusHero("GlyphWarning", "Upgraded, not finished", $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
+                ShowStatusHero("GlyphWarning", StatusText.DetailTitle("Partial", result.Lane), $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
             else if (result?.Outcome == "RolledBack" || result?.Outcome == "Failed")
-                ShowStatusHero("GlyphProblem", result.Outcome == "RolledBack" ? "The upgrade failed and Windows rolled back" : "The upgrade failed",
+                ShowStatusHero("GlyphProblem", result.Outcome == "RolledBack" ? "The upgrade failed and Windows rolled back" : StatusText.DetailTitle("Failed", result.Lane),
                     string.Join(" · ", new[] { $"{Environment.MachineName} is on {result.FinalBuild}", Code(result.SetupExitCode), At(Utc(result.FinishedUtc)) }.Where(p => p != null)));
             else if (result?.Outcome == Results.WentBack)
                 ShowStatusHero("GlyphRolledBack", "Went back to the previous Windows", $"{result.Detail} · {Ago(Utc(result.FinishedUtc))}");
@@ -92,11 +94,14 @@ namespace WindowsUpgradeTool.Gui
             bool story = pending || locked != null || rollback || result != null;
             // The upgrade just staged here shows only its card, which holds the restart; a running device command shows
             // only its progress and steps.
-            bool focus = _restartReason != null || (_busy && IsDeviceCommand(_runCommand));
+            bool focus = _restartReason != null || (_busy && IsLocalDeviceCommand(_runCommand) && !_runElsewhere);
             bool canUpgrade = (!pending && locked == null) || focus;
             PnlStatus.Visibility = Show(story && !focus);
             PnlUpgrade.Visibility = Show(canUpgrade);
             TxtUpgradeHeader.Visibility = Show(story && canUpgrade && !focus);
+            if (PnlStatus.Visibility == Visibility.Visible && RowWarningsStatus.Visibility == Visibility.Visible)
+                RowWarningsScan.Visibility = Visibility.Collapsed;
+            SyncResultsPathDisplays();
 
             bool failed = locked != null || result?.Outcome == "Failed" || result?.Outcome == "RolledBack";
             PnlStatusLogs.Visibility = Show(failed);
@@ -215,9 +220,10 @@ namespace WindowsUpgradeTool.Gui
             {
                 if (!string.IsNullOrWhiteSpace(value)) facts.Add(new KeyValuePair<string, string>(key, value));
             }
-            Add("Upgraded from", result?.SourceBuild != null ? $"Windows 10 {EditionName(result.SourceEdition)} {result.SourceBuild}"
+            string lane = result?.Lane ?? state?.Lane;
+            Add(StatusText.FromLabel(lane), result?.SourceBuild != null ? $"Windows 10 {EditionName(result.SourceEdition)} {result.SourceBuild}"
                 : state != null ? $"Windows 10 {EditionName(state.SourceEdition)} {state.SourceBuild}.{state.SourceUbr}" : null);
-            Add("Method", StatusText.Method(result?.Lane ?? state?.Lane));
+            Add("Method", StatusText.Method(lane));
             if (result != null && result.Outcome != "Failed" && result.Outcome != "RolledBack")
             {
                 Add("Windows activation", result.WindowsActivated ? "Activated" : "Not activated yet");

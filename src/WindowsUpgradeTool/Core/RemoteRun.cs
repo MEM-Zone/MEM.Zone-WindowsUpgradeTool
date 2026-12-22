@@ -7,8 +7,26 @@ using System.Text.RegularExpressions;
 
 namespace WindowsUpgradeTool.Core
 {
+    /// <summary>Result of probing a remote device before a bulk maintenance or deployment run.</summary>
+    public sealed class RemoteProbeResult
+    {
+        public string Computer;
+        public bool Reachable;
+        public bool AccessDenied;
+        public bool Offline;
+        public bool PendingRestart;
+        public bool ActiveRun;
+        public bool HasCleanupItems;
+        public bool HasFailedResult;
+        public bool IsCompleted;
+        public string OsDescription;
+        public double FreeSpaceGb;
+        public string Detail;
+        public string Error;
+    }
+
     /// <summary>
-    /// check, scan and upgrade on another device (/Computer): the tool is copied there over its admin share and run as SYSTEM
+    /// check, scan, upgrade, esu, cleanup, confirm, repair and remote-restart on another device (/Computer): the tool is copied there over its admin share and run as SYSTEM
     /// by a one-shot service, as PsExec does. Media on a share is read by the device as its computer account; an ISO on this
     /// computer is copied to the device first, with its manifest and ESU keys.
     /// </summary>
@@ -66,21 +84,30 @@ namespace WindowsUpgradeTool.Core
                 || (self.Length > 0 && shortName.Equals(self, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>True when <paramref name="command"/> can run on another device via /Computer.</summary>
+        public static bool IsRemoteCommand(Command command) =>
+            command == Command.Check || command == Command.Scan || command == Command.Upgrade
+            || command == Command.Esu || command == Command.Cleanup || command == Command.Confirm
+            || command == Command.Repair || command == Command.RemoteRestart;
+
         /// <summary>Why the run can't go to the device, or null.</summary>
         public static string Problem(Options o, string thisComputer)
         {
-            if (o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade)
-                return "/Computer applies to check, scan and upgrade.";
+            if (!IsRemoteCommand(o.Command))
+                return "/Computer applies to check, scan, upgrade, esu, cleanup, confirm, repair and remote-restart.";
             var computers = Computers(o.Computer);
             if (computers.Count == 0) return "Enter a computer name.";
             foreach (var computer in computers)
             {
                 if (Computer(computer) == null) return $"'{computer}' isn't a computer name.";
                 if (IsThisComputer(computer, thisComputer))
-                    return $"{computer} is this computer: upgrade it without /Computer, or on This Device in the window.";
+                    return $"{computer} is this computer: run it without /Computer, or on This Device in the window.";
             }
-            if (string.IsNullOrWhiteSpace(o.Iso)) return "Choose the ISO.";
-            if (!IsShare(o.Iso) && !o.Iso.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
+            bool needsIso = o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
+                || (o.Command == Command.Esu && o.NoCatalog);
+            if (needsIso && string.IsNullOrWhiteSpace(o.Iso))
+                return o.Command == Command.Esu ? "Choose the ISO (or allow downloading from Microsoft)." : "Choose the ISO.";
+            if (!string.IsNullOrWhiteSpace(o.Iso) && !IsShare(o.Iso) && !o.Iso.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
                 return "A media folder has to be on a share for the device to read it. Use an ISO, which is copied to the device.";
             if (o.ReflectDrivers != null && !IsShare(o.ReflectDrivers))
                 return "The device reads /ReflectDrivers from a share: pass its \\\\server\\share path.";
@@ -134,7 +161,13 @@ namespace WindowsUpgradeTool.Core
         /// <param name="deviceIso">Where the device finds the ISO when it was copied there; else /ISO as given.</param>
         public static List<string> DeviceArgs(Options o, string deviceIso = null)
         {
-            var args = new List<string> { o.Command.ToString().ToLowerInvariant(), "/ISO", deviceIso ?? o.Iso };
+            var verb = o.Command == Command.RemoteRestart ? RestartVerb : o.Command.ToString().ToLowerInvariant();
+            var args = new List<string> { verb };
+            var iso = deviceIso ?? o.Iso;
+            bool includeIso = o.Command != Command.Cleanup && o.Command != Command.Confirm
+                && o.Command != Command.Repair && o.Command != Command.RemoteRestart
+                && !string.IsNullOrEmpty(iso);
+            if (includeIso) args.AddRange(new[] { "/ISO", iso });
             if (o.Target != null) args.AddRange(new[] { "/Target", o.Target.Value.ToString() });
             if (!string.IsNullOrEmpty(o.ProKey)) args.AddRange(new[] { "/ProKey", o.ProKey });
             if (!string.IsNullOrEmpty(o.TempDrive)) args.AddRange(new[] { "/TempDrive", o.TempDrive });
@@ -148,6 +181,10 @@ namespace WindowsUpgradeTool.Core
             if (o.ForceCheck) args.Add("/ForceCheck");
             if (o.IgnoreFailedChecks) args.Add("/IgnoreFailedChecks");
             if (o.SkipRepair) args.Add("/SkipRepair");
+            if (o.Command == Command.Cleanup && o.IncludeRollback) args.Add("/IncludeRollback");
+            if (o.Command == Command.Esu && o.NoCatalog) args.Add("/NoCatalog");
+            if (o.Command == Command.Esu && o.NoDotNet) args.Add("/NoDotNet");
+            if (o.Command == Command.Esu && o.EsuYear > 0) args.AddRange(new[] { "/EsuYear", o.EsuYear.ToString(CultureInfo.InvariantCulture) });
             if (o.NoRestart) args.Add("/NoRestart");
             args.AddRange(new[] { "/Yes", "/Silent" });
             return args;
@@ -162,6 +199,7 @@ namespace WindowsUpgradeTool.Core
             if (!string.IsNullOrEmpty(o.RemoteUser)) args.AddRange(new[] { "/User", o.RemoteUser });
             // Unlike a device, this process can use a folder of this computer.
             if (!string.IsNullOrEmpty(o.ResultShare) && !IsShare(o.ResultShare)) args.AddRange(new[] { "/ResultShare", o.ResultShare });
+            if (!string.IsNullOrEmpty(o.ResultsCopyTo)) args.AddRange(new[] { "/ResultsCopyTo", o.ResultsCopyTo });
             return args;
         }
 

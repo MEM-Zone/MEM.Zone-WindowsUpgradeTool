@@ -60,6 +60,8 @@ namespace WindowsUpgradeTool.Gui
             Background = (Brush)FindResource("Content");
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 13;
+            FocusCues.Track(this);
+            SwitchRows.Track(this);
 
             _search = new TextBox { Style = StyleOf("Field"), Margin = new Thickness(12, 4, 12, 10) };
             AutomationProperties.SetName(_search, "Search the help");
@@ -443,7 +445,7 @@ namespace WindowsUpgradeTool.Gui
         private FrameworkElement ConfirmExample()
         {
             var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = "Upgrade PC-0127 to Windows 10?", Style = StyleOf("Title2") });
+            panel.Children.Add(new TextBlock { Text = "Upgrade PC-0127 to Windows 10 22H2?", Style = StyleOf("Title2") });
             panel.Children.Add(new TextBlock
             {
                 Text = "Nothing changes until you choose Upgrade. Updates and activation follow automatically.", Style = StyleOf("Sub"), TextWrapping = TextWrapping.Wrap,
@@ -452,7 +454,7 @@ namespace WindowsUpgradeTool.Gui
             panel.Children.Add(SheetWindow.Facts(new[]
             {
                 new KeyValuePair<string, string>("Upgrade", "Windows 10 Enterprise 19044.3803 → Windows 10 Enterprise 22H2"),
-                new KeyValuePair<string, string>("Takes about", "A repair (up to an hour), then 2–3 restarts"),
+                new KeyValuePair<string, string>("Takes about", "An hour or more for Setup, then 2–3 restarts"),
                 new KeyValuePair<string, string>("Apps and files", "Stay"),
                 new KeyValuePair<string, string>("Security updates", "Year 1–2 keys, activated after the upgrade"),
             }));

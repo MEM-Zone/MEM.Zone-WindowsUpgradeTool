@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Platform;
 
@@ -26,6 +28,8 @@ namespace WindowsUpgradeTool.Flows
         internal static bool Started { get; private set; }
         /// <summary>The device's upgrade is staged and waits for its restart (its 3010 isn't the repair's).</summary>
         internal static bool Staged { get; private set; }
+        /// <summary>The device finished an update or enablement step (FinishOnly / Fast lane) and waits for a restart to finish updates.</summary>
+        internal static bool FinishRestartPending { get; private set; }
         /// <summary>Only following the device through its restarts: nothing here is left to finish, so the window may close.</summary>
         internal static bool FollowingOnly { get; private set; }
         /// <summary>The exit code the device's run reported (exit.txt); null when it reported none.</summary>
@@ -49,7 +53,7 @@ namespace WindowsUpgradeTool.Flows
 
         private static void ResetState(string computer, string account)
         {
-            LostContact = Started = Staged = FollowingOnly = false;
+            LostContact = Started = Staged = FinishRestartPending = FollowingOnly = false;
             NeedsRestart = RestartForRepairs = RestartResumes = RestartSent = false;
             DeviceExitCode = null;
             NotReached = Waiting = null;
@@ -57,8 +61,13 @@ namespace WindowsUpgradeTool.Flows
             RestartAccount = account;
         }
 
+        internal static bool NeedsIso(Options o) =>
+            o.Command == Command.Check || o.Command == Command.Scan || o.Command == Command.Upgrade
+            || (o.Command == Command.Esu && !string.IsNullOrWhiteSpace(o.Iso));
+
         public static int Run(Options o, Logger log)
         {
+            if (o.Command == Command.RemoteRestart) return Restart(o, log);
             ResetState(RemoteRun.Computer(o.Computer), o.RemoteUser);
             // The device's logs are copied into this computer's ProgramData\WindowsUpgradeTool, which only administrators write.
             if (!SystemProbe.IsAdmin())
@@ -92,7 +101,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("Following a remote run needs an elevated prompt here.");
                 return ExitCode.Blocked;
             }
-            return RemoteHost.As(o.RemoteUser, o.RemotePassword, () => WatchThere(RemoteRun.Computer(o.Computer), o.ResultShare, log));
+            return RemoteHost.As(o.RemoteUser, o.RemotePassword, () => WatchThere(RemoteRun.Computer(o.Computer), o.RemoteUser, o.ResultShare, log));
         }
 
         /// <summary>Restarts a remote device through the tool (with SYSTEM service fallback) and follows it if an upgrade is underway.</summary>
@@ -139,13 +148,14 @@ namespace WindowsUpgradeTool.Flows
             var shareRemote = Path.Combine(shareWork, RemoteRun.Folder);
             var copies = Places(o.ResultShare);
             bool staged = UpgradeStaged(shareWork);
+            bool finishPending = !staged && IsFinishRestartPending(shareWork);
             bool underway = Underway(shareWork);
             bool resuming = Resuming(shareWork);
-            bool repairs = !staged;
+            bool repairs = !staged && !finishPending;
             int minutes = RestartWarningSeconds / 60;
             try
             {
-                TriggerRestart(computer, deviceWork, shareRemote, RestartWarningSeconds, RestartMessage(minutes, repairs), log);
+                TriggerRestart(computer, deviceWork, shareRemote, RestartWarningSeconds, RestartMessage(minutes, repairs, finishPending), log);
             }
             catch (ToolException ex)
             {
@@ -164,10 +174,11 @@ namespace WindowsUpgradeTool.Flows
             if (underway)
             {
                 Staged = staged;
+                FinishRestartPending = finishPending;
                 Pending.Change(p => { if (p.Find(computer) == null) p.Add(computer, o.RemoteUser, DateTime.UtcNow); });
                 if (!Ui.Interactive) return ExitCode.Ok;
-                int code = FollowFinish(computer, shareWork, copies, log, replayFromStart: true);
-                if (Waiting == null) Pending.Change(p => p.Remove(computer));
+                int code = FollowFinish(computer, shareWork, copies, log, replayFromStart: true, out bool finishGathered);
+                if (Waiting == null && finishGathered) Pending.Change(p => p.Remove(computer));
                 return code;
             }
             if (resuming)
@@ -195,13 +206,13 @@ namespace WindowsUpgradeTool.Flows
             return ExitOf(dir, log);
         }
 
-        private static int WatchThere(string computer, string resultShare, Logger log)
+        private static int WatchThere(string computer, string remoteUser, string resultShare, Logger log)
         {
             var before = new[] { RemoteRun.ReachStep };
             log.Plan(before.Concat(new[] { RemoteRun.RunStep, CollectStep }).ToList());
             log.Step(RemoteRun.ReachStep);
             bool upgrading = Pending.Read().Find(computer) != null || Results.RestartLikely(resultShare, computer.Split('.')[0]);
-            var windows = WaitForDevice(computer, upgrading, log, out int notReached);
+            var windows = WaitForDevice(computer, remoteUser, upgrading, log, out int notReached);
             if (windows == null) return notReached;
             var drive = windows.Substring(0, 1);
             Started = true;
@@ -212,7 +223,20 @@ namespace WindowsUpgradeTool.Flows
             var copies = Places(resultShare);
             if (!File.Exists(output))
                 return WatchLocal(computer, deviceWork, shareWork, shareRemote, copies, log);
-            return FollowRemoteRun(computer, deviceWork, shareWork, shareRemote, copies, before, yes: false, noRestart: false, log);
+            if (!RunActive(computer))
+            {
+                var remoteWriteUtc = File.GetLastWriteTimeUtc(output);
+                var toolLog = Path.Combine(shareWork, "Logs", "WindowsUpgradeTool.log");
+                var readinessPath = Path.Combine(shareWork, Path.GetFileName(Paths.Readiness));
+                var resultPath = Path.Combine(shareWork, Path.GetFileName(Paths.Result));
+                bool localNewer = (File.Exists(readinessPath) && File.GetLastWriteTimeUtc(readinessPath) > remoteWriteUtc.AddSeconds(5))
+                    || (File.Exists(resultPath) && File.GetLastWriteTimeUtc(resultPath) > remoteWriteUtc.AddSeconds(5))
+                    || (File.Exists(toolLog) && LastRunHeaderUtc(toolLog) > remoteWriteUtc.AddSeconds(5))
+                    || Underway(shareWork);
+                if (localNewer)
+                    return WatchLocal(computer, deviceWork, shareWork, shareRemote, copies, log);
+            }
+            return FollowRemoteRun(computer, deviceWork, shareWork, shareRemote, copies, before, yes: false, noRestart: false, log, ownsService: false);
         }
 
         private static int WatchLocal(string computer, string deviceWork, string shareWork, string shareRemote, IList<string> copies, Logger log)
@@ -222,6 +246,7 @@ namespace WindowsUpgradeTool.Flows
             bool sawUnderway = false;
             DateTime logWriteUtc = DateTime.MinValue;
             string lastError = null;
+            DateTime? lastErrorTime = null;
             if (hasToolLog)
             {
                 var state = DeviceState(shareWork);
@@ -230,8 +255,8 @@ namespace WindowsUpgradeTool.Flows
                 var offset = FindLastRun(toolLog, sinceLocal, out bool runFinished, out logWriteUtc);
                 var pending = new StringBuilder();
                 log.Step(RemoteRun.RunStep);
-                offset = TailToolLog(toolLog, offset, pending, log, prefixStep: null, out bool sawEnd, out var err);
-                if (err != null) lastError = err;
+                offset = TailToolLog(toolLog, offset, pending, log, prefixStep: null, out bool sawEnd, out var err, out var errTime);
+                if (err != null) { lastError = err; lastErrorTime = errTime; }
                 bool active = !runFinished && !sawEnd && (DateTime.UtcNow - logWriteUtc < TimeSpan.FromMinutes(30) || sawUnderway);
                 if (active)
                 {
@@ -247,8 +272,8 @@ namespace WindowsUpgradeTool.Flows
                         try
                         {
                             if (!Directory.Exists(shareWork)) throw new IOException($"{shareWork} can't be reached.");
-                            offset = TailToolLog(toolLog, offset, pending, log, prefixStep: null, out bool endedNow, out err);
-                            if (err != null) lastError = err;
+                            offset = TailToolLog(toolLog, offset, pending, log, prefixStep: null, out bool endedNow, out err, out errTime);
+                            if (err != null) { lastError = err; lastErrorTime = errTime; }
                             lastContact = DateTime.UtcNow;
                             if (Underway(shareWork)) sawUnderway = true;
                             if (endedNow) break;
@@ -292,11 +317,15 @@ namespace WindowsUpgradeTool.Flows
             var latestRecordUtc = DateTime.MinValue;
             if (hasResult) latestRecordUtc = File.GetLastWriteTimeUtc(resultPath);
             if (hasReadiness && File.GetLastWriteTimeUtc(readinessPath) > latestRecordUtc) latestRecordUtc = File.GetLastWriteTimeUtc(readinessPath);
-            // A newer local run that failed before writing result.json/readiness.json (e.g. ESU blocked by a pending restart).
-            if (hasToolLog && lastError != null && logWriteUtc > latestRecordUtc.AddSeconds(5))
+            // Compare the error line's own timestamp (not raw log LastWriteTimeUtc, which QuietLog() appends bump).
+            bool errorIsNewer = lastError != null
+                && (latestRecordUtc == DateTime.MinValue
+                    || (lastErrorTime.HasValue && DateTime.SpecifyKind(lastErrorTime.Value, DateTimeKind.Local).ToUniversalTime() > latestRecordUtc.AddSeconds(5)));
+            if (hasToolLog && errorIsNewer)
             {
                 log.Step(CollectStep);
-                Gather(computer, shareWork, copies, log);
+                if (Gather(computer, shareWork, copies, log)) Pending.Change(p => p.Remove(computer));
+                else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
                 bool pendingRestart = lastError.IndexOf("restart is pending", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (pendingRestart)
                 {
@@ -311,8 +340,8 @@ namespace WindowsUpgradeTool.Flows
             if (hasResult && (!hasReadiness || File.GetLastWriteTimeUtc(resultPath) >= File.GetLastWriteTimeUtc(readinessPath)))
             {
                 log.Step(CollectStep);
-                Gather(computer, shareWork, copies, log);
-                Pending.Change(p => p.Remove(computer));
+                if (Gather(computer, shareWork, copies, log)) Pending.Change(p => p.Remove(computer));
+                else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
                 int ended = Ended(computer, shareWork, log);
                 DeviceExitCode = ended;
                 return ended;
@@ -320,7 +349,8 @@ namespace WindowsUpgradeTool.Flows
             if (hasReadiness)
             {
                 log.Step(CollectStep);
-                Gather(computer, shareWork, copies, log);
+                if (Gather(computer, shareWork, copies, log)) Pending.Change(p => p.Remove(computer));
+                else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
                 int ready = ReadinessEnded(computer, readinessPath, log);
                 DeviceExitCode = ready;
                 return ready;
@@ -328,7 +358,8 @@ namespace WindowsUpgradeTool.Flows
             if (hasToolLog)
             {
                 log.Step(CollectStep);
-                Gather(computer, shareWork, copies, log);
+                if (Gather(computer, shareWork, copies, log)) Pending.Change(p => p.Remove(computer));
+                else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
                 log.Warn($"Found a log on {computer}, but no finished result yet.");
                 DeviceExitCode = ExitCode.Ok;
                 return ExitCode.Ok;
@@ -339,10 +370,11 @@ namespace WindowsUpgradeTool.Flows
         }
 
         private static int FollowRemoteRun(string computer, string deviceWork, string shareWork, string shareRemote, IList<string> copies,
-            IList<string> before, bool yes, bool noRestart, Logger log)
+            IList<string> before, bool yes, bool noRestart, Logger log, bool ownsService = false, DateTime? runStartedUtc = null)
         {
             var output = Path.Combine(shareRemote, RemoteRun.OutputFile);
             var exit = Path.Combine(shareRemote, RemoteRun.ExitFile);
+            var startedUtc = runStartedUtc ?? FirstEventUtc(output) ?? DateTime.UtcNow;
             Started = true;
             log.Step(RemoteRun.RunStep);
             bool finished;
@@ -354,17 +386,20 @@ namespace WindowsUpgradeTool.Flows
                 }
                 finally
                 {
-                    service.TryRemove(log);
+                    if (ownsService) service.TryRemove(log);
                 }
             }
             LostContact = !finished;
             // Which command ran there isn't known here: losing contact is read as an upgrade's restart.
             int code = finished ? ExitOf(shareRemote, log) : Lost(Command.Upgrade, log);
+            var endState = finished ? DeviceState(shareWork) : null;
+            if (endState != null && !endState.Terminal && endState.Waiting != null) Waiting = endState.Waiting;
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
+            FinishRestartPending = finished && code == ExitCode.RestartRequired && !Staged && IsFinishRestartPending(shareWork);
             if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             bool copied = finished && Gather(computer, shareWork, copies, log);
             if (copied) ReleaseRestart(shareRemote);
-            bool resuming = finished && !Staged && code == ExitCode.RestartRequired && Resuming(shareWork);
+            bool resuming = finished && !Staged && !FinishRestartPending && code == ExitCode.RestartRequired && Resuming(shareWork);
             if (resuming)
             {
                 Pending.Change(p =>
@@ -373,14 +408,19 @@ namespace WindowsUpgradeTool.Flows
                     p.WaitsForRestart(computer);
                 });
             }
-            if (finished && code == ExitCode.Blocked && !Staged && !Underway(shareWork) && HasRebootStop(shareWork))
+            if (finished && code == ExitCode.Blocked && !Staged && !FinishRestartPending && !Underway(shareWork) && HasRebootStop(shareWork, startedUtc))
             {
                 NeedsRestart = true;
                 RestartForRepairs = true;
                 RestartResumes = false;
             }
             if (!finished) return code;
-            if (Staged)
+            if (Waiting != null)
+            {
+                log.Warn($"{computer} is upgraded to {Targets.Name(Targets.FromStored(endState.Target), endState.TargetBuild.ToString())}. {Waiting}");
+                return ExitCode.Ok;
+            }
+            if (Staged || FinishRestartPending)
             {
                 if (noRestart)
                 {
@@ -388,24 +428,25 @@ namespace WindowsUpgradeTool.Flows
                     RestartForRepairs = false;
                     RestartResumes = false;
                 }
-                else if (!yes && Ui.Interactive && OfferRestart(computer, deviceWork, shareRemote, log))
+                else if (!yes && Ui.Interactive && OfferRestart(computer, deviceWork, shareRemote, log, repairs: false, resuming: false, finishUpdates: FinishRestartPending))
                 {
-                    code = FollowFinish(computer, shareWork, copies, log, replayFromStart: false);
-                    if (Waiting == null) Pending.Change(p => p.Remove(computer));
+                    code = FollowFinish(computer, shareWork, copies, log, replayFromStart: false, out bool finishGathered);
+                    if (Waiting == null && finishGathered) Pending.Change(p => p.Remove(computer));
                 }
             }
             else if (Underway(shareWork) && Ui.Interactive)
             {
                 // Already past its restart: on through the restarts to the end of its updates and activation.
-                code = FollowFinish(computer, shareWork, copies, log, replayFromStart: true);
-                if (Waiting == null) Pending.Change(p => p.Remove(computer));
+                code = FollowFinish(computer, shareWork, copies, log, replayFromStart: true, out bool finishGathered);
+                if (Waiting == null && finishGathered) Pending.Change(p => p.Remove(computer));
             }
             else if (code == ExitCode.RestartRequired && !Underway(shareWork))
             {
                 if (FinishedResultSupersedesExit(shareWork, exit, resuming))
                 {
                     code = Ended(computer, shareWork, log);
-                    Pending.Change(p => p.Remove(computer));
+                    if (copied) Pending.Change(p => p.Remove(computer));
+                    else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
                 }
                 else if (noRestart)
                 {
@@ -421,7 +462,8 @@ namespace WindowsUpgradeTool.Flows
             else if (!Underway(shareWork) && !resuming)
             {
                 if (ResultNewerThanExit(shareWork, exit)) code = Ended(computer, shareWork, log);
-                Pending.Change(p => p.Remove(computer));
+                if (copied) Pending.Change(p => p.Remove(computer));
+                else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
             }
             return code;
         }
@@ -431,8 +473,17 @@ namespace WindowsUpgradeTool.Flows
         {
             Started = true;
             Pending.Change(p => { if (p.Find(computer) == null) p.Add(computer, RestartAccount, DateTime.UtcNow); });
+            var state = DeviceState(shareWork);
+            if (state != null && !state.Terminal && state.Waiting != null)
+            {
+                Waiting = state.Waiting;
+                Gather(computer, shareWork, copies, log);
+                log.Warn($"{computer} is upgraded to {Targets.Name(Targets.FromStored(state.Target), state.TargetBuild.ToString())}. {Waiting}");
+                return ExitCode.Ok;
+            }
             Staged = UpgradeStaged(shareWork);
-            if (Staged)
+            FinishRestartPending = !Staged && IsFinishRestartPending(shareWork);
+            if (Staged || FinishRestartPending)
             {
                 Gather(computer, shareWork, copies, log);
                 if (noRestart)
@@ -444,7 +495,8 @@ namespace WindowsUpgradeTool.Flows
                 }
                 if (!yes && Ui.Interactive)
                 {
-                    if (!OfferRestart(computer, deviceWork, shareRemote, log)) return ExitCode.RestartRequired;
+                    if (!OfferRestart(computer, deviceWork, shareRemote, log, repairs: false, resuming: false, finishUpdates: FinishRestartPending))
+                        return ExitCode.RestartRequired;
                 }
                 else
                 {
@@ -454,24 +506,25 @@ namespace WindowsUpgradeTool.Flows
             if (!Ui.Interactive)
             {
                 Gather(computer, shareWork, copies, log);
-                return Staged ? ExitCode.RestartRequired : ExitCode.Ok;
+                return (Staged || FinishRestartPending) ? ExitCode.RestartRequired : ExitCode.Ok;
             }
-            int code = FollowFinish(computer, shareWork, copies, log, replayFromStart: replayFromStart);
-            if (Waiting == null) Pending.Change(p => p.Remove(computer));
+            int code = FollowFinish(computer, shareWork, copies, log, replayFromStart: replayFromStart, out bool finishGathered);
+            if (Waiting == null && finishGathered) Pending.Change(p => p.Remove(computer));
             return code;
         }
 
         private static int RunAs(Options o, Logger log)
         {
             var computer = RemoteRun.Computer(o.Computer);
-            bool copyIso = !RemoteRun.IsShare(o.Iso);
+            bool needsIso = NeedsIso(o);
+            bool copyIso = needsIso && !RemoteRun.IsShare(o.Iso);
             // The device's own steps follow "Run on the device" once its plan arrives.
             var before = copyIso ? new[] { RemoteRun.ReachStep, RemoteRun.CopyStep } : new[] { RemoteRun.ReachStep };
             log.Plan(before.Concat(new[] { RemoteRun.RunStep, CollectStep }).ToList());
 
             log.Step(RemoteRun.ReachStep);
             // A share the device reports to itself; or a folder of this computer, which fetches from the device instead.
-            var results = o.ResultShare ?? ManifestShare(o.Iso, log) ?? o.ResultsCopyTo ?? Results.DefaultFolder;
+            var results = o.ResultShare ?? (needsIso ? ManifestShare(o.Iso, log) : null) ?? o.ResultsCopyTo ?? Results.DefaultFolder;
             bool reports = RemoteRun.IsShare(results);
             if (o.ResultShare == null && reports) o.ResultShare = results;
             var facts = ReachProbe.Look(computer, Results.RestartLikely(results, computer.Split('.')[0]), log);
@@ -491,12 +544,22 @@ namespace WindowsUpgradeTool.Flows
             if (RunActive(computer) && File.Exists(Path.Combine(shareRemote, RemoteRun.OutputFile)))
             {
                 log.Info($"A remote run is already going on {computer}; following it.");
-                return FollowRemoteRun(computer, deviceWork, shareWork, shareRemote, copies, new[] { RemoteRun.ReachStep }, o.Yes, o.NoRestart, log);
+                return FollowRemoteRun(computer, deviceWork, shareWork, shareRemote, copies, new[] { RemoteRun.ReachStep }, o.Yes, o.NoRestart, log, ownsService: false);
             }
             if (Underway(shareWork))
             {
                 log.Info($"An upgrade is already underway on {computer}; following it.");
                 return FollowUnderway(computer, deviceWork, shareWork, shareRemote, copies, o.Yes, o.NoRestart, replayFromStart: true, log);
+            }
+            if (LocalLogActive(shareWork))
+            {
+                if (Ui.Interactive)
+                {
+                    log.Info($"A local run is already active on {computer}; following its log.");
+                    return WatchLocal(computer, deviceWork, shareWork, shareRemote, copies, log);
+                }
+                log.Error($"A local run is already active on {computer}. Wait for it to end, then try again.");
+                return ExitCode.Blocked;
             }
             string deviceIso = null;
             try
@@ -504,16 +567,17 @@ namespace WindowsUpgradeTool.Flows
                 // The service runs the exe there as SYSTEM: only SYSTEM and Administrators may write it, as on this computer.
                 Fs.EnsureSecureDir(shareWork);
                 Fs.EnsureSecureDir(shareRemote);
-                // An earlier run's output would show as this one's.
-                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
-                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.OutputFile));
-                File.Copy(Paths.RunningExe, Path.Combine(shareRemote, "WindowsUpgradeTool.exe"), true);
-                BrandingFile.CopyTo(shareRemote);
+                // Copy the ISO (and verify space) BEFORE deleting the previous run's output or replacing the exe.
                 if (copyIso)
                 {
                     log.Step(RemoteRun.CopyStep);
                     deviceIso = CopyIso(o.Iso, computer, o.RemoteUser != null, Path.Combine(shareWork, "Media"), Path.Combine(deviceWork, "Media"), log);
                 }
+                // An earlier run's output would show as this one's.
+                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.ExitFile));
+                Fs.DeleteFileIfExists(Path.Combine(shareRemote, RemoteRun.OutputFile));
+                File.Copy(Paths.RunningExe, Path.Combine(shareRemote, "WindowsUpgradeTool.exe"), true);
+                BrandingFile.CopyTo(shareRemote);
             }
             catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32)
             {
@@ -527,6 +591,7 @@ namespace WindowsUpgradeTool.Flows
             log.Step(RemoteRun.RunStep);
             var args = RemoteRun.DeviceArgs(o, deviceIso);
             var binary = RemoteRun.Quote(Path.Combine(deviceWork, RemoteRun.Folder, "WindowsUpgradeTool.exe")) + " " + RemoteRun.ServiceVerb;
+            var runStartedUtc = DateTime.UtcNow;
             bool finished;
             using (var service = RemoteHost.Start(computer, binary, args))
             {
@@ -561,35 +626,49 @@ namespace WindowsUpgradeTool.Flows
                 log.Info($"A run is already active on {computer}; following its log.");
                 return WatchLocal(computer, deviceWork, shareWork, shareRemote, copies, log);
             }
+            var endState = finished ? DeviceState(shareWork) : null;
+            if (endState != null && !endState.Terminal && endState.Waiting != null) Waiting = endState.Waiting;
             // A failed run keeps the device's last step as the one that failed; its logs are still collected under it.
             if (finished && (code == ExitCode.Ok || code == ExitCode.RestartRequired)) log.Step(CollectStep);
             Staged = finished && code == ExitCode.RestartRequired && UpgradeStaged(shareWork);
+            FinishRestartPending = finished && code == ExitCode.RestartRequired && !Staged && IsFinishRestartPending(shareWork);
             bool copied = finished && Gather(computer, shareWork, copies, log);
             if (copied) ReleaseRestart(shareRemote);
             // Refused because an earlier upgrade is still going on there: that one is still to be collected.
-            bool resuming = finished && !Staged && code == ExitCode.RestartRequired && Resuming(shareWork);
+            bool resuming = finished && !Staged && !FinishRestartPending && code == ExitCode.RestartRequired && Resuming(shareWork);
             if (resuming) Pending.Change(p => p.WaitsForRestart(computer));
-            else if (finished && !Underway(shareWork)) Pending.Change(p => p.Remove(computer));
-            if (finished && code == ExitCode.Blocked && !Staged && !Underway(shareWork) && HasRebootStop(shareWork))
+            else if (finished && !Underway(shareWork))
+            {
+                if (copied) Pending.Change(p => p.Remove(computer));
+                else log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
+            }
+            if (finished && code == ExitCode.Blocked && !Staged && !FinishRestartPending && !Underway(shareWork) && HasRebootStop(shareWork, runStartedUtc))
             {
                 NeedsRestart = true;
                 RestartForRepairs = true;
                 RestartResumes = false;
             }
+            if (Waiting != null)
+            {
+                log.Warn($"{computer} is upgraded to {Targets.Name(Targets.FromStored(endState.Target), endState.TargetBuild.ToString())}. {Waiting}");
+                return ExitCode.Ok;
+            }
             // /Yes (or a script) leaves the restart to the device's own policy: at once, now that its logs are here.
-            if ((Staged || resuming) && copied && o.Yes && !o.NoRestart) RestartByPolicy(computer, binary, resuming ? "resume" : "finish", log);
-            if (Staged && o.NoRestart)
+            if ((Staged || FinishRestartPending || resuming) && copied && o.Yes && !o.NoRestart)
+                RestartByPolicy(computer, binary, resuming ? "resume" : "finish", log);
+            if ((Staged || FinishRestartPending) && o.NoRestart)
             {
                 NeedsRestart = true;
                 RestartForRepairs = false;
                 RestartResumes = false;
             }
             bool restarted = false;
-            if (Staged && !o.NoRestart && !o.Yes && Ui.Interactive) restarted = OfferRestart(computer, deviceWork, shareRemote, log);
+            if ((Staged || FinishRestartPending) && !o.NoRestart && !o.Yes && Ui.Interactive)
+                restarted = OfferRestart(computer, deviceWork, shareRemote, log, repairs: false, resuming: false, finishUpdates: FinishRestartPending);
             // The repairs before Setup asked for a restart: nothing is staged, and the device goes on with the run after it.
-            else if (finished && code == ExitCode.RestartRequired && !Staged && !o.NoRestart && !o.Yes && Ui.Interactive)
+            else if (finished && code == ExitCode.RestartRequired && !Staged && !FinishRestartPending && !o.NoRestart && !o.Yes && Ui.Interactive)
                 OfferRestart(computer, deviceWork, shareRemote, log, repairs: true, resuming: resuming);
-            else if (finished && code == ExitCode.RestartRequired && !Staged && o.NoRestart)
+            else if (finished && code == ExitCode.RestartRequired && !Staged && !FinishRestartPending && o.NoRestart)
             {
                 NeedsRestart = true;
                 RestartForRepairs = true;
@@ -597,8 +676,8 @@ namespace WindowsUpgradeTool.Flows
             }
             if (restarted)
             {
-                code = FollowFinish(computer, shareWork, copies, log, replayFromStart: false);
-                if (Waiting == null) Pending.Change(p => p.Remove(computer));
+                code = FollowFinish(computer, shareWork, copies, log, replayFromStart: false, out bool finishGathered);
+                if (Waiting == null && finishGathered) Pending.Change(p => p.Remove(computer));
             }
             return code;
         }
@@ -702,7 +781,11 @@ namespace WindowsUpgradeTool.Flows
                 Pending.Change(p => p.Seen(device.Computer, null, DateTime.UtcNow));
                 return false;
             }
-            Gather(device.Computer, shareWork, Places(place), log, quiet: true);
+            if (!Gather(device.Computer, shareWork, Places(place), log, quiet: true))
+            {
+                log.Warn($"{device.Computer}: couldn't collect all logs yet; leaving it in pending devices to retry.");
+                return false;
+            }
             Pending.Change(p => p.Remove(device.Computer));
             return true;
         }
@@ -710,6 +793,217 @@ namespace WindowsUpgradeTool.Flows
         private static bool RunActive(string computer)
         {
             using (var service = RemoteServiceControl.Attach(computer)) return !service.Stopped();
+        }
+
+        private static bool SafeRunActive(string computer)
+        {
+            try
+            {
+                return RunActive(computer);
+            }
+            catch (ToolException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Probes a remote device's connectivity, admin share, OS version, free space, restart/run/cleanup/result state without leaving stale connections.</summary>
+        public static RemoteProbeResult ProbeDevice(string computer, string remoteUser, string remotePassword, Logger log)
+        {
+            var clean = RemoteRun.Computer(computer) ?? (computer ?? "").Trim();
+            var result = new RemoteProbeResult { Computer = clean };
+            if (string.IsNullOrEmpty(clean) || RemoteRun.Computer(clean) == null)
+            {
+                result.Error = $"'{computer}' isn't a computer name.";
+                result.Detail = result.Error;
+                return result;
+            }
+            try
+            {
+                return RemoteHost.As(remoteUser, remotePassword, () =>
+                {
+                    var facts = ReachProbe.Look(clean, restartExpected: false, log, signIn: true);
+                    var reach = RemoteReach.Of(facts);
+                    if (reach != Reach.Ready)
+                    {
+                        result.Reachable = false;
+                        result.AccessDenied = reach == Reach.AccessDenied;
+                        result.Offline = reach == Reach.NameNotFound || reach == Reach.NoAnswer || reach == Reach.Restarting;
+                        result.PendingRestart = reach == Reach.Restarting;
+                        result.Error = RemoteReach.Words(clean, reach, facts.Error, remoteUser);
+                        result.Detail = RemoteReach.Title(clean, reach, facts.Error);
+                        return result;
+                    }
+                    result.Reachable = true;
+                    string windows;
+                    try { windows = RemoteHost.WindowsFolder(clean); }
+                    catch (ToolException ex)
+                    {
+                        result.Error = ex.Message;
+                        result.Detail = ex.Message;
+                        return result;
+                    }
+                    var drive = windows.Substring(0, 1);
+                    var shareRoot = $@"\\{clean}\{drive}$\";
+                    var shareWork = $@"\\{clean}\{drive}$\ProgramData\WindowsUpgradeTool";
+                    try
+                    {
+                        long free = RemoteHost.FreeBytes(clean, shareRoot);
+                        result.FreeSpaceGb = Math.Round(free / (double)Thresholds.GiB, 1);
+                    }
+                    catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        log.Detail($"{clean}: free space unavailable ({ex.Message})");
+                    }
+
+                    bool serviceRunning = SafeRunActive(clean);
+                    var state = DeviceState(shareWork);
+                    bool resuming = Resuming(shareWork);
+                    bool stagedRestart = state != null && !state.Terminal && (UpgradeStaged(shareWork) || IsFinishRestartPending(shareWork));
+                    var readiness = ReadReadiness(Path.Combine(shareWork, Path.GetFileName(Paths.Readiness)));
+                    bool readinessReboot = HasRebootStop(readiness);
+                    result.ActiveRun = serviceRunning || (state != null && !state.Terminal && !stagedRestart && state.Waiting == null);
+                    result.PendingRestart = resuming || stagedRestart || readinessReboot;
+
+                    var res = ReadUpgradeResult(Path.Combine(shareWork, Path.GetFileName(Paths.Result)));
+                    if (res != null)
+                    {
+                        result.IsCompleted = string.Equals(res.Outcome, "Success", StringComparison.OrdinalIgnoreCase);
+                        result.HasFailedResult = string.Equals(res.Outcome, "Failed", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(res.Outcome, "Partial", StringComparison.OrdinalIgnoreCase);
+                    }
+
+                    result.HasCleanupItems = HasDirectory(Path.Combine(shareRoot, "Windows.old"))
+                        || HasAnyEntries(Path.Combine(shareWork, "Media"))
+                        || HasAnyEntries(Path.Combine(shareWork, "EsuDownload"));
+
+                    result.OsDescription = ReadRemoteOsDescription(clean, res, readiness, log);
+
+                    var notes = new List<string>();
+                    if (result.ActiveRun) notes.Add("Run active");
+                    if (result.PendingRestart) notes.Add("Restart pending");
+                    if (result.HasCleanupItems) notes.Add("Cleanup available");
+                    if (result.HasFailedResult) notes.Add(string.Equals(res?.Outcome, "Partial", StringComparison.OrdinalIgnoreCase) ? "Partial" : "Last run failed");
+                    else if (result.IsCompleted) notes.Add("Completed");
+                    if (notes.Count == 0 && result.FreeSpaceGb > 0) notes.Add($"{result.FreeSpaceGb:0.#} GB free");
+                    result.Detail = notes.Count > 0 ? string.Join(" · ", notes) : "Ready";
+                    return result;
+                });
+            }
+            catch (Exception ex) when (ex is ToolException || ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
+            {
+                result.Reachable = false;
+                result.Error = ex.Message;
+                result.Detail = ex.Message;
+                return result;
+            }
+        }
+
+        /// <summary>Collects WindowsUpgradeTool.log, Logs\, result.json, readiness.json and state.json from a remote device into resultsRoot\&lt;computer&gt; (plus Results.DefaultFolder).</summary>
+        public static int CollectLogsOnly(string computer, string remoteUser, string remotePassword, string resultsRoot, Logger log)
+        {
+            var clean = RemoteRun.Computer(computer);
+            if (clean == null)
+            {
+                log.Error("Enter a valid computer name.");
+                return ExitCode.Usage;
+            }
+            ResetState(clean, remoteUser);
+            if (!SystemProbe.IsAdmin())
+            {
+                log.Error("Collecting logs from a remote device needs an elevated prompt here.");
+                return ExitCode.Blocked;
+            }
+            if (remoteUser != null && remotePassword == null)
+            {
+                if (!Ui.Interactive)
+                {
+                    log.Error($"Type the password for {remoteUser}: run it in a console, or from the window.");
+                    return ExitCode.Blocked;
+                }
+                remotePassword = Ui.ReadSecret($"Password for {remoteUser}: ");
+            }
+            var places = Places(resultsRoot ?? Results.DefaultFolder);
+            return RemoteHost.As(remoteUser, remotePassword, () =>
+            {
+                log.Plan(new[] { RemoteRun.ReachStep, CollectStep });
+                log.Step(RemoteRun.ReachStep);
+                var facts = ReachProbe.Look(clean, restartExpected: false, log);
+                var reach = RemoteReach.Of(facts);
+                if (reach != Reach.Ready) return Unreached(clean, reach, facts.Error, remoteUser, log);
+                var windows = RemoteHost.WindowsFolder(clean);
+                var drive = windows.Substring(0, 1);
+                var shareWork = $@"\\{clean}\{drive}$\ProgramData\WindowsUpgradeTool";
+                Started = true;
+                if (!Directory.Exists(shareWork))
+                {
+                    log.Warn($"{clean}: no WindowsUpgradeTool folder found ({shareWork}).");
+                    return ExitCode.Ok;
+                }
+                log.Step(CollectStep);
+                bool copied = Gather(clean, shareWork, places, log, quiet: false);
+                if (!copied)
+                {
+                    log.Warn($"{clean}: couldn't copy all logs.");
+                    return ExitCode.Error;
+                }
+                log.Success($"{clean}: logs collected.");
+                return ExitCode.Ok;
+            });
+        }
+
+        private static bool HasDirectory(string path)
+        {
+            try { return Directory.Exists(path); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
+        private static bool HasAnyEntries(string path)
+        {
+            try { return Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any(); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
+        private static UpgradeResult ReadUpgradeResult(string path)
+        {
+            try
+            {
+                return File.Exists(path) ? Json.ReadFile<UpgradeResult>(path) : null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                return null;
+            }
+        }
+
+        private static string ReadRemoteOsDescription(string computer, UpgradeResult result, ReadinessResult readiness, Logger log)
+        {
+            try
+            {
+                using (var hklm = RegistryKey.OpenRemoteBaseKey(RegistryHive.LocalMachine, computer, RegistryView.Registry64))
+                using (var cv = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    if (cv != null)
+                    {
+                        var product = cv.GetValue("ProductName") as string;
+                        var version = (cv.GetValue("DisplayVersion") as string) ?? (cv.GetValue("ReleaseId") as string);
+                        var build = cv.GetValue("CurrentBuild") as string;
+                        var ubr = cv.GetValue("UBR");
+                        var fullBuild = string.IsNullOrEmpty(build) ? null : ubr != null ? $"{build}.{ubr}" : build;
+                        var parts = new[] { product, version, fullBuild != null ? $"({fullBuild})" : null }.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+                        if (parts.Count > 0) return string.Join(" ", parts);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException || ex is ArgumentException)
+            {
+                log.Detail($"{computer}: remote registry unavailable ({ex.Message})");
+            }
+            if (!string.IsNullOrWhiteSpace(result?.FinalBuild))
+                return string.Join(" ", new[] { result.TargetEdition, result.FinalBuild }.Where(p => !string.IsNullOrWhiteSpace(p)));
+            if (!string.IsNullOrWhiteSpace(readiness?.SourceBuild))
+                return string.Join(" ", new[] { readiness.SourceEdition, readiness.SourceBuild }.Where(p => !string.IsNullOrWhiteSpace(p)));
+            return null;
         }
 
         private static int Unreached(string computer, Reach reach, int error, string account, Logger log)
@@ -955,8 +1249,30 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        /// <summary>The device's upgrade is prepared and waits for its restart: its state.json says so, and Setup hasn't finished.</summary>
-        private static bool UpgradeStaged(string shareWork) => DeviceState(shareWork) is FinishState state && !state.Terminal && !state.SetupCompleted;
+        /// <summary>The device's ISO upgrade is prepared and waits for its restart: its state.json says so, and Setup hasn't finished.</summary>
+        private static bool UpgradeStaged(string shareWork) =>
+            DeviceState(shareWork) is FinishState state && !state.Terminal && !state.SetupCompleted
+            && string.Equals(state.Lane, nameof(Lane.Iso), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The device finished an update or enablement step (FinishOnly / Fast lane) and waits for a restart to finish updates.</summary>
+        private static bool IsFinishRestartPending(string shareWork) =>
+            DeviceState(shareWork) is FinishState state && !state.Terminal
+            && (string.Equals(state.Lane, nameof(Lane.FinishOnly), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(state.Lane, nameof(Lane.Fast), StringComparison.OrdinalIgnoreCase));
+
+        private static bool LocalLogActive(string shareWork)
+        {
+            var toolLog = Path.Combine(shareWork, "Logs", "WindowsUpgradeTool.log");
+            if (!File.Exists(toolLog)) return false;
+            if (LastRunHeaderUtc(toolLog) == DateTime.MinValue) return false;
+            FindLastRun(toolLog, null, out bool runFinished, out var logWriteUtc);
+            if (runFinished || logWriteUtc == DateTime.MinValue || DateTime.UtcNow - logWriteUtc >= TimeSpan.FromMinutes(15)) return false;
+            var resultPath = Path.Combine(shareWork, Path.GetFileName(Paths.Result));
+            var readinessPath = Path.Combine(shareWork, Path.GetFileName(Paths.Readiness));
+            if (File.Exists(resultPath) && File.GetLastWriteTimeUtc(resultPath) > logWriteUtc.AddSeconds(-5)) return false;
+            if (File.Exists(readinessPath) && File.GetLastWriteTimeUtc(readinessPath) > logWriteUtc.AddSeconds(-5)) return false;
+            return true;
+        }
 
         /// <summary>The device's upgrade hasn't ended: staged, restarting, or installing updates and activating.</summary>
         private static bool Underway(string shareWork) => DeviceState(shareWork) is FinishState state && !state.Terminal;
@@ -1089,8 +1405,9 @@ namespace WindowsUpgradeTool.Flows
         /// After the device's upgrade is staged: through its restarts (it's gone for a while) to the end of its updates and
         /// activation, from its own log, until its state.json says it ended. Stopping only stops following.
         /// </summary>
-        private static int FollowFinish(string computer, string shareWork, IList<string> places, Logger log, bool replayFromStart = false)
+        private static int FollowFinish(string computer, string shareWork, IList<string> places, Logger log, bool replayFromStart, out bool gathered)
         {
+            gathered = false;
             FollowingOnly = true;
             var toolLog = Path.Combine(shareWork, "Logs", "WindowsUpgradeTool.log");
             long offset = 0;
@@ -1150,7 +1467,8 @@ namespace WindowsUpgradeTool.Flows
                     if (state == null || state.Terminal)
                     {
                         // Again, now that it's done: the first copy was made before the restarts.
-                        Gather(computer, shareWork, places, log);
+                        gathered = Gather(computer, shareWork, places, log);
+                        if (!gathered) log.Warn($"Leaving {computer} in progress because its logs couldn't be collected yet.");
                         return Ended(computer, shareWork, log);
                     }
                 }
@@ -1177,12 +1495,13 @@ namespace WindowsUpgradeTool.Flows
 
         /// <summary>The device's own log lines since <paramref name="offset"/>, shown as its steps, plan and messages, with their times.</summary>
         private static long TailToolLog(string file, long offset, StringBuilder pending, Logger log, string prefixStep = RestartStep) =>
-            TailToolLog(file, offset, pending, log, prefixStep, out _, out _);
+            TailToolLog(file, offset, pending, log, prefixStep, out _, out _, out _);
 
-        private static long TailToolLog(string file, long offset, StringBuilder pending, Logger log, string prefixStep, out bool sawEnd, out string lastError)
+        private static long TailToolLog(string file, long offset, StringBuilder pending, Logger log, string prefixStep, out bool sawEnd, out string lastError, out DateTime? lastErrorTime)
         {
             sawEnd = false;
             lastError = null;
+            lastErrorTime = null;
             if (!File.Exists(file)) return offset;
             using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
@@ -1201,8 +1520,12 @@ namespace WindowsUpgradeTool.Flows
             foreach (var raw in text.Substring(0, end).Split('\n'))
             {
                 var line = raw.TrimEnd('\r');
-                if (line.IndexOf(LogLines.RunEndMarker, StringComparison.Ordinal) >= 0) sawEnd = true;
-                if (!LogLines.ToolLine(line, out var time, out var level, out var message)) continue;
+                bool hitEnd = line.IndexOf(LogLines.RunEndMarker, StringComparison.Ordinal) >= 0;
+                if (!LogLines.ToolLine(line, out var time, out var level, out var message))
+                {
+                    if (hitEnd) sawEnd = true;
+                    continue;
+                }
                 using (time is DateTime at ? log.Dated(at) : null)
                 {
                     switch (level)
@@ -1214,14 +1537,64 @@ namespace WindowsUpgradeTool.Flows
                         case "STEP": log.Step(message); break;
                         case "WARN": log.Warn(message); break;
                         case "ERROR":
-                            lastError = message;
+                            // Ignore lines appended after the run ended (e.g., QuietLog()).
+                            if (!sawEnd)
+                            {
+                                lastError = message;
+                                lastErrorTime = time;
+                            }
                             log.Error(message);
                             break;
                         case "INFO": log.Info(message); break;
                     }
                 }
+                if (hitEnd) sawEnd = true;
             }
             return offset;
+        }
+
+        private static DateTime LastRunHeaderUtc(string file)
+        {
+            try
+            {
+                long offset = FindLastRun(file, null, out _, out _);
+                using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (offset < 0 || offset >= stream.Length) return DateTime.MinValue;
+                    stream.Seek(offset, SeekOrigin.Begin);
+                    using (var reader = new StreamReader(stream, Encoding.UTF8))
+                    {
+                        var line = reader.ReadLine();
+                        if (line != null && line.IndexOf(LogLines.RunHeaderMarker, StringComparison.Ordinal) >= 0
+                            && LogLines.ToolLine(line, out var time, out _, out _) && time.HasValue)
+                            return DateTime.SpecifyKind(time.Value, DateTimeKind.Local).ToUniversalTime();
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+            }
+            return DateTime.MinValue;
+        }
+
+        private static DateTime? FirstEventUtc(string outputPath)
+        {
+            try
+            {
+                if (!File.Exists(outputPath)) return null;
+                using (var stream = new FileStream(outputPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    var line = reader.ReadLine();
+                    var e = RemoteEvents.Parse(line);
+                    if (e?.Utc != null && DateTimeOffset.TryParse(e.Utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+                        return parsed.UtcDateTime;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+            }
+            return null;
         }
 
         private static long FindLastRun(string file, DateTime? sinceLocal, out bool finished, out DateTime lastWriteUtc)
@@ -1284,8 +1657,13 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        private static bool HasRebootStop(string shareWork) =>
-            HasRebootStop(ReadReadiness(Path.Combine(shareWork, Path.GetFileName(Paths.Readiness))));
+        private static bool HasRebootStop(string shareWork, DateTime runStartedUtc)
+        {
+            var readinessPath = Path.Combine(shareWork, Path.GetFileName(Paths.Readiness));
+            if (!File.Exists(readinessPath)) return false;
+            if (File.GetLastWriteTimeUtc(readinessPath) < runStartedUtc.AddSeconds(-5)) return false;
+            return HasRebootStop(ReadReadiness(readinessPath));
+        }
 
         private static bool HasRebootStop(ReadinessResult readiness) =>
             readiness?.Checks?.Any(c => string.Equals(c?.Id, "reboot", StringComparison.OrdinalIgnoreCase)
@@ -1361,10 +1739,12 @@ namespace WindowsUpgradeTool.Flows
             return ExitCode.Ok;
         }
 
-        private static string RestartMessage(int minutes, bool repairs) =>
-            $"{Branding.Current.Sender}: " + (repairs
-                ? $"This PC restarts in {minutes} minutes to finish repairs before the Windows upgrade. Save your work now. {RestartWords.RepairsTake}"
-                : $"This PC restarts in {minutes} minutes to continue the Windows upgrade. Save your work now. {RestartWords.UpgradeTakes}") + Branding.Current.ContactLine();
+        private static string RestartMessage(int minutes, bool repairs, bool finishUpdates = false) =>
+            $"{Branding.Current.Sender}: " + (finishUpdates
+                ? $"This PC restarts in {minutes} minutes to finish installing Windows updates. Save your work now. {RestartWords.UpgradeTakes}"
+                : repairs
+                    ? $"This PC restarts in {minutes} minutes to finish repairs before the Windows upgrade. Save your work now. {RestartWords.RepairsTake}"
+                    : $"This PC restarts in {minutes} minutes to continue the Windows upgrade. Save your work now. {RestartWords.UpgradeTakes}") + Branding.Current.ContactLine();
 
         /// <summary>Tries a direct remote restart first; falls back to running shutdown.exe as SYSTEM via the remote service.</summary>
         private static void TriggerRestart(string computer, string deviceWork, string shareRemote, int seconds, string message, Logger log)
@@ -1491,16 +1871,20 @@ namespace WindowsUpgradeTool.Flows
         /// </summary>
         /// <param name="repairs">The repairs before Setup asked for it: nothing is staged.</param>
         /// <param name="resuming">The device goes on with the run by itself after the restart; otherwise it's started again from here.</param>
-        private static bool OfferRestart(string computer, string deviceWork, string shareRemote, Logger log, bool repairs = false, bool resuming = false)
+        /// <param name="finishUpdates">An update or enablement step finished and needs a restart to complete.</param>
+        private static bool OfferRestart(string computer, string deviceWork, string shareRemote, Logger log, bool repairs = false, bool resuming = false, bool finishUpdates = false)
         {
             int minutes = RestartWarningSeconds / 60;
             var later = resuming ? "Otherwise the device restarts automatically when no user is signed in (checked hourly), then goes on."
                 : repairs ? "Otherwise restart it yourself, then start the upgrade again."
                 : "Otherwise the device restarts automatically when no user is signed in (checked hourly).";
+            var lead = finishUpdates ? "Waiting for restart to finish updates."
+                : repairs ? "Its repairs need a restart before the upgrade."
+                : "Setup is ready there.";
             if (!Ui.Confirm($"Restart {computer} now?",
-                    (repairs ? "Its repairs need a restart before the upgrade." : "Setup is ready there.") +
+                    lead +
                     $" Signed-in users get {minutes} minutes to save their work before the restart" +
-                    (resuming ? "; the device goes on by itself after it. " : repairs ? "; start the upgrade again after it. " : " and the upgrade continues. ") + later))
+                    (resuming ? "; the device goes on by itself after it. " : repairs ? "; start the upgrade again after it. " : finishUpdates ? " and the updates finish afterwards. " : " and the upgrade continues. ") + later))
             {
                 NeedsRestart = true;
                 RestartForRepairs = repairs;
@@ -1510,7 +1894,7 @@ namespace WindowsUpgradeTool.Flows
             }
             try
             {
-                TriggerRestart(computer, deviceWork, shareRemote, RestartWarningSeconds, RestartMessage(minutes, repairs), log);
+                TriggerRestart(computer, deviceWork, shareRemote, RestartWarningSeconds, RestartMessage(minutes, repairs, finishUpdates), log);
                 NeedsRestart = false;
                 RestartSent = true;
                 RestartForRepairs = repairs;
@@ -1562,7 +1946,7 @@ namespace WindowsUpgradeTool.Flows
         /// or a device that's on and stays closed.
         /// </summary>
         /// <param name="upgrading">Its upgrade is known to be going on: while Setup works it may be online without file sharing for long.</param>
-        private static string WaitForDevice(string computer, bool upgrading, Logger log, out int notReached)
+        private static string WaitForDevice(string computer, string account, bool upgrading, Logger log, out int notReached)
         {
             notReached = ExitCode.Ok;
             DateTime? gone = null, closedSince = null;
@@ -1581,7 +1965,7 @@ namespace WindowsUpgradeTool.Flows
                 bool waiting = Gone(error) && reach != Reach.NameNotFound || reach == Reach.Restarting;
                 if (!waiting || !upgrading && closedSince != null && DateTime.UtcNow - closedSince.Value > StartsWithin)
                 {
-                    notReached = Unreached(computer, reach, error, null, log);
+                    notReached = Unreached(computer, reach, error, account, log);
                     return null;
                 }
                 if (gone == null)
@@ -1615,7 +1999,7 @@ namespace WindowsUpgradeTool.Flows
             if (Directory.Exists(results))
                 foreach (var file in new DirectoryInfo(results).GetFiles("*", SearchOption.AllDirectories))
                     copies.Add(new KeyValuePair<FileInfo, string>(file, Path.Combine(local, file.Name)));
-            foreach (var name in new[] { "readiness.json", "result.json", Path.Combine(RemoteRun.Folder, RemoteRun.OutputFile) })
+            foreach (var name in new[] { "readiness.json", "result.json", "state.json", Path.Combine(RemoteRun.Folder, RemoteRun.OutputFile) })
             {
                 var file = new FileInfo(Path.Combine(shareWork, name));
                 if (file.Exists) copies.Add(new KeyValuePair<FileInfo, string>(file, Path.Combine(local, file.Name)));

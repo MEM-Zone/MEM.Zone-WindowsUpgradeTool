@@ -25,6 +25,42 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal("Windows Setup", status.Method, "method from the result's lane");
         }
 
+        public static void StatusTextUsesLaneAwareLabels()
+        {
+            Assert.True(StatusText.IsUpdateLane("FinishOnly"), "FinishOnly is update lane");
+            Assert.True(StatusText.IsUpdateLane("finishonly"), "update lane check is case-insensitive");
+            Assert.True(!StatusText.IsUpdateLane("Iso"), "Iso is upgrade lane");
+            Assert.True(!StatusText.IsUpdateLane("Fast"), "Fast is upgrade lane");
+            Assert.True(!StatusText.IsUpdateLane(null), "null lane is upgrade lane");
+
+            Assert.Equal("Update", StatusText.ActionName("FinishOnly"), "update ActionName");
+            Assert.Equal("Upgrade", StatusText.ActionName("Iso"), "Iso ActionName");
+            Assert.Equal("Upgrade", StatusText.ActionName("Fast"), "Fast ActionName");
+
+            Assert.Equal("Updated from", StatusText.FromLabel("FinishOnly"), "update FromLabel");
+            Assert.Equal("Upgraded from", StatusText.FromLabel("Iso"), "Iso FromLabel");
+            Assert.Equal("Upgraded from", StatusText.FromLabel("Fast"), "Fast FromLabel");
+
+            Assert.Equal("Updated", StatusText.Label("Success", "FinishOnly"), "FinishOnly Success label");
+            Assert.Equal("Updated, not finished", StatusText.Label("Partial", "FinishOnly"), "FinishOnly Partial label");
+            Assert.Equal("Updating", StatusText.Label("InProgress", "FinishOnly"), "FinishOnly InProgress label");
+            Assert.Equal("Updating", StatusText.Label("Upgrading", "FinishOnly"), "FinishOnly Upgrading label");
+            Assert.Equal("Update failed", StatusText.Label("Failed", "FinishOnly"), "FinishOnly Failed label");
+            Assert.Equal("Ready to update", StatusText.Label("Ready", "FinishOnly"), "FinishOnly Ready label");
+            Assert.Equal("Can't update yet", StatusText.Label("Blocked", "FinishOnly"), "FinishOnly Blocked label");
+
+            Assert.Equal("Upgraded", StatusText.Label("Success", "Iso"), "Iso Success label");
+            Assert.Equal("Upgrading", StatusText.Label("InProgress", "Fast"), "Fast InProgress label");
+            Assert.Equal("Failed", StatusText.Label("Failed", "Iso"), "Iso Failed label");
+
+            Assert.Equal("Updated", StatusText.DetailTitle("Success", "FinishOnly"), "FinishOnly Success detail title");
+            Assert.Equal("Updating", StatusText.DetailTitle("Running", "FinishOnly"), "FinishOnly Running detail title");
+            Assert.Equal("Update failed", StatusText.DetailTitle("Failed", "FinishOnly"), "FinishOnly Failed detail title");
+            Assert.Equal("Upgraded", StatusText.DetailTitle("Success", "Iso"), "Iso Success detail title");
+            Assert.Equal("Upgrading", StatusText.DetailTitle("InProgress", "Fast"), "Fast InProgress detail title");
+            Assert.Equal("The upgrade failed", StatusText.DetailTitle("Failed", "Iso"), "Iso Failed detail title");
+        }
+
         public static void CheckKeepsTheLastScan()
         {
             var scan = ReadinessResult.From("PC1", "scan", Evaluate(Device(), Media()), Device(), "Passed: no issues");

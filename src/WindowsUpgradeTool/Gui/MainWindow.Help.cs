@@ -81,7 +81,8 @@ namespace WindowsUpgradeTool.Gui
                 case Page.BuildRunning: return "build";
                 case Page.BuildReady: return "keep-build-current";
                 case Page.Esu: return "esu-page";
-                case Page.Remote: return "remote";
+                case Page.Remote: return _remoteForUpdates ? "esu-page" : "remote";
+                case Page.Maintenance: return "maintenance";
                 case Page.Settings: return "branding";
                 case Page.About: return "updates";
                 default: return "welcome";

@@ -31,6 +31,7 @@ namespace WindowsUpgradeTool.Gui
         private string _reusableEsu;
         /// <summary>The operator chose to type new keys instead of reusing the last build's.</summary>
         private bool _enteringKeys;
+        private bool _syncingBuildMode;
 
         private void InitBuild()
         {
@@ -46,35 +47,44 @@ namespace WindowsUpgradeTool.Gui
             var strip = _settings.StripEditions ?? new List<string> { "Professional" };
             ChkKeepPro.IsChecked = !strip.Contains("Professional");
             ChkKeepEnterprise.IsChecked = !strip.Contains("Enterprise");
-            ChkMsuFolder.IsChecked = _settings.UseMsuFolder;
-            ChkMsuOnly.IsChecked = _settings.MsuFolderOnly;
-            _msuFolder = _settings.MsuFolder;
+            _msuFolder = _settings.UseMsuFolder ? Optional(_settings.MsuFolder) : null;
+            ChkMsuOnly.IsChecked = !string.IsNullOrEmpty(_msuFolder) && _settings.MsuFolderOnly;
             ChkDotNet.IsChecked = !_settings.NoDotNet;
             ChkBootImage.IsChecked = _settings.BootImage;
             ChkEsu.IsChecked = _settings.Esu;
             SelectRestarts(_settings.Restarts);
             TxtEsuYear.Text = $"ESU is cumulative: Year 1 and every later year bought. Year {Keys.EsuYearFor(DateTime.Today)} is in effect now.";
-            foreach (var box in new[] { ChkKeepPro, ChkKeepEnterprise, ChkDotNet, ChkBootImage, ChkMsuFolder, ChkMsuOnly })
+            foreach (var box in new[] { ChkKeepPro, ChkKeepEnterprise, ChkDotNet, ChkBootImage, ChkMsuOnly })
             {
                 box.Checked += (s, e) => RefreshBuildHero();
                 box.Unchecked += (s, e) => RefreshBuildHero();
             }
-            MsuFolder_Changed(null, null);
             Esu_Changed(null, null);
-            // A choice away from the defaults shows: Advanced opens when a folder, no .NET or the boot image was chosen.
-            TglAdvanced.IsChecked = ChkMsuFolder.IsChecked == true || ChkDotNet.IsChecked != true || ChkBootImage.IsChecked == true;
+            RefreshBuildSetup();
+        }
+
+        private void SyncBuildFromSettings()
+        {
+            if (TxtSourceIso == null) return;
+            _msuFolder = Optional(_settings.MsuFolder);
+            ChkMsuOnly.IsChecked = !string.IsNullOrEmpty(_msuFolder) && _settings.MsuFolderOnly;
+            ChkDotNet.IsChecked = !_settings.NoDotNet;
+            ChkBootImage.IsChecked = _settings.BootImage;
+            SelectRestarts(_settings.Restarts);
+            if (!string.IsNullOrWhiteSpace(_settings.Out)) _out = _settings.Out;
             RefreshBuildSetup();
         }
 
         private void SaveBuildSettings()
         {
+            bool hasFolder = !string.IsNullOrEmpty(_msuFolder);
             _settings.SourceIso = Optional(_sourceIsoWin10);
             _settings.SourceIsoWin11 = Optional(_sourceIsoWin11);
             _settings.BuildTarget = _buildWin11 ? "Win11" : "Win10";
             _settings.Out = Optional(_out);
             _settings.StripEditions = new[] { "Professional", "Enterprise" }.Where(e => !SelectedEditions().Contains(e)).ToList();
-            _settings.UseMsuFolder = ChkMsuFolder.IsChecked == true;
-            _settings.MsuFolderOnly = ChkMsuOnly.IsChecked == true;
+            _settings.UseMsuFolder = hasFolder;
+            _settings.MsuFolderOnly = hasFolder && ChkMsuOnly.IsChecked == true;
             _settings.MsuFolder = Optional(_msuFolder);
             _settings.NoDotNet = ChkDotNet.IsChecked != true;
             _settings.BootImage = ChkBootImage.IsChecked == true;
@@ -98,9 +108,8 @@ namespace WindowsUpgradeTool.Gui
                 ChkKeepPro.IsChecked = true;
                 ChkKeepEnterprise.IsChecked = true;
             }
-            ChkMsuFolder.IsChecked = o.MsuFolder != null;
-            if (o.MsuFolder != null) _msuFolder = o.MsuFolder;
-            ChkMsuOnly.IsChecked = o.NoCatalog;
+            _msuFolder = Optional(o.MsuFolder);
+            ChkMsuOnly.IsChecked = !string.IsNullOrEmpty(_msuFolder) && o.NoCatalog;
             ChkDotNet.IsChecked = !o.NoDotNet;
             ChkBootImage.IsChecked = o.BootImage;
             ChkEsu.IsChecked = o.Esu;
@@ -114,21 +123,85 @@ namespace WindowsUpgradeTool.Gui
             TxtSourceIso.Text = _sourceIso == null ? "None chosen" : NoStockIso() ? "Not found: " + _sourceIso : _sourceIso;
             // The public ISO is a fallback: only offered while there's no stock ISO.
             RowFromMicrosoft.Visibility = Show(!_buildWin11 && NoStockIso());
-            TxtMsuFolder.Text = _msuFolder ?? "No folder chosen";
+            bool hasFolder = !string.IsNullOrEmpty(_msuFolder);
+            TxtMsuFolder.Text = hasFolder ? _msuFolder : "No folder chosen";
+            BtnMsuClear.Visibility = Show(hasFolder);
+            ChkMsuOnly.IsEnabled = hasFolder;
+            if (!hasFolder && ChkMsuOnly.IsChecked == true) ChkMsuOnly.IsChecked = false;
             TxtOut.Text = _out ?? "None chosen";
             TxtOutSub.Text = OutSpace(out bool lowSpace);
             if (lowSpace) TxtOutSub.SetResourceReference(TextBlock.ForegroundProperty, "WarningText");
             else TxtOutSub.ClearValue(TextBlock.ForegroundProperty);
-            TxtBuildResults.Text = (_settings.ResultsKind == KindShare ? ResultsRoot : "Next to the tool on each device") + " · change it under Results";
-            var lastBuild = LastBuild();
+            UpdateOutPreview();
+            SyncResultsPathDisplays();
+            var lastBuild = FindLastBuild();
             RowLastBuild.Visibility = Show(lastBuild != null);
             if (lastBuild != null)
-                TxtLastBuild.Text = $"Last build: {Path.GetFileName(lastBuild)} · {Ago(Utc(ReadShared<MediaManifest>(lastBuild + PackageIndex.ManifestSuffix)?.CreatedUtc) ?? File.GetLastWriteTimeUtc(lastBuild))}";
+                TxtLastBuild.Text = $"Last Windows {(_buildWin11 ? "11" : "10")} build: {Path.GetFileName(lastBuild)} · {Ago(Utc(ReadShared<MediaManifest>(lastBuild + PackageIndex.ManifestSuffix)?.CreatedUtc) ?? File.GetLastWriteTimeUtc(lastBuild))}";
             var mediaFolder = LastMediaFolder();
             RowMediaFolder.Visibility = Show(mediaFolder != null);
             if (mediaFolder != null) TxtMediaFolder.Text = $"The last build kept its media as a folder: {Path.GetFileName(mediaFolder)}";
             RefreshEsuReuse();
             RefreshBuildHero();
+            SyncBuildModeHeader();
+        }
+
+        private void UpdateOutPreview()
+        {
+            if (TxtOutPreview == null) return;
+            if (string.IsNullOrEmpty(_out))
+            {
+                TxtOutPreview.Text = "";
+                return;
+            }
+            var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
+            var arch = SystemProbe.Architecture();
+            var expected = _buildWin11
+                ? $"Win11_26H2_{language}_{arch}_{Targets.Win11Build}.<ubr>.iso"
+                : $"Win10_22H2_{language}_{arch}_19045.<ubr>.iso";
+            TxtOutPreview.Text = "Output: " + Path.Combine(_out, expected);
+        }
+
+        private void BuildMode_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded || _buildRunning || _syncingBuildMode) return;
+            if (SegBuildCurrent.IsChecked == true)
+            {
+                var last = FindLastBuild();
+                if (last != null)
+                {
+                    _readyIso = last;
+                    ShowPage(Page.BuildReady);
+                }
+                else
+                {
+                    SyncBuildModeHeader();
+                }
+            }
+            else if (_page == Page.BuildReady)
+            {
+                ShowPage(Page.BuildSetup);
+            }
+        }
+
+        private void SyncBuildModeHeader()
+        {
+            if (SegBuildCurrent == null || DotBuildReady == null || SegBuildConfig == null) return;
+            var last = FindLastBuild();
+            bool hasBuild = last != null || (_readyIso != null && File.Exists(_readyIso) && BuildMatchesTarget(_readyIso, _buildWin11));
+            DotBuildReady.Visibility = Show(hasBuild);
+            SegBuildCurrent.IsEnabled = hasBuild;
+            SegBuildCurrent.ToolTip = hasBuild ? null : $"No built Windows {(_buildWin11 ? "11" : "10")} ISO found in the output folder yet.";
+            _syncingBuildMode = true;
+            try
+            {
+                if (_page == Page.BuildReady && SegBuildCurrent.IsChecked != true) SegBuildCurrent.IsChecked = true;
+                else if (_page == Page.BuildSetup && SegBuildConfig.IsChecked != true) SegBuildConfig.IsChecked = true;
+            }
+            finally
+            {
+                _syncingBuildMode = false;
+            }
         }
 
         /// <summary>The main card: what this build makes, in one line, above the settings that change it.</summary>
@@ -137,8 +210,12 @@ namespace WindowsUpgradeTool.Gui
             if (TxtBuildHeroTitle == null || ChkKeepPro == null) return;
             var editions = SelectedEditions();
             bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
-            bool folder = ChkMsuFolder.IsChecked == true;
-            TxtUpdatesSummary.Text = (folder && ChkMsuOnly.IsChecked == true ? "Only the packages in the chosen folder"
+            bool folder = !string.IsNullOrEmpty(_msuFolder);
+            bool offline = folder && ChkMsuOnly.IsChecked == true;
+            PillBuildCatalog.Style = StyleOf(offline ? "PillLocal" : "PillOnline");
+            TxtBuildCatalog.Text = offline ? "Offline" : "Online";
+            TxtBuildCatalog.SetResourceReference(TextBlock.ForegroundProperty, offline ? "Secondary" : "PassedText");
+            TxtUpdatesSummary.Text = (offline ? "Only the packages in the chosen folder"
                     : "The newest cumulative, Setup and Safe OS updates" + (folder ? ", plus the chosen folder's packages" : ""))
                 + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET")
                 + (ChkBootImage.IsChecked == true ? ", and the boot image" : "");
@@ -156,7 +233,7 @@ namespace WindowsUpgradeTool.Gui
             TxtBuildHeroText.Text = string.Join(" · ", new[]
             {
                 editions.Count == 0 ? "no edition chosen" : string.Join(" and ", editions.Select(e => e == "Professional" ? "Pro" : e)),
-                folder && ChkMsuOnly.IsChecked == true ? "updates from a folder" : "updates from Microsoft",
+                offline ? "updates from a folder" : "updates from Microsoft",
                 _buildWin11 ? null : esu ? (_reusableEsu != null && !_enteringKeys ? "the last build's ESU keys" : "ESU keys") : "no ESU",
                 _out != null ? "saved to " + _out : null,
             }.Where(p => p != null)) + ". About 45 minutes; downloads are kept for the next build.";
@@ -210,13 +287,6 @@ namespace WindowsUpgradeTool.Gui
             PwdEsu1.Focus();
         }
 
-        private void TglAdvanced_Changed(object sender, RoutedEventArgs e)
-        {
-            bool open = TglAdvanced.IsChecked == true;
-            PnlAdvanced.Visibility = Show(open);
-            TglAdvanced.Content = open ? "Hide" : "Advanced";
-        }
-
         private bool NoStockIso() => _sourceIso == null || !File.Exists(_sourceIso);
 
         /// <summary>The same 40 GB patch-iso checks before it starts.</summary>
@@ -254,8 +324,16 @@ namespace WindowsUpgradeTool.Gui
         private Page BuildPage() => _buildRunning ? Page.BuildRunning
             : _readyIso != null && File.Exists(_readyIso) ? Page.BuildReady : Page.BuildSetup;
 
+        private static bool BuildMatchesTarget(string mediaPath, bool win11)
+        {
+            if (string.IsNullOrEmpty(mediaPath)) return false;
+            var manifest = ReadShared<MediaManifest>(mediaPath + PackageIndex.ManifestSuffix);
+            var target = manifest != null ? Targets.FromStored(manifest.Target) : (IsWin11Name(mediaPath) ? Target.Win11 : Target.Win10);
+            return target == (win11 ? Target.Win11 : Target.Win10);
+        }
+
         /// <summary>The newest build in the output folder, by its manifest: an ISO, or the media folder a build kept.</summary>
-        private string NewestBuild()
+        private string NewestBuild(bool? forWin11 = null)
         {
             try
             {
@@ -263,6 +341,7 @@ namespace WindowsUpgradeTool.Gui
                 return Directory.GetFiles(_out, "*" + PackageIndex.ManifestSuffix)
                     .Select(m => new { Manifest = m, Media = m.Substring(0, m.Length - PackageIndex.ManifestSuffix.Length) })
                     .Where(b => File.Exists(b.Media) || Directory.Exists(b.Media))
+                    .Where(b => !forWin11.HasValue || BuildMatchesTarget(b.Media, forWin11.Value))
                     .OrderByDescending(b => File.GetLastWriteTimeUtc(b.Manifest))
                     .Select(b => b.Media)
                     .FirstOrDefault();
@@ -273,16 +352,23 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        /// <summary>The newest build when it's an ISO: an older ISO isn't offered when the newest build is a folder.</summary>
+        /// <summary>The newest ISO build matching the selected Windows version target.</summary>
+        private string FindLastBuild()
+        {
+            var build = NewestBuild(_buildWin11);
+            return build != null && File.Exists(build) ? build : null;
+        }
+
+        /// <summary>The newest built ISO: prefers the selected target, falling back to any target for post-run navigation.</summary>
         private string LastBuild()
         {
-            var build = NewestBuild();
+            var build = NewestBuild(_buildWin11) ?? NewestBuild(null);
             return build != null && File.Exists(build) ? build : null;
         }
 
         private string LastMediaFolder()
         {
-            var build = NewestBuild();
+            var build = NewestBuild(_buildWin11);
             return build != null && Directory.Exists(build) ? build : null;
         }
 
@@ -298,9 +384,15 @@ namespace WindowsUpgradeTool.Gui
             Start(new Options { Command = Command.WriteIso, Iso = folder });
         }
 
-        private void MsuFolder_Changed(object sender, RoutedEventArgs e)
+        private void BtnMsuClear_Click(object sender, RoutedEventArgs e)
         {
-            if (PnlMsuFolder != null) PnlMsuFolder.Visibility = Show(ChkMsuFolder.IsChecked == true);
+            _msuFolder = null;
+            ChkMsuOnly.IsChecked = false;
+            _settings.MsuFolder = null;
+            _settings.UseMsuFolder = false;
+            _settings.MsuFolderOnly = false;
+            _settings.Save();
+            RefreshBuildSetup();
         }
 
         private void Esu_Changed(object sender, RoutedEventArgs e)
@@ -323,6 +415,9 @@ namespace WindowsUpgradeTool.Gui
             var folder = PickFolder(_msuFolder, "Folder with update packages (.msu)");
             if (folder == null) return;
             _msuFolder = folder;
+            _settings.MsuFolder = folder;
+            _settings.UseMsuFolder = true;
+            _settings.Save();
             RefreshBuildSetup();
         }
 
@@ -389,7 +484,7 @@ namespace WindowsUpgradeTool.Gui
         {
             // Windows 11 has no ESU: the switch is hidden, and its keys are never written beside a Windows 11 ISO.
             bool esu = (cli != null ? cli.Target != Target.Win11 : !_buildWin11) && ChkEsu.IsChecked == true;
-            bool folder = ChkMsuFolder.IsChecked == true;
+            bool folder = !string.IsNullOrEmpty(_msuFolder);
             var o = new Options
             {
                 Command = Command.PatchIso,
@@ -404,7 +499,7 @@ namespace WindowsUpgradeTool.Gui
                 BootImage = ChkBootImage.IsChecked == true,
                 Esu = esu,
                 EsuYear = cli?.EsuYear ?? 0,
-                ResultShare = cli?.ResultShare ?? (_settings.ResultsKind == KindShare ? ResultsRoot : null),
+                ResultShare = cli?.ResultShare ?? (ResultsKind == KindShare ? ResultsRoot : null),
                 Restarts = SelectedRestarts(),
                 Target = cli != null ? cli.Target : (_buildWin11 ? Target.Win11 : Target.Win10),
                 Language = fromMicrosoft ? cli?.Language : null,
@@ -423,7 +518,7 @@ namespace WindowsUpgradeTool.Gui
             }
             if (folder && (o.MsuFolder == null || !Directory.Exists(o.MsuFolder)))
             {
-                Problem("Choose the update folder", "Choose the folder with the .msu packages, or turn off \"Add packages from a folder\".");
+                Problem("Choose the update folder", "Choose the folder with the .msu packages, or click Clear on Local Updates Folder.");
                 return;
             }
             bool reused = false;
@@ -484,7 +579,7 @@ namespace WindowsUpgradeTool.Gui
             var manifest = ReadShared<MediaManifest>(_readyIso + PackageIndex.ManifestSuffix);
             var size = new FileInfo(_readyIso).Length;
             bool esuMedia = manifest != null && Targets.HasEsu(Targets.FromStored(manifest.Target));
-            bool win11 = IsWin11Name(_readyIso);
+            bool win11 = manifest != null ? Targets.FromStored(manifest.Target) == Target.Win11 : IsWin11Name(_readyIso);
             TxtReadySub.Text = string.Join(" · ", new[]
             {
                 win11 ? "Windows 11 26H2" : "Windows 10 22H2",
@@ -610,7 +705,7 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnLastBuild_Click(object sender, RoutedEventArgs e)
         {
-            _readyIso = LastBuild();
+            _readyIso = FindLastBuild();
             ShowPage(Page.BuildReady);
         }
 
@@ -996,6 +1091,7 @@ namespace WindowsUpgradeTool.Gui
 
             List<string> added = null;
             bool go;
+            bool getUpdates;
             try
             {
                 go = SheetWindow.Ask(this, "Update ESU", "Add ESU keys or get newer ESU updates for this ISO, without building it again.", "Update",
@@ -1014,12 +1110,14 @@ namespace WindowsUpgradeTool.Gui
                         EsuRefresh.AddKeys(stored, added, out var problem);
                         return problem;
                     });
+                getUpdates = _esuSheetSwitch.IsChecked == true;
             }
             finally
             {
                 _esuSheetStatus = null;
+                _esuSheetActionSub = null;
+                _esuSheetSwitch = null;
             }
-            bool getUpdates = _esuSheetSwitch.IsChecked == true;
             if (!go) return;
             if (_esuMountTask != null) await _esuMountTask;
             Start(new Options

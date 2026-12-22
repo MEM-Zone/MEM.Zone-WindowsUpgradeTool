@@ -52,10 +52,10 @@ namespace WindowsUpgradeTool.Core
     public static class HelpContent
     {
         public const string GettingStarted = "Getting Started", ThisDevice = "Upgrade", AfterUpgrade = "After the Upgrade",
-            Esu = "ESU and Updates", ResultsSection = "Results", BuildIso = "Build ISO", SettingsSection = "Settings and Updates", Problems = "Logs and Problems",
+            Esu = "Updates", ResultsSection = "Results", BuildIso = "Build ISO", MaintenanceSection = "Maintenance", SettingsSection = "Settings and Updates", Problems = "Logs and Problems",
             ForIt = "For IT", Words = "Words";
 
-        public static readonly string[] Sections = { GettingStarted, ThisDevice, AfterUpgrade, Esu, ResultsSection, BuildIso, SettingsSection, Problems, ForIt, Words };
+        public static readonly string[] Sections = { GettingStarted, ThisDevice, AfterUpgrade, Esu, ResultsSection, BuildIso, MaintenanceSection, SettingsSection, Problems, ForIt, Words };
 
         /// <summary>The samples the help window draws, for what Show Me can't point at because it only shows at certain times.</summary>
         public static readonly string[] ExampleKeys = { "symbols", "progress", "confirm", "failed", "commandline" };
@@ -92,23 +92,25 @@ namespace WindowsUpgradeTool.Core
                 Summary = "Pages on the left, page options at the top, and a progress card on every page while a task runs.",
                 Blocks = new[]
                 {
-                    Steps("[Upgrade]: upgrade this computer, or select [Another Device] at the top to upgrade a remote one. Also check, repair and free up space here.",
-                          "[Results]: the result and logs of every computer, whichever way it was upgraded.",
+                    Steps("[Upgrade]: upgrade this computer, or select [Another Device] at the top to upgrade remote devices.",
+                          "[Updates]: a computer already on Windows 10 22H2 gets ESU and the newest updates, without an upgrade.",
+                          "[Results]: the result and logs of every computer, whichever way it was upgraded or updated.",
                           "[Build ISO]: for IT. Makes the installation media with all the updates and keys, and deploys it.",
-                          "[ESU and Updates]: a computer already on Windows 10 22H2 gets ESU and the newest updates, without an upgrade.",
-                          "[Settings]: branding and update check. [About]: version, updates and links.",
-                          "While something runs, a progress card stays at the top of every page, with its steps, the time so far and [Open Log]."),
+                          "[Maintenance]: clean up, repair, free up space, roll back, restart devices, and export logs — locally or in bulk.",
+                          "[Settings] ([Ctrl+,]): general defaults, updates and upgrades, remote runs, and branding. [About]: version, updates and links.",
+                          "While something runs, a progress card stays at the top of pages, with its steps, the time so far and [Open Log]."),
                 },
                 Tour = new[]
                 {
-                    Stop("Device", "NavDevice", "Upgrade: check, repair and upgrade computers."),
+                    Stop("Device", "NavDevice", "Upgrade: check and upgrade computers."),
                     Stop("Device", "BoxWhere", "Select this device or a remote one."),
                     Stop("Device", "BoxTarget", "Select the Windows version to upgrade to."),
                     Stop("Device", "HeroDevice", "The upgrade itself: what it does, this computer, the installation media, and the Upgrade Now button."),
+                    Stop("Device", "NavEsu", "Updates: ESU and the newest updates for a computer already on Windows 10 22H2."),
                     Stop("Device", "NavResults", "Results: the status and logs of every computer."),
                     Stop("Device", "NavBuild", "Build ISO: for IT, to make and deploy the installation media."),
-                    Stop("Device", "NavEsu", "ESU and Updates: ESU and the newest updates for a computer already on Windows 10 22H2."),
-                    Stop("Device", "NavSettings", "Settings: branding and the update check."),
+                    Stop("Device", "NavMaint", "Maintenance: clean up, repair, roll back, restart devices, and export logs."),
+                    Stop("Device", "NavSettings", "Settings: general defaults, updates and upgrades, remote runs, and branding (Ctrl+,)."),
                     Stop("Device", "BtnHelp", "Help. F1 opens the topic for the current page."),
                     Stop("Device", "NavAbout", "About: version, updates and links."),
                 },
@@ -133,8 +135,8 @@ namespace WindowsUpgradeTool.Core
                 Summary = "Select the Windows version, check the installation media, then choose Upgrade Now.",
                 Blocks = new[]
                 {
-                    Steps("At the top, choose [Windows 10 22H2 with ESU] or [Windows 11]. If you're not sure, ask IT; Windows 10 with ESU is the default.",
-                          "Check the installation media under the upgrade. IT usually puts it next to the tool, and the tool finds it. If it says None chosen, use [Choose Media…] or [Change…].",
+                    Steps("At the top, choose [Windows 10] (Windows 10 22H2 with ESU) or [Windows 11]. If you're not sure, ask IT; Windows 10 with ESU is the default.",
+                          "Check the installation media under the upgrade. IT usually puts it next to the tool, and the tool finds it. If it says None chosen, use [Choose Media…] or [Choose ISO…].",
                           "Save your work and close your apps.",
                           "Choose [Upgrade Now…]. The tool reuses a current successful device check, or runs the checks and shows anything that needs fixing.",
                           "Read the summary that opens, then choose [Upgrade].",
@@ -146,9 +148,9 @@ namespace WindowsUpgradeTool.Core
                 Tour = new[]
                 {
                     Stop("Device", "BoxTarget", "Select the Windows version: Windows 10 with ESU, or Windows 11."),
-                    Stop("Device", "BtnChangeMedia", "The installation media the upgrade uses. Change it here if IT gave you another one."),
+                    Stop("Device", "BtnChangeMedia", "The installation media the upgrade uses. Choose another ISO here if IT gave you one."),
                     Stop("Device", "BtnUpgrade", "Upgrade Now shows a summary and starts when you confirm."),
-                    Stop("Device", "BtnCheckOnly", "Readiness: the last check's result. Check it on its own here; it takes seconds and changes nothing."),
+                    Stop("Device", "BtnCheckOnly", "Re-run Checks checks readiness again; it takes seconds and changes nothing."),
                 },
                 Related = new[] { "choose-windows", "confirm", "while-running", "after-upgrade" },
             },
@@ -170,21 +172,21 @@ namespace WindowsUpgradeTool.Core
                 Summary = "Review readiness, run fresh checks, or choose how the upgrade starts.",
                 Blocks = new[]
                 {
-                    P("The checks look at what makes an upgrade fail: free space, power, a pending restart, the Windows edition, encryption, the installation media and more. They take seconds and change nothing."),
+                    P("Readiness is organised into three sections: [Action Required], [System Information] (including the [Results Path]), and [Passed Checks]. The checks take seconds and change nothing."),
                     Steps("A red problem must be fixed first. Many have a button next to them that fixes it, for example [Free Up Space…] or [Restart…].",
                           "An orange warning doesn't block the upgrade.",
                           "Passed checks are collapsed; [Show] lists them.",
-                          "[Check Failed Again] checks only what failed, after you've fixed it. [Free Up Space…] does it automatically when it's done."),
-                    P("Upgrade Now reuses a current successful check for this device and media. Choose [Skip checks for this upgrade] to go straight to Setup; settings are still fixed first. [Check] under device tools checks everything again; [Repair…] runs a full repair."),
+                          "[Re-run Checks] checks everything again from both check lists. [Check Failed Again] checks only what failed, after you've fixed it. [Free Up Space…] does it automatically when it's done."),
+                    P("Upgrade Now reuses a current successful check for this device and media. Choose [Skip checks for this upgrade] to go straight to Setup; settings are still fixed first. For a full system repair, open [Maintenance]."),
                     P("If only free space, battery, a pending restart, the temp drive or the upgrade lock failed, [Upgrade Anyway…] upgrades without fixing them. The upgrade may fail because of them."),
                     P("For Windows 11 there is also [Run Scan]: Windows Setup's own compatibility scan. It takes about 20 minutes, changes nothing, and finds what only Setup knows, such as apps that would stop working."),
                     Tip("If Setup's warnings stopped an upgrade and IT says they don't apply, [Upgrade Anyway…] continues past them."),
                 },
                 Tour = new[]
                 {
-                    Stop("Device", "BtnCheckOnly", "The summary of the last check, and the button that checks again."),
+                    Stop("Device", "BtnCheckOnly", "Re-run Checks runs the readiness checks again (or Check Failed Again when issues exist)."),
                     Stop("Device", "RowScan", "Windows 11 only: Setup's own compatibility scan."),
-                    Stop("Device", "RowPassed", "The checks that passed. Show lists them."),
+                    Stop("Device", "RowPassed", "The checks that passed. Show lists them, and Re-run Checks is available here too."),
                 },
                 Related = new[] { "symbols", "not-enough-space", "restart-pending", "setup-warnings" },
             },
@@ -195,7 +197,7 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     P("The upgrade needs Windows' installation media: an ISO file. IT builds it on the [Build ISO] page, with the newest updates and, for Windows 10, the ESU keys beside it. It sits in a deployment folder next to the tool, on a share or a USB stick."),
-                    P("Under the upgrade, the tool shows which media it will use, whether it was made with Build ISO, and whether ESU keys are beside it. [Change…] picks another one."),
+                    P("Under the upgrade, the tool shows which media it will use, whether it was made with Build ISO, and whether ESU keys are beside it. [Choose ISO…] picks another one."),
                     Tip("A stock ISO from Microsoft works too, but it has no updates or ESU keys: the computer then downloads more afterwards and ESU isn't activated."),
                 },
                 Tour = new[] { Stop("Device", "BtnChangeMedia", "The media the upgrade will use. Change it here.") },
@@ -244,68 +246,81 @@ namespace WindowsUpgradeTool.Core
             },
             new HelpTopic
             {
-                Id = "maintenance", Section = ThisDevice, Title = "Check, Repair, Free Up Space and Logs",
-                Summary = "Tools for this computer, also useful without an upgrade.",
+                Id = "maintenance", Section = MaintenanceSection, Title = "Maintenance and Bulk Actions",
+                Summary = "Clean up, repair, free up space, roll back, restart devices, and export logs — locally or in bulk.",
                 Blocks = new[]
                 {
-                    Steps("[Check]: runs the readiness checks. Takes seconds. If it finds WMI or a service Setup needs broken, it repairs that and checks again.",
-                          "[Repair…]: fixes system files, the disk and services so an upgrade goes smoothly. Up to an hour; it may need a restart.",
-                          "[Free Up Space…]: removes temporary files and caches, and says how much it freed.",
-                          "[Open Log] reads what happened; [Export Logs…] saves the logs in one file for IT."),
-                    Tip("When an upgrade reuses a passing check or you choose to skip checks, it applies the required fixes and preparation. Choose [Repair…] to run the full health checks and repairs on demand."),
-                    P("If Windows can't mount the ISO because the computer is at fault, [Check] and [Upgrade Now…] run the full repair first, up to an hour, and try again. When that fixes it, the upgrade doesn't repeat it."),
-                    P("The log has every repair: what was found, what was tried, and what worked or failed."),
+                    P("Open [Maintenance] under Tools for local tools on [This Device], or select [Another Device] to run bulk maintenance across multiple computers."),
+                    Steps("[Post-Install Cleanup] ([Run Cleanup…]): deletes Windows.old, cached and downloaded ISOs, setup leftovers, and update cache.",
+                          "[Repair Windows] ([Repair Windows…]): runs DISM component store health repair and System File Checker (SFC). Up to an hour; it may need a restart.",
+                          "[Free Up Space] ([Free Up Space…]): clears update cache, cached ISOs, and temporary files while keeping Windows.old.",
+                          "[Roll Back…] returns to the previous Windows installation if available; [Remove…] deletes Windows.old permanently.",
+                          "[Open Log] reads what happened, [Export Logs…] saves logs into one .zip file, and [Open Location…] opens the [Results Path] folder."),
+                    P("Under [Another Device], pick one of four bulk actions: [Post-Install Cleanup], [Repair Windows], [Restart Devices], or [Collect Logs]. Add computers manually, choose [Import CSV…], or choose [Load from Results…], then use [Check Connectivity] to inspect reachability, OS, free space, and pending restarts."),
+                    P("Quick Select chips — [All Needing Cleanup], [All Needing Restart], [All Failed], [All Reachable], and [None] — select matching devices in one click."),
+                    Tip("When Windows can't mount the ISO because the computer is at fault, [Upgrade Now…] runs the full repair first, up to an hour, and tries again."),
+                    P("The log records every repair: what was found, what was tried, and what worked or failed."),
                 },
                 Tour = new[]
                 {
-                    Stop("Device", "BtnMaintCheck", "Check: takes seconds."),
-                    Stop("Device", "BtnMaintRepair", "Repair: up to an hour, may need a restart."),
-                    Stop("Device", "BtnMaintFreeUp", "Free Up Space: temporary files and caches."),
-                    Stop("Device", "BtnMaintLog", "Open Log reads what happened."),
-                    Stop("Device", "BtnMaintExport", "Export Logs saves everything IT needs in one file."),
+                    Stop("Maintenance", "BtnMaintPostCleanup", "Post-Install Cleanup: removes Windows.old, cached and downloaded ISOs, setup leftovers, and update cache."),
+                    Stop("Maintenance", "BtnMaintRepair", "Repair Windows: DISM health repair and SFC. Up to an hour, may need a restart."),
+                    Stop("Maintenance", "BtnMaintFreeUp", "Free Up Space: clears caches and temporary files while keeping Windows.old."),
+                    Stop("Maintenance", "BtnMaintGoBack", "Roll Back: returns to the previous Windows installation."),
+                    Stop("Maintenance", "BtnMaintRemoveOld", "Remove: permanently deletes Windows.old."),
+                    Stop("Maintenance", "BtnMaintLog", "Open Log reads what happened."),
+                    Stop("Maintenance", "BtnMaintExport", "Export Logs saves everything IT needs in one file."),
+                    Stop("Maintenance", "BtnMaintOpenResults", "Open Location opens the Results Path folder."),
+                    Stop("Maintenance", "RadBulkCleanup", "Bulk actions under Another Device: Post-Install Cleanup, Repair Windows, Restart Devices, or Collect Logs."),
+                    Stop("Maintenance", "BtnBulkImportCsv", "Import CSV adds target computers from a file."),
+                    Stop("Maintenance", "BtnQuickCleanup", "Quick Select chooses matching devices after checking connectivity or loading from Results."),
                 },
-                Related = new[] { "logs", "export-logs", "not-enough-space" },
+                Related = new[] { "logs", "export-logs", "not-enough-space", "previous-windows" },
             },
             new HelpTopic
             {
-                Id = "remote", Section = ThisDevice, Title = "Upgrade a remote device",
-                Summary = "Enter the computer name and start. The upgrade runs unattended and you follow its progress here.",
+                Id = "remote", Section = ThisDevice, Title = "Upgrade or update a remote device",
+                Summary = "Enter or import computer names, check connectivity, and follow progress here.",
                 Blocks = new[]
                 {
-                    Steps("On the Upgrade page, select [Another Device] and the Windows version.",
-                          "Enter the computer name and check the installation media. A local ISO is copied to the device; an ISO on a share is read from there.",
-                          "Under Options you can connect with another account, enter a Pro key for a Home device, or skip checks.",
-                          "Choose [Upgrade Now…]. The tool checks the connection first, then copies itself to the device and starts.",
-                          "When Setup is ready, choose whether to restart the device now. Signed-in users are notified."),
-                    P("The tool follows the device through its restarts until updates and activation are complete, then collects its results and logs. You can close the window: the upgrade continues, and the results are collected the next time you open the tool. [Follow] shows the progress again."),
+                    Steps("On [Upgrade] or [Updates], select [Another Device].",
+                          "Enter a computer name or IP, paste a CSV list, or choose [Import CSV…].",
+                          "Choose [Check Connectivity] to check reachability, OS version, free space, and pending restarts in parallel.",
+                          "Under [Credentials], choose [Current Account] or [Alternate Account]. Under [Run Overrides], adjust pilot wave, restart, checks, or a Pro product key for Home devices.",
+                          "Choose [Upgrade Now…] (or [Update to Latest…] / [Update from Build…]). When a run is already active, the button becomes [Follow Upgrade] or [Follow Update]; when waiting for reboot, it becomes [Restart Now]."),
+                    P("The tool follows the device through its restarts until updates and activation are complete, then collects its results and logs. You can close the window: the run continues, and the results are collected the next time you open the tool."),
                     P("Each restart usually takes less than an hour. If a device stays offline for longer, it's marked [No contact, check the device] here and under Results. It may be stuck, turned off or waiting for input."),
                     P("The device must be domain-joined and online, with File and Printer Sharing (TCP 445) allowed and administrative shares enabled. You need administrator rights on it."),
                 },
                 Tour = new[]
                 {
                     Stop("Remote", "BoxWhere", "Select Another Device."),
-                    Stop("Remote", "TxtRemoteName", "Enter a computer name, or paste a list."),
-                    Stop("Remote", "TglRemoteOptions", "Account, Pro key, checks and restart."),
-                    Stop("Remote", "BtnRemote", "Start the upgrade. You confirm it first."),
-                    Stop("Remote", "BtnRemoteRefresh", "Update the status of the upgrades in progress."),
+                    Stop("Remote", "TxtRemoteName", "Add a computer name, IP address, or paste a CSV list."),
+                    Stop("Remote", "BtnRemoteImportCsv", "Import computer names from a CSV file."),
+                    Stop("Remote", "BtnRemoteCheckConn", "Check connectivity and device status in parallel."),
+                    Stop("Remote", "SegRemoteAuthAlt", "Switch between Current Account and Alternate Account."),
+                    Stop("Remote", "BtnRemote", "Start the run, follow active progress, or restart a device waiting for reboot."),
+                    Stop("Remote", "BtnRemoteRefresh", "Update the status of the runs in progress."),
                 },
                 Related = new[] { "remote-batch", "remote-connect", "ways", "results" },
             },
             new HelpTopic
             {
-                Id = "remote-batch", Section = ThisDevice, Title = "Upgrade several devices at once",
-                Summary = "Enter or paste up to 50 names. The upgrades run in parallel.",
+                Id = "remote-batch", Section = ThisDevice, Title = "Upgrade or update several devices at once",
+                Summary = "Add or import devices (run automatically in waves of 50). Pick a custom pilot count or exact pilot devices.",
                 Blocks = new[]
                 {
-                    Steps("On the Upgrade page, select [Another Device] and paste the names, one per line or separated by commas. Or open [Results], select [Ready] and choose [Upgrade These…].",
-                          "Check the installation media and the options. They apply to all devices.",
-                          "Choose [Upgrade Now…] and keep the window open until every device has started."),
-                    Terms("Test|Three devices start first. The others start when Setup is ready on these. Clear the check box to start all of them.",
+                    Steps("On [Upgrade] or [Updates], select [Another Device] and paste names, choose [Import CSV…], or open [Results] and choose [Try Failed Again…].",
+                          "Use the pilot checkboxes in the table to select exact pilot devices, or adjust the default pilot wave count (1 to 50) under [Settings] › [Remote].",
+                          "Check the installation media or update source, [Credentials], and [Run Overrides].",
+                          "Choose [Upgrade Now…] (or Start Pilot) and keep the window open until every device has started."),
+                    Terms("Pilot wave|Starts your chosen pilot devices first (default 3, configurable from 1 to 50 under Settings › Remote). The others start when these are ready.",
+                          "Waves of 50|More than 50 devices run automatically in consecutive waves of 50.",
                           "Copying|A local ISO is copied to 5 devices at a time. If it's on a share, 20 devices at a time copy it from there.",
                           "Failures|After 3 failures, no more devices are started. Check the logs, then choose [Start the Others] or [Stop…].",
                           "Offline|Offline devices are tried again every 10 minutes, as long as the window is open.",
                           "Restart|Devices restart when no user is signed in. Signed-in users are asked to restart."),
-                    Tip("[Stop…] only affects devices that haven't started. Upgrades already running on a device continue there."),
+                    Tip("[Stop…] only affects devices that haven't started. Runs already active on a device continue there."),
                 },
                 Related = new[] { "remote", "remote-connect", "results" },
             },
@@ -319,7 +334,7 @@ namespace WindowsUpgradeTool.Core
                           "Isn't responding|The device may be turned off, asleep, off the network or behind a firewall that blocks this computer.",
                           "Port 445 is closed|The device is online. Allow File and Printer Sharing in its firewall.",
                           "Restarting|The tool waits and starts the upgrade when the device is back online.",
-                          "Access denied|The device is online, but the account has no administrator rights, or the password is wrong or expired. Use Connect as under Options.",
+                          "Access denied|The device is online, but the account has no administrator rights, or the password is wrong or expired. Choose [Alternate Account] under [Credentials].",
                           "File sharing is off|Enable the administrative shares (ADMIN$) and start the Server service.",
                           "Blocks remote service access|Files can be copied, but services can't be started remotely. Check policies, the firewall and security software."),
                 },
@@ -354,19 +369,19 @@ namespace WindowsUpgradeTool.Core
             },
             new HelpTopic
             {
-                Id = "previous-windows", Section = AfterUpgrade, Title = "Go back, or delete the previous Windows",
-                Summary = "For 30 days the old Windows is kept, to go back to. Delete it once everything works.",
+                Id = "previous-windows", Section = AfterUpgrade, Title = "Roll back, or remove the previous Windows",
+                Summary = "For 30 days the old Windows is kept, to roll back to. Remove it once everything works.",
                 Blocks = new[]
                 {
-                    P("After an upgrade, the previous Windows is kept (in C:\\Windows.old) so the computer can go back to it. The tool keeps it for 30 days."),
-                    Steps("[Go Back…] returns to the previous Windows. Apps and settings changed since are lost; files stay. The computer restarts.",
-                          "[Delete…] removes the previous Windows and frees its space. You can't go back afterwards."),
+                    P("After an upgrade, the previous Windows is kept (in C:\\Windows.old) so the computer can roll back to it. The tool keeps it for 30 days."),
+                    Steps("[Roll Back…] returns to the previous Windows. Apps and settings changed since are lost; files stay. The computer restarts.",
+                          "[Remove…] removes the previous Windows and frees its space. You can't go back afterwards."),
                     P("The tool also asks at the next administrator sign-in whether the computer works as expected, and deletes the previous Windows when you say yes."),
                 },
                 Tour = new[]
                 {
-                    Stop("Device", "BtnGoBack", "Go back to the previous Windows (files stay)."),
-                    Stop("Device", "BtnDeleteOld", "Delete the previous Windows once everything works."),
+                    Stop("Device", "BtnGoBack", "Roll back to the previous Windows (files stay)."),
+                    Stop("Device", "BtnDeleteOld", "Remove the previous Windows once everything works."),
                 },
                 Related = new[] { "after-upgrade" },
             },
@@ -383,7 +398,7 @@ namespace WindowsUpgradeTool.Core
                 Related = new[] { "upgrade-failed" },
             },
 
-            // ---- ESU and Updates ----
+            // ---- Updates ----
             new HelpTopic
             {
                 Id = "esu", Section = Esu, Title = "Extended Security Updates (ESU)",
@@ -402,19 +417,20 @@ namespace WindowsUpgradeTool.Core
                 Summary = "A computer already on Windows 10 22H2 gets ESU and the newest updates here.",
                 Blocks = new[]
                 {
-                    P("The [ESU and Updates] page checks this computer: Windows' version and activation, each ESU year, the preparation update, Microsoft's activation addresses when a year isn't active, and whether newer updates exist."),
-                    Steps("Read the summary. Orange items need attention; each says why.",
-                          "Choose [Install ESU and Updates…]. The tool installs what's missing and activates ESU, showing each update by name.",
+                    P("The [Updates] page checks this computer and groups results into [Action Required], [System Information] (with per-year [ESU Licenses] rows and [Results Path]), and [Passed Checks]. The card at the top shows the exact target build and month."),
+                    Steps("At the top, choose [Selected Build Only] or [Latest from Microsoft].",
+                          "Review [Action Required] for anything missing or needing attention.",
+                          "Choose [Update to Latest…] (or [Update from Build…]). The tool shows live steps as it installs updates and activates ESU.",
                           "If it asks to restart, restart; it continues afterwards automatically."),
-                    P("Keys and updates come from a Windows 10 build next to the tool; updates newer than the build's are downloaded from Microsoft. Without one, the updates are downloaded from Microsoft, and you type the keys if ESU isn't active yet. [Choose Build…] picks another build."),
-                    P("Turn off [Download newer updates from Microsoft] to install only the updates in the build. The tool remembers the choice. Activating ESU still needs Microsoft's activation addresses."),
-                    Tip("The page remembers its last check. It checks again after an install, an upgrade or a restart, once a day, or when you choose [Check Again]."),
+                    P("Keys and offline updates come from a Windows 10 build next to the tool; [Choose Build ISO…] picks another build. In [Latest from Microsoft] mode, newer updates download from Microsoft (including .NET Framework ESU updates when enabled in [Settings])."),
+                    Tip("The page remembers its last check. It checks again after an update, an upgrade or a restart, once a day, or when you choose [Re-run Checks]. Select [Another Device] at the top to update remote Windows 10 22H2 devices."),
                 },
                 Tour = new[]
                 {
+                    Stop("Esu", "BoxEsuMode", "Choose Selected Build Only or Latest from Microsoft."),
                     Stop("Esu", "BtnEsuInstall", "Installs what's missing and activates ESU."),
-                    Stop("Esu", "BtnEsuCheck", "The summary of this computer's ESU, and the button that checks again."),
-                    Stop("Esu", "BtnEsuSource", "Where the keys and updates come from."),
+                    Stop("Esu", "BtnEsuCheck", "Re-run Checks refreshes this computer's ESU and update status."),
+                    Stop("Esu", "BtnEsuSource", "Choose Build ISO picks the Windows 10 build source for keys and updates."),
                 },
                 Related = new[] { "esu", "esu-not-active" },
             },
@@ -425,8 +441,8 @@ namespace WindowsUpgradeTool.Core
                 Blocks = new[]
                 {
                     P("Next to a year that isn't active, the tool says why:"),
-                    Steps("No key is installed for that year: [Install ESU and Updates…] installs it from the build, or asks you for it.",
-                          "The key is installed but not activated: the install activates it. If Microsoft refuses the key, the log has the error code for IT.",
+                    Steps("No key is installed for that year: [Update to Latest…] installs it from the build, or asks you for it.",
+                          "The key is installed but not activated: the update activates it. If Microsoft refuses the key, the log has the error code for IT.",
                           "Activation can't reach Microsoft: the tool names each address that's blocked and why (for example a firewall, a proxy, or a proxy that inspects encrypted traffic). IT allows them, or activates by phone with the Installation ID the log records."),
                     P("A year that hasn't started yet needs nothing until it starts."),
                 },
@@ -457,10 +473,11 @@ namespace WindowsUpgradeTool.Core
                 Summary = "The status, history and logs of every computer, whichever way it was upgraded.",
                 Blocks = new[]
                 {
-                    Steps("Use the buttons at the top to filter: All, [Needs Attention], Ready, Upgrading, Upgraded.",
+                    Steps("Use the buttons at the top to filter: All, [Needs Attention], Ready, [In Progress], [Completed].",
                           "Search for a computer by name.",
                           "Select a computer to see its result, history and logs, and what blocks the upgrade: failed checks, or apps and drivers Windows Setup reports. [Export Logs…] saves the logs in one file.",
-                          "If an upgrade reports nothing for over an hour, it's listed under [Needs Attention]: check the device.",
+                          "Choose [Try Failed Again…] to open [Another Device] with the attention list, or [Update Remotely…] / [Upgrade Remotely…] on an individual device.",
+                          "If a run reports nothing for over an hour, it's listed under [Needs Attention]: check the device.",
                           "[Refresh] (F5) reads the results again and collects them from remote devices that have finished.",
                           "[Import Results…] adds the results from another computer or folder. Results on a USB stick are imported automatically. If a computer is in both places, the newer result is kept.",
                           "Point to a computer and choose [Delete…] to remove its results and logs from the list. The logs on the device itself are kept."),
@@ -505,22 +522,24 @@ namespace WindowsUpgradeTool.Core
                 Summary = "For IT: one ISO with Windows, the newest updates and, for Windows 10, the ESU keys beside it.",
                 Blocks = new[]
                 {
-                    Steps("At the top, choose Windows 10 22H2 or Windows 11 26H2.",
+                    Steps("Use the [Configure] / [Current Build] switcher at the top to edit build options or view your existing build.",
+                          "Choose [Windows 10 22H2] or [Windows 11 26H2].",
                           "Choose Microsoft's stock ISO for that Windows. For Windows 10 without one, the tool can download Microsoft's public image.",
                           "Choose the editions to keep (Pro, Enterprise or both).",
-                          "Windows 10: turn on Extended Security Updates and type each year's key.",
-                          "Choose when computers may restart for updates after the upgrade, and where they report results.",
-                          "Choose where to save it, then [Build ISO]. It downloads the updates from Microsoft and adds them, which can take an hour or more."),
+                          "Windows 10: turn on [Activate ESU after the upgrade] and type each year's key.",
+                          "Set [Unattended Restart] behavior and verify the [Results Path].",
+                          "Choose the [Deployment Kit Output Folder], then [Build ISO]. It downloads the updates from Microsoft and adds them, which can take an hour or more."),
                     P("The result is a deployment folder: the ISO, its settings, the ESU keys (scrambled) and the tool. Put the folder where computers can reach it."),
-                    Tip("Under Updates, Advanced lets you use a folder of updates instead of downloading them, and update the boot image for the bootable stick."),
+                    Tip("Under Updates, [Local Updates Folder (Optional)] lets you use a folder of updates instead of downloading them, and [Update boot image (boot.wim)] prepares the boot image for the bootable stick."),
                 },
                 Tour = new[]
                 {
+                    Stop("BuildSetup", "BoxBuildMode", "Switch between Configure and Current Build."),
                     Stop("BuildSetup", "BoxBuildTarget", "Which Windows the ISO is for."),
                     Stop("BuildSetup", "TxtSourceIso", "Microsoft's stock ISO the build starts from."),
                     Stop("BuildSetup", "ChkEsu", "Windows 10: the ESU keys, kept beside the ISO."),
-                    Stop("BuildSetup", "CmbRestarts", "When computers may restart for updates after the upgrade."),
-                    Stop("BuildSetup", "TxtOut", "Where the deployment folder is saved."),
+                    Stop("BuildSetup", "CmbRestarts", "Unattended Restart: when computers may restart for updates after the upgrade."),
+                    Stop("BuildSetup", "TxtOut", "Deployment Kit Output Folder: where the deployment folder is saved."),
                     Stop("BuildSetup", "BtnBuild", "Builds it."),
                 },
                 Related = new[] { "keep-build-current", "deploy", "media" },
@@ -570,18 +589,20 @@ namespace WindowsUpgradeTool.Core
                 Summary = "Use your own company name, tool name, logo, icon, colours and support contact.",
                 Blocks = new[]
                 {
-                    Steps("Open [Settings] and fill in the fields you need. All of them are optional.",
+                    Steps("Open [Settings] ([Ctrl+,]) and select [Branding]. Fill in the fields you need; all of them are optional.",
+                          "The other panes configure [General] (update checks, [Results Path], log reminders), Updates & Upgrades (defaults for Updates, Upgrade, and Build ISO), and [Remote] (pilot wave count, CSV auto-check, authentication defaults).",
                           "Logo: a wide or square PNG, 72 px high or more. A wide logo shows on its own, a square one with the company name.",
                           "App icon: a square PNG, 256 × 256, for the title bar and taskbar.",
-                          "Colour: your main colour. The tool makes the shades it needs from it. Dark colour: optional, your brand's own dark colour for text.",
+                          "Accent colour: your main colour. The tool makes the shades it needs from it. Dark colour: optional, your brand's own dark colour for text.",
                           "For support, enter a phone number, an email address, a Teams or Slack link or channel, or a web link.",
-                          "Check the preview, then choose [Save]."),
+                          "Check the [Live Preview], then choose [Save Branding]."),
                     P("The name and the contact are shown in the window, in Help, after a failed run and in restart notifications on devices. The [About] page always shows MEM.Zone."),
                     P("Branding is stored in branding.json next to the tool. New shares, USB sticks, builds and remote upgrades include it. Update existing ones to apply a change."),
-                    P("[Export…] saves the branding in one file; [Import…] in another copy of the tool reads it. Check it there, then [Save]."),
+                    P("[Export…] saves the branding in one file; [Import…] in another copy of the tool reads it. Check it there, then [Save Branding]."),
                 },
                 Tour = new[]
                 {
+                    Stop("Settings", "BoxSettingsPane", "Switch between General, Updates & Upgrades, Remote, and Branding."),
                     Stop("Settings", "TxtBrandCompany", "Your company name."),
                     Stop("Settings", "BtnBrandLogo", "Your logo."),
                     Stop("Settings", "TxtBrandPhone", "How users can reach support."),
@@ -624,7 +645,7 @@ namespace WindowsUpgradeTool.Core
                           "Select a line to see it whole; error codes are explained in words.",
                           "[Open in Notepad] and [Show in Folder] are there for IT."),
                 },
-                Tour = new[] { Stop("Device", "BtnMaintLog", "Opens this computer's logs in the log reader.") },
+                Tour = new[] { Stop("Maintenance", "BtnMaintLog", "Opens this computer's logs in the log reader.") },
                 Related = new[] { "export-logs", "upgrade-failed" },
             },
             new HelpTopic
@@ -638,7 +659,7 @@ namespace WindowsUpgradeTool.Core
                           "Send that file to IT."),
                     P("A failed upgrade also copies Setup's logs to the results location automatically, so IT may already have them."),
                 },
-                Tour = new[] { Stop("Device", "BtnMaintExport", "Saves all the logs in one file.") },
+                Tour = new[] { Stop("Maintenance", "BtnMaintExport", "Saves all the logs in one file.") },
                 Related = new[] { "logs", "upgrade-failed" },
             },
             new HelpTopic
@@ -666,7 +687,7 @@ namespace WindowsUpgradeTool.Core
                           "Empty the Recycle Bin and move large personal files elsewhere if it's still not enough.",
                           "If the computer has a second internal drive, Setup's temporary files go there automatically when C: is short."),
                 },
-                Tour = new[] { Stop("Device", "BtnMaintFreeUp", "Frees space on this computer.") },
+                Tour = new[] { Stop("Maintenance", "BtnMaintFreeUp", "Frees space on this computer.") },
                 Related = new[] { "maintenance", "readiness" },
             },
             new HelpTopic

@@ -41,7 +41,11 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>What the last cleanup freed on all fixed drives together, for the window's outcome; null before one ends.</summary>
         internal static long? Freed { get; private set; }
 
-        public static int Run(Logger log)
+        public static int Run(Logger log) => Run(log, includeRollback: false);
+
+        public static int Run(Options o, Logger log) => Run(log, includeRollback: o?.IncludeRollback == true);
+
+        public static int Run(Logger log, bool includeRollback)
         {
             Freed = null;
             if (!SystemProbe.IsAdmin())
@@ -64,7 +68,7 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Blocked;
             }
             UpgradeFlow.ClearPreflightCache();
-            // A local copy of a share ISO from an earlier check (5+ GB); the next run copies it again when needed.
+            // A local copy of a share ISO from an earlier check (5+ GB) and any leftover ESU downloads.
             try
             {
                 Fs.DeleteDirectoryIfExists(Paths.MediaCache);
@@ -73,9 +77,23 @@ namespace WindowsUpgradeTool.Flows
             {
                 log.Warn("Couldn't clear cached media: " + ex.Message);
             }
+            try
+            {
+                Fs.DeleteDirectoryIfExists(Paths.EsuDownload);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Warn("Couldn't clear cached ESU downloads: " + ex.Message);
+            }
 
             var before = FixedVolumes();
-            bool rebootRequired = RunSteps(log, storeSteps: true, asSteps: true, out var completed);
+            if (includeRollback && ConfirmFlow.RollbackPresent)
+            {
+                log.Info("Post-install cleanup: removing rollback files (Windows.old)…");
+                if (ConfirmFlow.RemoveRollback(log)) log.Success("Rollback files removed.");
+                else log.Warn(@"C:\Windows.old is still there; see the log.");
+            }
+            bool rebootRequired = RunSteps(log, storeSteps: true, asSteps: true, out var completed, includeRollback: includeRollback);
             if (completed) RepairFlow.CleanedUp(log);
             long freed = 0;
             foreach (var after in FixedVolumes())
@@ -98,9 +116,9 @@ namespace WindowsUpgradeTool.Flows
         /// runs them as lines of its own step, before its scans and without the store's repair and cleanup, which follow its
         /// store scan. Whether a restart is needed.
         /// </summary>
-        internal static bool RunSteps(Logger log, bool storeSteps, bool asSteps, out bool completed)
+        internal static bool RunSteps(Logger log, bool storeSteps, bool asSteps, out bool completed, bool includeRollback = false)
         {
-            bool rollbackPresent = ConfirmFlow.RollbackPresent;
+            bool rollbackPresent = !includeRollback && ConfirmFlow.RollbackPresent;
             if (rollbackPresent)
                 log.Info("Windows.old is present: the rollback files stay until the upgrade is confirmed ('WindowsUpgradeTool confirm' or the Status tab).");
 

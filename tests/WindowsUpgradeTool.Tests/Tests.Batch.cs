@@ -150,6 +150,63 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(1, large.CurrentBatch);
         }
 
+        public static void BatchSupportsCustomPilotCountAndManualPilot()
+        {
+            var names = Enumerable.Range(1, 10).Select(i => "PC" + i.ToString("00")).ToList();
+
+            var custom = new Batch(names, testFirst: true, isoOnShare: false, pilotCount: 5);
+            Assert.Equal(5, custom.PilotCount, "custom pilot count");
+            Assert.True(custom.TestFirst && !custom.IsManualPilot, "automatic pilot of 5");
+            Assert.Equal("PC01,PC02,PC03,PC04,PC05", string.Join(",", StartNext(custom).Select(d => d.Computer)), "5 devices start first");
+            Assert.Equal(0, StartNext(custom).Length, "rest wait for pilot of 5");
+
+            var clampedLow = new Batch(names, testFirst: true, isoOnShare: false, pilotCount: 0);
+            Assert.Equal(1, clampedLow.PilotCount, "pilot count clamped at minimum 1");
+
+            var clampedHigh = new Batch(names, testFirst: true, isoOnShare: false, pilotCount: 99);
+            Assert.Equal(Batch.MaxDevices, clampedHigh.PilotCount, "pilot count clamped at maximum 50");
+            Assert.True(!clampedHigh.TestFirst, "no pilot wait when all devices fit in pilotCount");
+
+            var manual = new Batch(names, testFirst: false, isoOnShare: false, pilotCount: 5, manualPilot: new[] { "PC08", "PC03" });
+            Assert.True(manual.IsManualPilot && manual.TestFirst, "manual pilot overrides pilotCount and enables wave 1");
+            Assert.Equal(2, manual.PilotCount, "manual pilot uses exact chosen count");
+            Assert.Equal(2, manual.BatchCount, "wave 1 pilot + wave 2 remainder");
+            var wave1 = StartNext(manual);
+            Assert.Equal("PC03,PC08", string.Join(",", wave1.Select(d => d.Computer)), "exact chosen pilot devices run in wave 1");
+            Assert.Equal(0, StartNext(manual).Length, "remaining devices wait for manual pilot");
+            Batch.End(wave1[0], ExitCode.Blocked, false, BatchNow);
+            Assert.Equal(0, StartNext(manual).Length, "blocked manual pilot does not pull an unchosen replacement");
+            Batch.End(wave1[1], ExitCode.RestartRequired, true, BatchNow);
+            var wave2 = StartNext(manual);
+            Assert.Equal(2, manual.CurrentBatch, "advances to wave 2 once manual pilot settles");
+            Assert.True(wave2.All(d => d.Computer != "PC08" && d.Computer != "PC03"), "wave 2 contains remaining devices");
+        }
+
+        public static void BatchDeviceWordsRespectNoRestartAndUpdateLane()
+        {
+            var noRestartResume = new BatchDevice { Computer = "PC01", State = BatchState.NeedsRestart, Resumes = true, NoRestart = true };
+            Assert.Equal("Waiting for a restart before continuing", noRestartResume.Words, "NoRestart + Resumes wording");
+
+            var autoRestartResume = new BatchDevice { Computer = "PC02", State = BatchState.NeedsRestart, Resumes = true, NoRestart = false };
+            Assert.Equal("Restarts for its repairs when no user is signed in, then goes on", autoRestartResume.Words, "auto-restart + Resumes wording");
+
+            var updateBatch = new Batch(new[] { "PC01", "PC02" }, testFirst: false, isoOnShare: false, isUpdate: true);
+            var started = StartNext(updateBatch);
+            Step(started[0], "Install updates");
+            Assert.True(updateBatch.Summary().Contains("1 updating"), "update lane summary uses 'updating': " + updateBatch.Summary());
+
+            var updateReady = new BatchDevice { Computer = "PC01", State = BatchState.Ready, IsUpdate = true };
+            Assert.Equal("Updates are ready; restarts to continue", updateReady.Words, "update ready wording");
+            var updateRestart = new BatchDevice { Computer = "PC02", State = BatchState.NeedsRestart, IsUpdate = true };
+            Assert.Equal("Needs a restart before the update. Restart it, then start its update again.", updateRestart.Words, "update needs restart wording");
+            var updateBlocked = new BatchDevice { Computer = "PC03", State = BatchState.Blocked, IsUpdate = true };
+            Assert.Equal("Can't update yet", updateBlocked.Words, "update blocked wording");
+            var updateStopped = new BatchDevice { Computer = "PC04", State = BatchState.Stopped, IsUpdate = true };
+            Assert.Equal("Stopped before the update started", updateStopped.Words, "update stopped wording");
+            Batch.End(started[1], ExitCode.Cancelled, true, BatchNow);
+            Assert.Equal("The update continues on the device", started[1].Words, "update cancelled while underway wording");
+        }
+
         public static void BatchProcessesGetTheSameRunWithoutThePassword()
         {
             var o = CommandLine.Parse(new[] { "upgrade", "/ISO", @"D:\w11.iso", "/Target", "Win11", "/Computer", "PC01,PC02", "/User", @"CORP\it", "/ResultShare", @"D:\Results" });

@@ -784,9 +784,15 @@ namespace WindowsUpgradeTool.Flows
             var target = o.Target ?? Target.Win10;
             // The esu command always asks for ESU, keys or not: already active needs none, and the newest updates come only with ESU.
             bool esu = EsuWanted(media, target, report.Image) || o.Command == Command.Esu;
-            if (esu && media.Facts.EsuKeyOnMedia)
+            bool esuAlreadyActive = esu && Targets.HasEsu(target) && Licensing.EsuActive();
+            if (esuAlreadyActive)
             {
-                EsuBlob.Unprotect(File.ReadAllText(media.EsuPath));
+                // ESU is already active for the current year: never copy or keep a stale esu.dat that lacks the current year.
+                Fs.DeleteFileIfExists(Paths.Esu);
+            }
+            else if (esu && media.Facts.EsuKeyOnMedia)
+            {
+                EsuFlow.ReadKeys(File.ReadAllText(media.EsuPath));
                 File.Copy(media.EsuPath, Paths.Esu, true);
             }
 

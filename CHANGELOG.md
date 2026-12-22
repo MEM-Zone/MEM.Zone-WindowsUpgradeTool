@@ -3,6 +3,36 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.47.0] - 2026-12-22
+
+### Added
+
+- Settings: reorganized into 4 panes — **General**, **Updates & Upgrades**, **Remote**, and **Branding** — with the **Ctrl+,** shortcut.
+- Tools › **Maintenance**: dedicated workspace with local actions (**Post-Install Cleanup** removing `Windows.old` plus cached and downloaded ISOs, **Repair Windows**, **Free Up Space**, **Roll Back…**, **Remove…**, and **Open Location…**) and bulk remote actions (**Post-Install Cleanup**, **Repair Windows**, **Restart Devices**, **Collect Logs**) with contextual **Quick Select** chips and **Load from Results…**.
+- Another Device: CSV import (**Import CSV…**), parallel connectivity pre-checks (**Check Connectivity**), customizable pilot wave count (1–50), and manual pilot selection checkboxes.
+- Updates: live step list while updates and ESU activation run, and per-year **ESU Licenses** rows under **System Information**.
+- Full copiable **Results Path** and **Logs** paths with **Local** / **Remote** badges across pages.
+
+### Changed
+
+- Renamed **ESU and Updates** to **Updates** with explicit version and month targeting (`Update to 19045.xxxx · YYYY-MM (Latest)` or `(Selected Build)`).
+- Separated **Update** / **Updated** / **Updating** terminology from **Upgrade** / **Upgraded** / **Upgrading** across status labels, Results, and Remote runs.
+- Displayed full operating system names (**Windows 10** / **Windows 11**) consistently across cards and headers.
+- Structured Readiness into 3 tiers (**Action Required**, **System Information**, and **Passed Checks**) with **Re-run Checks** on both check lists.
+- Split Remote **Credentials** (**Current Account** / **Alternate Account**) from **Run Overrides**, and updated **Build ISO** with a **Configure** / **Current Build** switcher, **Deployment Kit Output Folder**, **Local Updates Folder (Optional)**, and **Unattended Restart**.
+- Renamed previous Windows actions to **Roll Back…** and a bordered red **Remove…**, and updated ComboBox, CheckBox, RadioButton, and password field styling to match the rest of the window.
+
+### Fixed
+
+- ESU runs no longer enter a 3-day retry loop when ESU is already active with an older `esu.dat`, no longer miss `.NET Framework` ESU updates or the `ubr == 0` fallback, and no longer require an already-active Year 1 key when adding Year 2.
+- Windows 11 devices no longer show `"Windows 10 build 26100"` on the **Updates** page.
+- Remote collection no longer drops devices from `Pending` on transient copy errors, replays stale `Remote\run.log` instead of live local runs, or clobbers remote logs and ISOs before checking active local runs.
+- Completed remote devices are no longer marked failed after quiet log lines append, and remote update/fast-lane restarts no longer say `"Setup is ready"`, skip `logs-wanted.txt`, or ignore waiting states.
+- Stale `readiness.json` files no longer trigger false **Restart Now** prompts, bad cached remote passwords are cleared on access denied, and local 15-second restarts no longer force `/f`.
+- Active run cards and restart countdowns stay visible on Settings and About, remote runs no longer hide local status, and `RepairFlow` no longer clears `resume.json` while Setup is active.
+- **Build ISO** honors the kit's `ResultShare` and Windows 10 / Windows 11 target filter, and CLI `/ResultShare` and `/NoResultShare` options are preserved on device runs.
+- Fixed horizontal clipping at 1000 px width, missing company name in Branding **Live Preview**, keyboard focus rings and `JetBrains Mono` font in Log and Help windows, and updated cleanup to remove `EsuDownload` alongside `Media`.
+
 ## [3.46.1] - 2026-12-21
 
 ### Changed

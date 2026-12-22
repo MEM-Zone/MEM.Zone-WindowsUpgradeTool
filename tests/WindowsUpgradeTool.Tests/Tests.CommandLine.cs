@@ -65,6 +65,17 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(silent.Error == null && silent.Silent, "silent");
             Assert.True(CommandLine.Validate(new Options { Command = Command.PatchIso, Iso = "a" }).Contains("/Out"), "window shares the rules");
             Assert.True(CommandLine.Validate(new Options { Command = Command.Cleanup }) == null, "cleanup needs nothing");
+
+            var cleanupRollback = CommandLine.Parse(new[] { "cleanup", "/IncludeRollback" });
+            Assert.True(cleanupRollback.Error == null && cleanupRollback.Command == Command.Cleanup && cleanupRollback.IncludeRollback, "/IncludeRollback accepted on cleanup");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/IncludeRollback" }).Error.Contains("/IncludeRollback"), "/IncludeRollback rejected on upgrade");
+
+            var copyTo = CommandLine.Parse(new[] { "upgrade", "/ISO", @"D:\w11.iso", "/Computer", "PC01", "/ResultsCopyTo", @"D:\Results" });
+            Assert.True(copyTo.Error == null && copyTo.ResultsCopyTo == @"D:\Results", "/ResultsCopyTo parses cleanly");
+
+            var remoteRestart = CommandLine.Parse(new[] { "remote-restart", "/Computer", "PC01" });
+            Assert.True(remoteRestart.Error == null && remoteRestart.Command == Command.RemoteRestart && remoteRestart.Computer == "PC01", "remote-restart /Computer PC01 parses cleanly");
+            Assert.True(CommandLine.Parse(new[] { "remote-restart" }).Error != null, "remote-restart requires /Computer");
         }
     }
 }

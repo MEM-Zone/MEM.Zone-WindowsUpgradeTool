@@ -8,7 +8,9 @@ namespace WindowsUpgradeTool.Core
         /// <summary>Internal: goes on with the run a restart interrupted (resume.json); the resume task starts it.</summary>
         Resume,
         /// <summary>The window's name for a run on another device (Options.Computer); never parsed.</summary>
-        Remote }
+        Remote,
+        /// <summary>Restart one or more remote devices (RemoteRun).</summary>
+        RemoteRestart }
 
     public static class ExitCode
     {
@@ -107,6 +109,8 @@ namespace WindowsUpgradeTool.Core
         public string ResultsCopyTo { get; set; }
         /// <summary>unshare: also delete the devices' results and logs in the shared folder.</summary>
         public bool DeleteResults { get; set; }
+        /// <summary>cleanup: also remove Windows.old and Setup's rollback files.</summary>
+        public bool IncludeRollback { get; set; }
         /// <summary>update from the window: the release its sheet showed, so what's installed is what was agreed to.</summary>
         public UpdateManifest Release { get; set; }
         /// <summary>RestartPolicy written into the ISO for the post-upgrade stage.</summary>
@@ -141,7 +145,7 @@ namespace WindowsUpgradeTool.Core
         public const string Usage =
 @"Windows Upgrade Tool — upgrade Windows 10 devices in place to Windows 10 22H2 (then patch, activate KMS and ESU) or
 to Windows 11 (then patch and activate KMS).
-Without arguments it opens the window. check, scan, upgrade, cleanup and patch-iso open it with those values and run,
+Without arguments it opens the window. check, scan, upgrade, repair, cleanup and patch-iso open it with those values and run,
 unless /Silent; the other commands run in the console.
 
 Usage:
@@ -150,7 +154,7 @@ Usage:
                              [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/IgnoreFailedChecks] [/SkipRepair] [/Yes] [/NoRestart]
-  WindowsUpgradeTool check|scan|upgrade ... /Computer <name>[,<name>...] [/User <DOMAIN\user>] [/AllAtOnce]
+  WindowsUpgradeTool check|scan|upgrade|esu|cleanup|confirm|repair ... /Computer <name>[,<name>...] [/User <DOMAIN\user>] [/AllAtOnce]
                                                                           Run it on other devices from here (see /Computer)
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
   WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoCatalog] [/NoDotNet] [/Yes] [/NoRestart]
@@ -163,7 +167,7 @@ Usage:
                                                                           Check the Windows 11 hardware requirements; with /Fix,
                                                                           turn on the TPM and Secure Boot and convert the disk to GPT
   WindowsUpgradeTool finish                                               Run pending post-upgrade steps now
-  WindowsUpgradeTool cleanup                                              Free space before upgrading (Start-WindowsCleanup profile)
+  WindowsUpgradeTool cleanup [/IncludeRollback]                           Free space before upgrading (Start-WindowsCleanup profile)
   WindowsUpgradeTool confirm [/Yes]                                       Confirm the upgrade: remove Windows.old and Setup's rollback files
   WindowsUpgradeTool go-back /Yes                                         Undo the upgrade within the rollback window; the device restarts
   WindowsUpgradeTool unlock                                               Allow the upgrade again after a failed, rolled-back or undone run
@@ -223,7 +227,7 @@ Usage:
                   with /Computer, at startup. A deployment runs the upgrade again. The long scans run once a day at most.
                   check, scan and upgrade repair WMI and disabled services by themselves, and run the whole repair when they
                   keep Windows from mounting the ISO. The log has each cause, what was tried and what worked.
-  /Computer       check, scan, upgrade: run on that device instead, unattended as SYSTEM, and follow it here. It needs a
+  /Computer       check, scan, upgrade, esu, cleanup, confirm, repair: run on that device instead, unattended as SYSTEM, and follow it here. It needs a
                   domain-joined device with its admin shares (ADMIN$, C$), File and Printer Sharing (445), this account an
                   administrator there, and an elevated prompt here. An ISO on this computer is copied to the device first
                   (not again while the same one is there); one on a \\server\share is read by the device's computer account,
@@ -259,6 +263,10 @@ Usage:
                   patch-iso puts it in the ISO; check, scan and upgrade use it instead of the ISO's.
                   Default: a Results folder next to the exe the tool was started from. Started from a USB stick, the stick's
                   Results folder gets a copy as well. The device always keeps its own logs in ProgramData\WindowsUpgradeTool\Logs.
+  /NoResultShare  Don't copy results or logs to a result share named in the ISO's manifest (used by launchers that collect
+                  results locally).
+  /IncludeRollback
+                  cleanup: also remove Windows.old and Setup's previous Windows rollback installation.
   /Restarts       When devices restart automatically for the updates after the upgrade: WhenSignedOut (default,
                   only while no user is signed in), AnyTime (2-minute warning) or Never.
   /MsuFolder      A folder of .msu packages, for networks without the Catalog. Windows 11: one cumulative update with its
@@ -361,6 +369,8 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                         break;
                     case "resultshare": if (!Value(args, ref i, out var share)) return Missing(o, a); o.ResultShare = share; break;
                     case "noresultshare": o.NoResultShare = true; break;
+                    case "resultscopyto": if (!Value(args, ref i, out var copyTo)) return Missing(o, a); o.ResultsCopyTo = copyTo; break;
+                    case "includerollback": o.IncludeRollback = true; break;
                     case "target":
                         if (!Value(args, ref i, out var target)) return Missing(o, a);
                         o.Target = Targets.Parse(target);
@@ -436,6 +446,8 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
             if (o.RemoteUser != null && o.Computer == null) return "/User applies with /Computer.";
             if (o.AllAtOnce && RemoteRun.Computers(o.Computer).Count < 2) return "/AllAtOnce applies to several devices (/Computer PC01,PC02,…).";
             if (o.DeleteResults && o.Command != Command.Unshare) return "/DeleteResults applies to unshare.";
+            if (o.IncludeRollback && o.Command != Command.Cleanup) return "/IncludeRollback applies to cleanup.";
+            if (o.Command == Command.RemoteRestart && string.IsNullOrWhiteSpace(o.Computer)) return "remote-restart needs /Computer.";
             if (o.Command == Command.Unshare && string.IsNullOrWhiteSpace(o.ShareName)) return "/ShareName is required: the share to remove.";
             if (o.ForceCheck && o.Command != Command.Check && o.Command != Command.Scan && o.Command != Command.Upgrade
                 && o.Command != Command.Repair && o.Command != Command.PrepareWin11) return "/ForceCheck applies to check, scan, upgrade, repair and prepare-win11.";
@@ -483,6 +495,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                 case "prepare-win11": command = Command.PrepareWin11; return true;
                 case "unshare": command = Command.Unshare; return true;
                 case "update": command = Command.Update; return true;
+                case "remote-restart": command = Command.RemoteRestart; return true;
                 case "help": command = Command.Help; return true;
                 default: command = Command.Help; return false;
             }

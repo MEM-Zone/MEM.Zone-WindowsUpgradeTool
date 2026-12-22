@@ -22,13 +22,41 @@ namespace WindowsUpgradeTool.Flows
         private readonly Logger _log;
         private readonly Dictionary<BatchDevice, Process> _processes = new Dictionary<BatchDevice, Process>();
         private readonly Timer _timer;
+        private readonly int _pilotTarget;
+        private readonly bool _manualPilot;
+        private readonly HashSet<string> _pilotNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool _pilotReleased;
 
-        public BatchRun(Options o, Logger log)
+        public BatchRun(Options o, Logger log) : this(o, log, 0, null) { }
+
+        /// <param name="pilotCount">Number of pilot devices to finish before starting the rest (0 uses default: 3 for ISO upgrades when not AllAtOnce).</param>
+        /// <param name="manualPilot">Explicit list of pilot computer names; when non-empty, they go first and the rest wait until they succeed or Continue() is called.</param>
+        public BatchRun(Options o, Logger log, int pilotCount, ICollection<string> manualPilot)
         {
             _options = o;
             _password = o.RemotePassword;
             _log = log;
-            Batch = new Batch(RemoteRun.Computers(o.Computer), !o.AllAtOnce, RemoteRun.IsShare(o.Iso));
+            var computers = RemoteRun.Computers(o.Computer);
+            if (manualPilot != null && manualPilot.Count > 0)
+            {
+                var requested = new HashSet<string>(
+                    manualPilot.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => RemoteRun.Computer(p) ?? p.Trim()),
+                    StringComparer.OrdinalIgnoreCase);
+                var pilots = computers.Where(c => requested.Contains(c)).ToList();
+                if (pilots.Count > 0)
+                {
+                    foreach (var p in pilots) _pilotNames.Add(p);
+                    computers = pilots.Concat(computers.Where(c => !_pilotNames.Contains(c))).ToList();
+                    _manualPilot = _pilotNames.Count < computers.Count;
+                }
+            }
+            if (!_manualPilot && pilotCount > 0 && pilotCount < computers.Count)
+                _pilotTarget = pilotCount;
+
+            bool needsIso = RemoteFlow.NeedsIso(o);
+            bool useBuiltInPilot = !_manualPilot && _pilotTarget == 0 && !o.AllAtOnce && needsIso;
+            bool highConcurrency = !needsIso || RemoteRun.IsShare(o.Iso);
+            Batch = new Batch(computers, useBuiltInPilot, highConcurrency);
             _timer = new Timer(_ => StartNext(), null, TimeSpan.Zero, TimeSpan.FromSeconds(15));
         }
 
@@ -42,7 +70,11 @@ namespace WindowsUpgradeTool.Flows
 
         public void Continue()
         {
-            lock (_gate) Batch.Continue();
+            lock (_gate)
+            {
+                _pilotReleased = true;
+                Batch.Continue();
+            }
             StartNext();
         }
 
@@ -75,8 +107,25 @@ namespace WindowsUpgradeTool.Flows
         private void StartNext()
         {
             lock (_gate)
-                foreach (var device in Batch.Next(DateTime.UtcNow))
+            {
+                if (Batch.Held) return;
+                var next = Batch.Next(DateTime.UtcNow);
+                if (!_pilotReleased && _manualPilot)
+                {
+                    int pilotReady = Batch.Devices.Count(d => _pilotNames.Contains(d.Computer) && (d.State == BatchState.Ready || d.State == BatchState.Done));
+                    if (pilotReady < _pilotNames.Count)
+                        next = next.Where(d => _pilotNames.Contains(d.Computer)).ToList();
+                }
+                else if (!_pilotReleased && _pilotTarget > 0)
+                {
+                    int ready = Batch.Devices.Count(d => d.State == BatchState.Ready || d.State == BatchState.Done);
+                    int active = Batch.Devices.Count(d => d.Active);
+                    if (ready < _pilotTarget)
+                        next = next.Take(Math.Max(0, _pilotTarget - ready - active)).ToList();
+                }
+                foreach (var device in next)
                     Start(device);
+            }
         }
 
         private void Start(BatchDevice device)

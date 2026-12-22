@@ -22,7 +22,7 @@
       </DockPanel>
     </Border>
     <StackPanel DockPanel.Dock="Bottom" Margin="24,0,24,20">
-      <TextBlock x:Name="TxtError" Foreground="#B0000F" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+      <TextBlock x:Name="TxtError" Foreground="{StaticResource Destructive}" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
       <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0"/>
     </StackPanel>
     <!-- A long body scrolls between them, so the buttons stay on a small screen. -->

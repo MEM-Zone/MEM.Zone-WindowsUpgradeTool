@@ -19,7 +19,12 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(Parse("upgrade", "/ISO", @"D:\media", "/Computer", "PC01").Error.Contains("share"), "a local folder isn't");
             Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", "localhost").Error != null, "not this computer");
             Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/Computer", Environment.MachineName).Error != null, "not this computer by name");
-            Assert.True(Parse("repair", "/Computer", "PC01").Error != null, "check, scan and upgrade only");
+            Assert.Equal(null, Parse("esu", "/Computer", "PC01").Error, "esu remote allowed");
+            Assert.Equal(null, Parse("cleanup", "/IncludeRollback", "/Computer", "PC01").Error, "cleanup /IncludeRollback remote allowed");
+            Assert.Equal(null, Parse("confirm", "/Computer", "PC01").Error, "confirm remote allowed");
+            Assert.Equal(null, Parse("repair", "/Computer", "PC01").Error, "repair remote allowed");
+            Assert.Equal(null, Parse("remote-restart", "/Computer", "PC01").Error, "remote-restart allowed");
+            Assert.True(Parse("patch-iso", "/ISO", "a.iso", "/Out", "o", "/Computer", "PC01").Error != null, "patch-iso cannot run remotely");
             Assert.True(Parse("upgrade", "/ISO", @"\\srv\deploy\w10.iso", "/ReflectDrivers", @"C:\drivers", "/Computer", "PC01").Error != null,
                 "drivers from a share too");
         }
@@ -243,6 +248,29 @@ namespace WindowsUpgradeTool.Tests
             var launcherArgs = RemoteRun.LauncherArgs(localShare, "PC01");
             Assert.True(!launcherArgs.Contains("/NoResultShare") && launcherArgs.Contains("/ResultShare") && launcherArgs.Contains(@"C:\ProgramData\WindowsUpgradeTool\Results"),
                 "LauncherArgs keeps local /ResultShare without /NoResultShare");
+        }
+
+        public static void RemoteDeviceArgsForCleanupEsuAndResultsCopyTo()
+        {
+            var cleanup = CommandLine.Parse(new[] { "cleanup", "/IncludeRollback", "/Computer", "PC01" });
+            Assert.Equal(null, cleanup.Error, "cleanup /IncludeRollback /Computer parses cleanly");
+            var cleanupArgs = RemoteRun.DeviceArgs(cleanup);
+            Assert.True(cleanupArgs.Contains("cleanup") && cleanupArgs.Contains("/IncludeRollback") && !cleanupArgs.Contains("/ISO"),
+                "cleanup DeviceArgs passes /IncludeRollback without /ISO");
+
+            var esu = CommandLine.Parse(new[] { "esu", "/ISO", @"\\srv\deploy\w10.iso", "/NoCatalog", "/NoDotNet", "/EsuYear", "2", "/Computer", "PC01" });
+            Assert.Equal(null, esu.Error, "esu /NoCatalog /NoDotNet /Computer parses cleanly");
+            var esuArgs = RemoteRun.DeviceArgs(esu);
+            Assert.True(esuArgs.Contains("esu") && esuArgs.Contains("/NoCatalog") && esuArgs.Contains("/NoDotNet")
+                && esuArgs.Contains("/EsuYear") && esuArgs.Contains("2"),
+                "esu DeviceArgs preserves /NoCatalog, /NoDotNet, and /EsuYear");
+
+            var copyTo = CommandLine.Parse(new[] { "upgrade", "/ISO", @"D:\w11.iso", "/Computer", "PC01,PC02", "/ResultsCopyTo", @"D:\SharedCopy" });
+            Assert.Equal(null, copyTo.Error, "/ResultsCopyTo parses cleanly");
+            var launcherArgs = RemoteRun.LauncherArgs(copyTo, "PC02");
+            int idx = launcherArgs.IndexOf("/ResultsCopyTo");
+            Assert.True(idx >= 0 && idx + 1 < launcherArgs.Count && launcherArgs[idx + 1] == @"D:\SharedCopy",
+                "LauncherArgs preserves /ResultsCopyTo and its folder path");
         }
     }
 }

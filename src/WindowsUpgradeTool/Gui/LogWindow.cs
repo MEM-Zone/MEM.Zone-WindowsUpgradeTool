@@ -86,6 +86,8 @@ namespace WindowsUpgradeTool.Gui
             Background = (Brush)FindResource("Content");
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 13;
+            FocusCues.Track(this);
+            SwitchRows.Track(this);
 
             _all = new RadioButton { Style = StyleOf("Segment"), GroupName = "LogShow", Content = "All", IsChecked = true };
             _problems = new RadioButton { Style = StyleOf("Segment"), GroupName = "LogShow", Content = "Problems" };
@@ -415,7 +417,7 @@ namespace WindowsUpgradeTool.Gui
         <ColumnDefinition Width='Auto' SharedSizeGroup='Source'/>
         <ColumnDefinition Width='*'/>
       </Grid.ColumnDefinitions>
-      <TextBlock Text='{Binding Time}' Foreground='#6E6E73' FontFamily='Consolas'/>
+      <TextBlock Text='{Binding Time}' Foreground='#6E6E73' FontFamily='{DynamicResource MonoFont}'/>
       <Ellipse Grid.Column='1' Width='8' Height='8' Fill='{Binding Dot}' VerticalAlignment='Center' HorizontalAlignment='Left'/>
       <TextBlock Grid.Column='2' Text='{Binding Source}' Foreground='#6E6E73' Margin='0,0,10,0' MinWidth='0'/>
       <TextBlock Grid.Column='3' Text='{Binding Text}' TextTrimming='CharacterEllipsis'/>

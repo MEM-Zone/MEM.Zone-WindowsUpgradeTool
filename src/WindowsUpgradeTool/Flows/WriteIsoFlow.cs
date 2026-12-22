@@ -27,7 +27,7 @@ namespace WindowsUpgradeTool.Flows
             if (!File.Exists(folderManifest))
                 throw new ToolException($"{Path.GetFileName(folder)} has no {Path.GetFileName(folderManifest)} beside it: write-iso takes a media folder this tool built.");
             var manifest = Json.ReadFile<MediaManifest>(folderManifest);
-            var target = Enum.TryParse(manifest.Target, out Target t) ? t : Target.Win10;
+            var target = Targets.FromStored(manifest.Target);
             var outDir = Path.GetDirectoryName(folder);
             using var buildLock = PatchIsoFlow.LockOutputFolder(outDir);
             long need = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) + Thresholds.GiB;

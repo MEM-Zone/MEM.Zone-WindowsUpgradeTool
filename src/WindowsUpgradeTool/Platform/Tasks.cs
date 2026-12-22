@@ -54,7 +54,7 @@ namespace WindowsUpgradeTool.Platform
         {
             log.Info($"Restarting in {delaySeconds} seconds: {reason}");
             // The comment is what a signed-in user sees: how long it may take too.
-            RestartWithMessage(log, delaySeconds, RestartWords.Comment(reason, Branding.Current));
+            RestartWithMessage(log, delaySeconds, RestartWords.Comment(reason, Branding.Current), force: false);
         }
 
         internal static string ShutdownComment(string message)
@@ -63,10 +63,11 @@ namespace WindowsUpgradeTool.Platform
             return comment.Length > 512 ? comment.Substring(0, 512) : comment;
         }
 
-        public static void RestartWithMessage(Logger log, int delaySeconds, string fullMessage)
+        public static void RestartWithMessage(Logger log, int delaySeconds, string fullMessage, bool force = true)
         {
             var comment = ShutdownComment(fullMessage);
-            var r = Proc.Run(Paths.Shutdown, $"/r /f /t {delaySeconds} /c \"{comment}\"", log);
+            var forceFlag = force ? "/f " : "";
+            var r = Proc.Run(Paths.Shutdown, $"/r {forceFlag}/t {delaySeconds} /c \"{comment}\"", log);
             // 1115: a shutdown is in progress; 1190: one is already scheduled.
             if (r.ExitCode == 1115 || r.ExitCode == 1190)
             {

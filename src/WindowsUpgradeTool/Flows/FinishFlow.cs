@@ -466,6 +466,15 @@ namespace WindowsUpgradeTool.Flows
                 if (noRestart) log.Info("Restart when convenient; the task continues afterwards (or run 'WindowsUpgradeTool finish').");
                 else if (!interactive)
                 {
+                    if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1")
+                    {
+                        var remoteDir = Path.Combine(Paths.WorkDir, RemoteRun.Folder);
+                        Directory.CreateDirectory(remoteDir);
+                        File.WriteAllText(Path.Combine(remoteDir, RemoteRun.LogsWantedFile), "");
+                        Results.PublishProgress(state, "Waiting for a restart to finish installing updates", log);
+                        log.Info("The computer that started this run copies the logs, then sees to the restart to finish installing updates. Without it, this device restarts once its policy allows (checked hourly).");
+                        return ExitCode.RestartRequired;
+                    }
                     Results.PublishProgress(state, "Waiting for a restart to finish installing updates", log);
                     Restarts.Unattended(state, "finish installing updates", log);
                 }
@@ -500,16 +509,16 @@ namespace WindowsUpgradeTool.Flows
 
         private static bool ActivateEsu(FinishState state, Logger log)
         {
+            if (Licensing.EsuActive())
+            {
+                log.Info("ESU is already active.");
+                state.MarkDone(Step.Esu);
+                Save(state);
+                DeleteEsuCopies();
+                return true;
+            }
             if (!File.Exists(Paths.Esu))
             {
-                // No keys were needed: ESU was already active when the esu command started.
-                if (Licensing.EsuActive())
-                {
-                    log.Info("ESU is already active.");
-                    state.MarkDone(Step.Esu);
-                    Save(state);
-                    return true;
-                }
                 log.Warn("esu.dat is missing; ESU can't be activated by this tool.");
                 return false;
             }
@@ -518,7 +527,7 @@ namespace WindowsUpgradeTool.Flows
             List<EsuKey> keys;
             try
             {
-                keys = EsuBlob.Unprotect(File.ReadAllText(Paths.Esu));
+                keys = EsuFlow.ReadKeys(File.ReadAllText(Paths.Esu));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
                                        || ex is CryptographicException || ex is SerializationException)
@@ -529,7 +538,7 @@ namespace WindowsUpgradeTool.Flows
             bool allLicensed = true;
             // As Set-WindowsESU does: the activation addresses first, so a blocked one is named before activation fails on it.
             List<EndpointResult> endpoints = null;
-            if (keys.Any(k => !Licensing.IsLicensed(k.ActivationId)))
+            if (keys.Any(k => !Licensing.IsEsuYearActive(k.Year)))
             {
                 Ui.Progress("Checking Microsoft's activation addresses", null);
                 endpoints = ActivationEndpoints.Test(log);
@@ -538,7 +547,7 @@ namespace WindowsUpgradeTool.Flows
             }
             foreach (var key in keys)
             {
-                if (Licensing.IsLicensed(key.ActivationId)) continue;
+                if (Licensing.IsEsuYearActive(key.Year)) continue;
                 Ui.Progress($"Activating ESU Year {key.Year}", null);
                 try
                 {
@@ -553,7 +562,7 @@ namespace WindowsUpgradeTool.Flows
                 {
                     log.Warn($"ESU Year {key.Year} activation failed: " + (ex is ToolException ? ex.Message : Licensing.Describe(ex)));
                 }
-                if (Licensing.IsLicensed(key.ActivationId)) log.Success($"ESU Year {key.Year} activated.");
+                if (Licensing.IsEsuYearActive(key.Year)) log.Success($"ESU Year {key.Year} activated.");
                 else allLicensed = false;
             }
             // Why a year didn't activate, in the log: no key, the licence's state, unreachable activation addresses, and the
@@ -562,7 +571,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 try
                 {
-                    EsuDiagnosis.WhyNotActive(keys.Where(k => !Licensing.IsLicensed(k.ActivationId)).Select(k => k.Year), log, out _, endpoints);
+                    EsuDiagnosis.WhyNotActive(keys.Where(k => !Licensing.IsEsuYearActive(k.Year)).Select(k => k.Year), log, out _, endpoints);
                 }
                 catch (Exception ex) when (Licensing.IsWmiError(ex))
                 {
@@ -571,14 +580,17 @@ namespace WindowsUpgradeTool.Flows
             }
             // The year in effect is what protects the device: media with older years only isn't enough.
             int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
-            var inEffect = keys.FirstOrDefault(k => k.Year == yearNow);
-            if (inEffect == null)
+            if (!Licensing.EsuActive())
             {
-                log.Warn($"The media has no ESU key for Year {yearNow}, which is in effect. Build the ISO again with the Year {yearNow} key.");
-                return false;
+                var inEffect = keys.FirstOrDefault(k => k.Year == yearNow);
+                if (inEffect == null && !Licensing.IsEsuYearActive(yearNow))
+                {
+                    log.Warn($"The media has no ESU key for Year {yearNow}, which is in effect. Build the ISO again with the Year {yearNow} key.");
+                    return false;
+                }
+                if (inEffect != null && !Licensing.IsLicensed(inEffect.ActivationId)) return false;
             }
-            if (!Licensing.IsLicensed(inEffect.ActivationId)) return false;
-            if (!allLicensed) log.Warn($"ESU Year {inEffect.Year} is active, but an earlier year didn't activate; see the log.");
+            if (!allLicensed) log.Warn($"ESU Year {yearNow} is active, but an earlier year didn't activate; see the log.");
 
             state.MarkDone(Step.Esu);
             Save(state);

@@ -17,7 +17,7 @@ using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
 {
-    internal enum Page { Device, Status, ResultsSetup, Results, DeviceDetail, BuildSetup, BuildRunning, BuildReady, Esu, Remote, Settings, About }
+    internal enum Page { Device, Status, ResultsSetup, Results, DeviceDetail, BuildSetup, BuildRunning, BuildReady, Esu, Remote, Maintenance, Settings, About }
 
     internal sealed class IssueRow
     {
@@ -117,6 +117,16 @@ namespace WindowsUpgradeTool.Gui
         private DateTime? _dismActive;
         private string _lastProblem;
 
+        private readonly Dictionary<System.Windows.Controls.Button, CopyFeedback> _copyFeedback =
+            new Dictionary<System.Windows.Controls.Button, CopyFeedback>();
+        private sealed class CopyFeedback
+        {
+            public DispatcherTimer Timer { get; set; }
+            public object OriginalTip { get; set; }
+            public object OriginalForeground { get; set; }
+            public System.Windows.Controls.ToolTip Popup { get; set; }
+        }
+
         /// <summary>The exit code of the last command, returned when the window closes.</summary>
         public int ExitCode { get; private set; }
 
@@ -165,11 +175,13 @@ namespace WindowsUpgradeTool.Gui
             foreach (var box in new[] { PwdProKey, PwdEsu1, PwdEsu2, PwdEsu3 }) KeyFields.Attach(box);
             LstSteps.ItemsSource = _steps;
             LstDeviceSteps.ItemsSource = _steps;
+            LstEsuSteps.ItemsSource = _steps;
             FollowAttention();
             InitDevice();
             InitBuild();
             InitResults();
             InitRemote();
+            InitMaintenance();
             InitSettings();
             InitEsu();
             if (Enum.TryParse(_settings.Page, out Page remembered) && remembered != Page.BuildRunning && remembered != Page.DeviceDetail)
@@ -224,6 +236,17 @@ namespace WindowsUpgradeTool.Gui
             });
         }
 
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            if (_tourLayer == null && e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                ShowPage(Page.Settings);
+                e.Handled = true;
+                return;
+            }
+            base.OnPreviewKeyDown(e);
+        }
+
         protected override void OnClosing(CancelEventArgs e)
         {
             // Following a remote run stops nothing when the window closes.
@@ -264,14 +287,47 @@ namespace WindowsUpgradeTool.Gui
         private void Nav_Checked(object sender, RoutedEventArgs e)
         {
             if (!IsLoaded) return;
-            if (sender == NavDevice && _page != Page.Device && _page != Page.Remote) ShowPage(SegThere.IsChecked == true ? Page.Remote : Page.Device);
+            if (sender == NavDevice && _page != Page.Device && !(_page == Page.Remote && !_remoteForUpdates))
+            {
+                if (SegThere.IsChecked == true) OpenRemote(false);
+                else ShowPage(Page.Device);
+            }
+            else if (sender == NavEsu && _page != Page.Esu && !(_page == Page.Remote && _remoteForUpdates))
+            {
+                if (SegThere.IsChecked == true) OpenRemote(true);
+                else ShowPage(Page.Esu);
+            }
             else if (sender == NavResults && _page != Page.Results && _page != Page.ResultsSetup && _page != Page.DeviceDetail)
                 ShowPage(Page.Results);
             else if (sender == NavBuild && _page != Page.BuildSetup && _page != Page.BuildRunning && _page != Page.BuildReady)
+            {
                 ShowPage(BuildPage());
-            else if (sender == NavEsu && _page != Page.Esu) ShowPage(Page.Esu);
+                SyncBuildModeHeader();
+            }
+            else if (sender == NavMaint && _page != Page.Maintenance)
+                ShowPage(Page.Maintenance);
             else if (sender == NavSettings && _page != Page.Settings) ShowPage(Page.Settings);
             else if (sender == NavAbout && _page != Page.About) ShowPage(Page.About);
+        }
+
+        private void Where_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool remote = SegThere.IsChecked == true;
+            if (_page == Page.Device || (_page == Page.Remote && !_remoteForUpdates))
+            {
+                if (remote && (_page != Page.Remote || _remoteForUpdates)) OpenRemote(false);
+                else if (!remote && _page != Page.Device) ShowPage(Page.Device);
+            }
+            else if (_page == Page.Esu || (_page == Page.Remote && _remoteForUpdates))
+            {
+                if (remote && (_page != Page.Remote || !_remoteForUpdates)) OpenRemote(true);
+                else if (!remote && _page != Page.Esu) ShowPage(Page.Esu);
+            }
+            else if (_page == Page.Maintenance)
+            {
+                PrepareMaintenance(remote);
+            }
         }
 
         private void ShowPage(Page page)
@@ -279,13 +335,15 @@ namespace WindowsUpgradeTool.Gui
             // Status is part of Upgrade: an older setting or the confirm task still asks for it by name.
             if (page == Page.Status) page = Page.Device;
             _page = page;
-            var nav = page == Page.Device || page == Page.Remote ? NavDevice
+            var nav = (page == Page.Device || (page == Page.Remote && !_remoteForUpdates)) ? NavDevice
+                : (page == Page.Esu || (page == Page.Remote && _remoteForUpdates)) ? NavEsu
+                : page == Page.Maintenance ? NavMaint
                 : page == Page.Settings ? NavSettings
                 : page == Page.About ? NavAbout
                 : page == Page.Results || page == Page.ResultsSetup || page == Page.DeviceDetail ? NavResults
-                : page == Page.Esu ? NavEsu : NavBuild;
+                : NavBuild;
             if (nav.IsChecked != true) nav.IsChecked = true;
-            if (page == Page.Device && SegHere.IsChecked != true) SegHere.IsChecked = true;
+            if ((page == Page.Device || page == Page.Esu) && SegHere.IsChecked != true) SegHere.IsChecked = true;
             if (page == Page.Remote && SegThere.IsChecked != true) SegThere.IsChecked = true;
 
             PageDevice.Visibility = Show(page == Page.Device);
@@ -296,33 +354,36 @@ namespace WindowsUpgradeTool.Gui
             PageBuildReady.Visibility = Show(page == Page.BuildReady);
             PageEsu.Visibility = Show(page == Page.Esu);
             PageRemote.Visibility = Show(page == Page.Remote);
+            PageMaintenance.Visibility = Show(page == Page.Maintenance);
             PageSettings.Visibility = Show(page == Page.Settings);
             PageAbout.Visibility = Show(page == Page.About);
 
-            TxtTitle.Text = page == Page.Device || page == Page.Remote ? "Upgrade"
-                : page == Page.ResultsSetup || page == Page.Results ? "Results" : page == Page.Esu ? "ESU and Updates"
-                : page == Page.Settings ? "Settings" : page == Page.About ? "About" : "Build ISO";
-            BoxWhere.Visibility = BoxTarget.Visibility = Show(page == Page.Device || page == Page.Remote);
+            TxtTitle.Text = (page == Page.Device || (page == Page.Remote && !_remoteForUpdates)) ? "Upgrade"
+                : (page == Page.Esu || (page == Page.Remote && _remoteForUpdates)) ? "Updates"
+                : page == Page.ResultsSetup || page == Page.Results || page == Page.DeviceDetail ? "Results"
+                : page == Page.Maintenance ? "Maintenance"
+                : page == Page.Settings ? "Settings"
+                : page == Page.About ? "About"
+                : "Build ISO";
+            BoxWhere.Visibility = Show(page == Page.Device || page == Page.Esu || page == Page.Remote || page == Page.Maintenance);
+            BoxTarget.Visibility = Show(page == Page.Device || (page == Page.Remote && !_remoteForUpdates));
+            BoxEsuMode.Visibility = Show(page == Page.Esu || (page == Page.Remote && _remoteForUpdates));
+            BoxBuildMode.Visibility = Show(page == Page.BuildSetup || page == Page.BuildReady);
+            BoxBuildTarget.Visibility = Show(page == Page.BuildSetup);
+            BoxSettingsPane.Visibility = Show(page == Page.Settings);
             BoxSearch.Visibility = BtnResultsRefresh.Visibility = Show(page == Page.Results);
             BtnNewBuild.Visibility = Show(page == Page.BuildReady);
-
-            BoxBuildTarget.Visibility = Show(page == Page.BuildSetup);
-            // Every page's default button sits in its main card now.
-            Footer.Visibility = Visibility.Collapsed;
             SyncRunCard();
 
             if (page == Page.Device) RefreshStatus();
             if (page == Page.Results) LoadResults();
             if (page == Page.ResultsSetup) PrepareResultsSetup();
-            if (page == Page.BuildSetup) RefreshBuildSetup();
-            if (page == Page.BuildReady) RefreshBuildReady();
+            if (page == Page.BuildSetup) { RefreshBuildSetup(); SyncBuildModeHeader(); }
+            if (page == Page.BuildReady) { RefreshBuildReady(); SyncBuildModeHeader(); }
             if (page == Page.Esu) RefreshEsuPage();
+            if (page == Page.Maintenance) PrepareMaintenance(SegThere.IsChecked == true);
             if (page == Page.Settings) PrepareSettings();
-            if (page == Page.Remote)
-            {
-                RefreshRemote();
-                ShowRemoteRuns();
-            }
+            if (page == Page.Remote) PrepareRemote();
         }
 
         private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -334,7 +395,9 @@ namespace WindowsUpgradeTool.Gui
         }
 
         private void SyncRunCard() =>
-            RunCard.Visibility = Show(_runCardShown && ((_page != Page.About && _page != Page.Settings) || (_page == Page.About && _runCommand == Command.Update)));
+            RunCard.Visibility = Show(_runCardShown && (_busy || _restartTimer.IsEnabled || _restarting
+                || (_page != Page.About && _page != Page.Settings)
+                || (_page == Page.About && _runCommand == Command.Update)));
 
         /// <summary>
         /// Results' attention count, wherever the results code writes it: a pill when there is one, and in the item's
@@ -461,7 +524,8 @@ namespace WindowsUpgradeTool.Gui
             _runLog = log;
             _lastProblem = null;
             // A run on another device is the window's own kind: this device's page and story stay as they are.
-            var shown = o.Computer != null ? Command.Remote : o.Command;
+            var shown = o.Command == Command.RemoteRestart ? Command.RemoteRestart
+                : o.Computer != null ? Command.Remote : o.Command;
             _runCommand = shown;
             _runWatching = o.WatchRemote;
             _runElsewhere = o.Computer != null;
@@ -472,7 +536,7 @@ namespace WindowsUpgradeTool.Gui
             _runOptions = o;
             // Nothing restarts the device under a running command; a device command starts the device's story afresh.
             _restartTimer.Stop();
-            if (IsDeviceCommand(shown) && o.Computer == null && !o.WatchRemote) ClearRestart();
+            if (IsLocalDeviceCommand(shown) && o.Computer == null && !o.WatchRemote) ClearRestart();
             // The same progress screen for a run here or on another device; the page header says which (LoadDevice puts it back).
             TxtStepsHeader.Text = o.WatchRemote ? "Started remotely" + (RemoteRunFrom() is string from ? " from " + from : "")
                 : "Running on this device";
@@ -539,10 +603,10 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        /// <summary>This computer's readiness and tools: hidden while the page shows a run on another device.</summary>
+        /// <summary>This computer's readiness: hidden while the page shows a run on another device.</summary>
         private void ShowLocalSections(bool show)
         {
-            foreach (var element in new UIElement[] { TxtReadinessHeader, GrpReadiness, TxtMaintHeader, GrpMaint })
+            foreach (var element in new UIElement[] { TxtReadinessHeader, GrpReadiness })
                 element.Visibility = Show(show);
         }
 
@@ -557,21 +621,35 @@ namespace WindowsUpgradeTool.Gui
             foreach (var element in new UIElement[]
                      {
                          BtnFinish, BtnStatusExport, BtnRemoveLock, BtnGoBack, BtnDeleteOld, BtnChooseMedia, BtnChangeMedia, BtnRestartNow, BtnRestartLater,
-                         BtnCheckOnly, ChkSkipChecks, LstIssues, PnlRemote, BtnRemoveShare, BtnAddResults, BtnChangeLocation, BtnDeviceWatch, BtnUpdate, BtnUpdateRestart, BtnSaveLogs, RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, BtnMaintCheck, BtnMaintRepair, BtnMaintFreeUp, BtnMaintExport,
-                         BoxTarget, BoxBuildTarget, BtnBuild, BtnNewBuild, BtnEsuInstall, BtnEsuCheck, BtnEsuSource, ChkEsuDownload,
+                         BtnCheckOnly, BtnCheckPassed, ChkSkipChecks, LstIssues, PnlRemote, BtnRemoveShare, BtnAddResults, BtnChangeLocation,
+                         BtnDeviceWatch, BtnDeviceRetry, BtnUpgradeReady, BtnUpdate, BtnUpdateRestart, BtnSaveLogs,
+                         RowScan, RowProKey, RowDrivers, RowWarningsScan, RowWarningsStatus, PnlMaintLocal, PnlMaintBulk,
+                         BoxTarget, BoxBuildTarget, BoxEsuMode, BtnBuild, BtnNewBuild,
+                         BtnEsuInstall, BtnEsuCheck, BtnEsuCheckPassed, BtnEsuSource,
+                         BtnSetUpdateCheck, BtnSetUpdateInstall, BtnSetUpdateRestart,
                      })
                 element.IsEnabled = !busy;
             // The other pages' own content, inside their scroll viewers.
             foreach (var page in new[] { PageResultsSetup, PageBuildSetup, PageBuildReady })
                 ((UIElement)page.Content).IsEnabled = !busy;
             UpdateGate();
+            SyncUpdateUi();
             SetRunCard(true);
             // A device command's progress takes the main card's place, with its step circles; the card comes back after.
-            if (busy && IsDeviceCommand(_runCommand))
+            if (busy && IsLocalDeviceCommand(_runCommand) && !_runElsewhere)
             {
-                (_runElsewhere ? (UIElement)PnlRemote : HeroDevice).Visibility = Visibility.Collapsed;
-                (_runElsewhere ? PnlRemoteSteps : PnlDeviceSteps).Visibility = Visibility.Visible;
+                HeroDevice.Visibility = Visibility.Collapsed;
+                PnlDeviceSteps.Visibility = Visibility.Visible;
                 RefreshStatus();
+            }
+            else if (busy && (_runCommand == Command.Remote || _runCommand == Command.RemoteRestart))
+            {
+                PnlRemote.Visibility = Visibility.Collapsed;
+                PnlRemoteSteps.Visibility = Visibility.Visible;
+            }
+            else if (busy && _runCommand == Command.Esu && !_runElsewhere)
+            {
+                PnlEsuSteps.Visibility = Visibility.Visible;
             }
             BtnCancel.Visibility = Show(busy);
             BtnCancel.IsEnabled = busy;
@@ -616,12 +694,12 @@ namespace WindowsUpgradeTool.Gui
                     glyph = "GlyphPassed"; title = Done(command); detail = _lastProblem ?? "";
                     if (command == Command.Remote && Flows.RemoteFlow.Waiting is string waiting)
                     {
-                        title = $"{Flows.RemoteFlow.Computer} is upgraded";
+                        title = $"{Flows.RemoteFlow.Computer} is {(_runOptions?.Command == Command.Esu ? "updated" : "upgraded")}";
                         detail = waiting + " Its result is collected when it's done.";
                     }
-                    else if (command == Command.Remote && _runOptions?.RestartRemote == true)
+                    else if (command == Command.RemoteRestart || (command == Command.Remote && _runOptions?.RestartRemote == true))
                     {
-                        title = $"{Flows.RemoteFlow.Computer ?? "The device"} is restarting";
+                        title = $"Restarted {Flows.RemoteFlow.Computer ?? _runRemoteComputer ?? "the device"}";
                         detail = _lastProblem ?? "Signed-in users get 2 minutes to save their work.";
                     }
                     break;
@@ -634,6 +712,13 @@ namespace WindowsUpgradeTool.Gui
                     else if (command == Command.Remote && Flows.RemoteFlow.LostContact)
                     {
                         glyph = "GlyphPassed"; title = "The device is restarting"; detail = _lastProblem ?? "";
+                    }
+                    else if (command == Command.Remote && Flows.RemoteFlow.FinishRestartPending)
+                    {
+                        glyph = "GlyphAction"; title = "Waiting for restart to finish updates";
+                        detail = Flows.RemoteFlow.NeedsRestart
+                            ? "Updates are installed. Click Restart Now to restart the device and finish them."
+                            : "Updates are installed. The updates finish after the device restarts.";
                     }
                     else if (command == Command.Remote && Flows.RemoteFlow.Staged)
                     {
@@ -705,7 +790,7 @@ namespace WindowsUpgradeTool.Gui
             TxtStepDetail.Text = detail;
             WrapStepDetail(true);
             TxtElapsed.Text = "Took " + Words(DateTime.Now - _runStarted);
-            BtnRemoteRestart.Visibility = Show(command == Command.Remote && Flows.RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(Flows.RemoteFlow.Computer));
+            BtnRemoteRestart.Visibility = Show((command == Command.Remote || command == Command.RemoteRestart) && Flows.RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(Flows.RemoteFlow.Computer));
             PnlOutcomeLogs.Visibility = Show(glyph == "GlyphProblem");
             BtnRunLog.Visibility = Show(glyph != "GlyphProblem");
             // The bundle holds this device's logs or the remote computer's collected folder: offered when one of them is there.
@@ -793,6 +878,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.ExportLogs: return "Exporting the logs";
                 case Command.PrepareWin11: return "Preparing for Windows 11";
                 case Command.Remote: return "The remote upgrade";
+                case Command.RemoteRestart: return "Restarting the device";
                 default: return c.ToString();
             }
         }
@@ -804,12 +890,12 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Check: return "Check finished";
                 case Command.Scan: return "No compatibility problems found";
                 case Command.Upgrade: return "Upgrade started";
-                case Command.Cleanup: return "Space freed";
-                case Command.Repair: return "Device repaired";
-                case Command.Esu: return "ESU and updates installed";
+                case Command.Cleanup: return "Cleanup complete";
+                case Command.Repair: return "Repairs complete";
+                case Command.Esu: return "Update complete";
                 case Command.PatchIso: return "ISO built";
                 case Command.Finish: return "Post-upgrade steps ran";
-                case Command.Confirm: return "Previous Windows deleted";
+                case Command.Confirm: return "Previous installation removed";
                 case Command.GoBack: return "Going back to the previous Windows";
                 case Command.Unlock: return "Lock removed";
                 case Command.Share: return "Share created";
@@ -823,6 +909,7 @@ namespace WindowsUpgradeTool.Gui
                 case Command.ExportLogs: return "Logs exported";
                 case Command.PrepareWin11: return "Firmware changes made";
                 case Command.Remote: return "Finished on the device";
+                case Command.RemoteRestart: return "Restarted";
                 default: return "Done";
             }
         }
@@ -833,7 +920,7 @@ namespace WindowsUpgradeTool.Gui
             RefreshStatus();
             if (command == Command.Check || command == Command.Scan || command == Command.Upgrade) RefreshReadiness(command, exitCode);
             if (command == Command.Cleanup || command == Command.Repair || command == Command.Unlock || command == Command.PrepareWin11) MarkChecksStale();
-            if (command == Command.Remote)
+            if (command == Command.Remote || command == Command.RemoteRestart)
             {
                 ShowLocalSections(true);
                 LoadResults();
@@ -846,6 +933,7 @@ namespace WindowsUpgradeTool.Gui
             if (IsDeviceCommand(command)) AfterDeviceRun(command, exitCode);
             // update-iso, patch-iso, or write-iso changed or replaced the built ISO: ESU updates check runs again.
             if (command == Command.UpdateIso || command == Command.PatchIso || command == Command.WriteIso) _esuCheckFor = null;
+            if (command == Command.Esu) PnlEsuSteps.Visibility = Visibility.Collapsed;
             // What changes ESU or the updates: the ESU page checks again, now if it's open, else when it next opens.
             if (command == Command.Esu || command == Command.Upgrade || command == Command.Finish || command == Command.GoBack)
             {
@@ -1136,6 +1224,58 @@ namespace WindowsUpgradeTool.Gui
             {
                 return null;
             }
+        }
+
+        private void BtnCopyPath_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is System.Windows.Controls.Button btn)) return;
+            var text = btn.Tag as string;
+            if (string.IsNullOrWhiteSpace(text)) return;
+            try
+            {
+                Clipboard.SetText(text.Trim());
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                return;
+            }
+            if (_copyFeedback.TryGetValue(btn, out var existing))
+            {
+                existing.Timer.Stop();
+                if (existing.Popup != null) existing.Popup.IsOpen = false;
+                btn.ToolTip = existing.OriginalTip;
+                RestoreLocalForeground(btn, existing.OriginalForeground);
+                _copyFeedback.Remove(btn);
+            }
+            var origTip = btn.ToolTip;
+            var origFg = btn.ReadLocalValue(System.Windows.Controls.Control.ForegroundProperty);
+            var popup = new System.Windows.Controls.ToolTip
+            {
+                Content = "Copied",
+                PlacementTarget = btn,
+                Placement = PlacementMode.Top,
+                IsOpen = true,
+            };
+            btn.ToolTip = popup;
+            if (TryFindResource("PassedText") is Brush passed) btn.Foreground = passed;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+            var feedback = new CopyFeedback { Timer = timer, OriginalTip = origTip, OriginalForeground = origFg, Popup = popup };
+            _copyFeedback[btn] = feedback;
+            timer.Tick += (s, args) =>
+            {
+                timer.Stop();
+                popup.IsOpen = false;
+                btn.ToolTip = origTip;
+                RestoreLocalForeground(btn, origFg);
+                if (_copyFeedback.TryGetValue(btn, out var cur) && cur == feedback) _copyFeedback.Remove(btn);
+            };
+            timer.Start();
+        }
+
+        private static void RestoreLocalForeground(System.Windows.Controls.Control control, object originalValue)
+        {
+            if (originalValue == DependencyProperty.UnsetValue) control.ClearValue(System.Windows.Controls.Control.ForegroundProperty);
+            else control.Foreground = originalValue as Brush;
         }
 
         private void Problem(string title, string message) =>

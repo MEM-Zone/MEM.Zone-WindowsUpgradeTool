@@ -32,6 +32,23 @@ namespace WindowsUpgradeTool.Flows
                 return ExitCode.Cancelled;
             }
 
+            if (!RemoveRollback(log))
+            {
+                log.Error(@"C:\Windows.old is still there; see the log. You'll be asked again at the next administrator logon.");
+                return ExitCode.Failed;
+            }
+            log.Success("Rollback files removed. The upgrade is final.");
+            return ExitCode.Ok;
+        }
+
+        /// <summary>Removes Windows.old and Setup's rollback files and unregisters the confirm task. True when Windows.old is gone.</summary>
+        internal static bool RemoveRollback(Logger log)
+        {
+            if (!RollbackPresent)
+            {
+                Tasks.Unregister(Paths.ConfirmTaskName, log);
+                return true;
+            }
             using (new KeepAwake())
             {
                 var r = Proc.Dism("/Online /Remove-OSUninstall", log);
@@ -46,14 +63,9 @@ namespace WindowsUpgradeTool.Flows
                     log.Detail($"Disk Cleanup (cleanmgr): {fallback.Status}, {fallback.Detail}");
                 }
             }
-            if (RollbackPresent)
-            {
-                log.Error(@"C:\Windows.old is still there; see the log. You'll be asked again at the next administrator logon.");
-                return ExitCode.Failed;
-            }
+            if (RollbackPresent) return false;
             Tasks.Unregister(Paths.ConfirmTaskName, log);
-            log.Success("Rollback files removed. The upgrade is final.");
-            return ExitCode.Ok;
+            return true;
         }
     }
 }
