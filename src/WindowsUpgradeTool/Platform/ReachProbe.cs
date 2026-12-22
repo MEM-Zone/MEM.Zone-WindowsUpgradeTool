@@ -94,12 +94,15 @@ namespace WindowsUpgradeTool.Platform
                 var ip = card.GetIPProperties();
                 foreach (var own in ip.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && a.PrefixLength < 31))
                 {
+                    if (own.IPv4Mask == null) continue;
                     var mask = BitConverter.ToUInt32(own.IPv4Mask.GetAddressBytes(), 0);
                     if ((BitConverter.ToUInt32(own.Address.GetAddressBytes(), 0) & mask) != (target & mask)) continue;
-                    var mac = Resolve(address, ip.GetIPv4Properties().Index);
+                    var v4 = ip.GetIPv4Properties();
+                    if (v4 == null) continue;
+                    var mac = Resolve(address, v4.Index);
                     // A router that answers for every address (proxy ARP, some VPNs) says nothing about the device.
                     return mac != null && !ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(address)
-                                                                       && Resolve(g.Address, ip.GetIPv4Properties().Index) == mac);
+                                                                       && Resolve(g.Address, v4.Index) == mac);
                 }
             }
             return false;

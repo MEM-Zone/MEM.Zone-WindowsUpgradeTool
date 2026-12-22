@@ -210,7 +210,7 @@ namespace WindowsUpgradeTool.Gui
         #endregion
 
         private List<TimelineRow> Timeline(IEnumerable<TimelineEntry> entries) =>
-            (entries ?? Enumerable.Empty<TimelineEntry>()).Select(t => new TimelineRow
+            (entries ?? Enumerable.Empty<TimelineEntry>()).Where(t => t != null).Select(t => new TimelineRow
             {
                 Glyph = Glyph(t.Kind == TimelineEntry.Failed ? "GlyphProblem" : t.Kind == TimelineEntry.RolledBack ? "GlyphRolledBack"
                     : t.Kind == TimelineEntry.Done ? "GlyphPassed" : "GlyphInfo"),

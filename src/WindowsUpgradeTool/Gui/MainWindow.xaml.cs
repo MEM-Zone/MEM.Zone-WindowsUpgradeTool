@@ -138,15 +138,16 @@ namespace WindowsUpgradeTool.Gui
             // An exception on the UI thread must not end the process while Setup or DISM runs on the worker.
             app.DispatcherUnhandledException += (s, e) =>
             {
+                var logPath = Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log");
                 try
                 {
-                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "WindowsUpgradeTool-window.log"), $"{DateTime.Now:s} {e.Exception}{Environment.NewLine}");
+                    File.AppendAllText(logPath, $"{DateTime.Now:s} {e.Exception}{Environment.NewLine}");
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
                     // Nowhere to write it; the message below still shows.
                 }
-                MessageBox.Show(e.Exception.Message, Branding.Current.Tool, MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(e.Exception.Message + "\n\nDetails were saved to:\n" + logPath, Branding.Current?.Tool ?? Branding.DefaultTool, MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
             try

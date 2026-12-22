@@ -1300,20 +1300,18 @@
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource DeviceItem}">
                       <Setter Property="AutomationProperties.Name" Value="{Binding Computer}"/>
                       <Setter Property="AutomationProperties.HelpText" Value="{Binding Summary}"/>
-                      <Setter Property="ContextMenu">
-                        <Setter.Value>
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Background="Transparent">
+                        <DockPanel.ContextMenu>
                           <ContextMenu>
                             <MenuItem Header="Copy Device Name"
                                       Tag="{Binding PlacementTarget.DataContext.Computer, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                       Click="BtnCopyPath_Click"/>
                           </ContextMenu>
-                        </Setter.Value>
-                      </Setter>
-                    </Style>
-                  </ListBox.ItemContainerStyle>
-                  <ListBox.ItemTemplate>
-                    <DataTemplate>
-                      <DockPanel>
+                        </DockPanel.ContextMenu>
                         <Grid DockPanel.Dock="Right" Margin="8,1,0,0" VerticalAlignment="Top" Width="74">
                           <TextBlock x:Name="When" Text="{Binding Updated}" Style="{StaticResource Sub}" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
                           <Button x:Name="Delete" Style="{StaticResource BtnLink}" Content="Delete…" FontSize="12" Foreground="{StaticResource Destructive}" Tag="{Binding Computer}"
