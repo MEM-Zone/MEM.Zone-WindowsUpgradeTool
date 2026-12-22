@@ -32,11 +32,17 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The operator chose to type new keys instead of reusing the last build's.</summary>
         private bool _enteringKeys;
         private bool _syncingBuildMode;
+        private bool _syncingBuildRelease;
 
         private void InitBuild()
         {
             // A Year 3 key can't exist before Year 3 starts (October 2027).
             RowEsuYear3.Visibility = Show(Keys.EsuYearFor(DateTime.Today) >= 3);
+            _syncingBuildRelease = true;
+            CmbBuildRelease.ItemsSource = UpdatePicker.AvailableTargetReleases(DateTime.Today)
+                .Where(kv => kv.Key != UpdatePicker.ReleaseIsoOnly).ToList();
+            SelectRelease(CmbBuildRelease, _settings.EffectiveBuildRelease);
+            _syncingBuildRelease = false;
             _sourceIsoWin10 = Existing(_settings.SourceIso) ?? StockIsoFor(ExeDir, win11: false);
             _sourceIsoWin11 = Existing(_settings.SourceIsoWin11) ?? StockIsoFor(ExeDir, win11: true);
             (_settings.BuildTarget == "Win11" ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
@@ -63,6 +69,24 @@ namespace WindowsUpgradeTool.Gui
             RefreshBuildSetup();
         }
 
+        private string SelectedBuildMonth()
+        {
+            var key = CmbBuildRelease != null ? (CmbBuildRelease.SelectedValue as string) : _settings.EffectiveBuildRelease;
+            return UpdatePicker.TryParseMonth(key, out _) ? key : null;
+        }
+
+        private void CmbBuildRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _syncingBuildRelease) return;
+            var key = (CmbBuildRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
+            var month = UpdatePicker.TryParseMonth(key, out _) ? key : null;
+            if (string.Equals(_settings.BuildUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
+            _settings.BuildUpdateMonth = month;
+            _settings.Save();
+            SyncSettingsBuildRelease();
+            RefreshBuildHero();
+        }
+
         private void SyncBuildFromSettings()
         {
             if (TxtSourceIso == null) return;
@@ -71,6 +95,9 @@ namespace WindowsUpgradeTool.Gui
             ChkDotNet.IsChecked = !_settings.NoDotNet;
             ChkBootImage.IsChecked = _settings.BootImage;
             SelectRestarts(_settings.Restarts);
+            _syncingBuildRelease = true;
+            SelectRelease(CmbBuildRelease, _settings.EffectiveBuildRelease);
+            _syncingBuildRelease = false;
             if (!string.IsNullOrWhiteSpace(_settings.Out)) _out = _settings.Out;
             RefreshBuildSetup();
         }
@@ -114,6 +141,12 @@ namespace WindowsUpgradeTool.Gui
             ChkBootImage.IsChecked = o.BootImage;
             ChkEsu.IsChecked = o.Esu;
             if (o.Restarts != null) SelectRestarts(o.Restarts);
+            if (!string.IsNullOrEmpty(o.UpdateMonth) && UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
+            {
+                _syncingBuildRelease = true;
+                SelectRelease(CmbBuildRelease, o.UpdateMonth);
+                _syncingBuildRelease = false;
+            }
             RefreshBuildSetup();
         }
 
@@ -128,6 +161,8 @@ namespace WindowsUpgradeTool.Gui
             BtnMsuClear.Visibility = Show(hasFolder);
             ChkMsuOnly.IsEnabled = hasFolder;
             if (!hasFolder && ChkMsuOnly.IsChecked == true) ChkMsuOnly.IsChecked = false;
+            if (RowBuildRelease != null) RowBuildRelease.Visibility = Show(!_buildWin11);
+            if (CmbBuildRelease != null) CmbBuildRelease.IsEnabled = !(hasFolder && ChkMsuOnly.IsChecked == true);
             TxtOut.Text = _out ?? "None chosen";
             TxtOutSub.Text = OutSpace(out bool lowSpace);
             if (lowSpace) TxtOutSub.SetResourceReference(TextBlock.ForegroundProperty, "WarningText");
@@ -216,10 +251,13 @@ namespace WindowsUpgradeTool.Gui
             bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
             bool folder = !string.IsNullOrEmpty(_msuFolder);
             bool offline = folder && ChkMsuOnly.IsChecked == true;
+            if (CmbBuildRelease != null) CmbBuildRelease.IsEnabled = !offline;
+            string pinnedBuild = !_buildWin11 && !offline ? SelectedBuildMonth() : null;
             PillBuildCatalog.Style = StyleOf(offline ? "PillLocal" : "PillOnline");
             TxtBuildCatalog.Text = offline ? "Offline" : "Online";
             TxtBuildCatalog.SetResourceReference(TextBlock.ForegroundProperty, offline ? "Secondary" : "PassedText");
             TxtUpdatesSummary.Text = (offline ? "Only the packages in the chosen folder"
+                    : pinnedBuild != null ? "Pinned to " + UpdatePicker.FormatReleaseShort(pinnedBuild) + " Cumulative Update" + (folder ? ", plus the chosen folder's packages" : "")
                     : "The newest cumulative, Setup and Safe OS updates" + (folder ? ", plus the chosen folder's packages" : ""))
                 + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET")
                 + (ChkBootImage.IsChecked == true ? ", and the boot image" : "");
@@ -237,7 +275,7 @@ namespace WindowsUpgradeTool.Gui
             TxtBuildHeroText.Text = string.Join(" · ", new[]
             {
                 editions.Count == 0 ? "no edition chosen" : string.Join(" and ", editions.Select(e => e == "Professional" ? "Pro" : e)),
-                offline ? "updates from a folder" : "updates from Microsoft",
+                offline ? "updates from a folder" : pinnedBuild != null ? pinnedBuild + " from Microsoft" : "updates from Microsoft",
                 _buildWin11 ? null : esu ? (_reusableEsu != null && !_enteringKeys ? "the last build's ESU keys" : "ESU keys") : "no ESU",
                 _out != null ? "saved to " + _out : null,
             }.Where(p => p != null)) + ". About 45 minutes; downloads are kept for the next build.";
@@ -500,6 +538,7 @@ namespace WindowsUpgradeTool.Gui
                 MsuFolder = folder ? _msuFolder : null,
                 NoCatalog = folder && ChkMsuOnly.IsChecked == true,
                 NoDotNet = ChkDotNet.IsChecked != true,
+                UpdateMonth = !(cli != null ? cli.Target == Target.Win11 : _buildWin11) && !(folder && ChkMsuOnly.IsChecked == true) ? SelectedBuildMonth() : null,
                 BootImage = ChkBootImage.IsChecked == true,
                 Esu = esu,
                 EsuYear = cli?.EsuYear ?? 0,
@@ -563,7 +602,9 @@ namespace WindowsUpgradeTool.Gui
                 new KeyValuePair<string, string>("Source", o.FromMicrosoft ? "Microsoft's public 22H2 ISO" : Path.GetFileName(o.Iso)),
                 new KeyValuePair<string, string>("Save to", o.Out),
                 new KeyValuePair<string, string>("Editions", o.Editions == null ? "Pro and Enterprise" : string.Join(" and ", o.Editions.Select(e => e == "Professional" ? "Pro" : e))),
-                new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only" : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
+                new KeyValuePair<string, string>("Updates", o.NoCatalog ? "From the folder only"
+                    : !string.IsNullOrEmpty(o.UpdateMonth) ? "Pinned to " + UpdatePicker.FormatReleaseShort(o.UpdateMonth) + (o.MsuFolder != null ? ", then the folder" : "")
+                    : o.MsuFolder != null ? "Newest from Microsoft, then the folder" : "Newest only, from Microsoft"),
                 new KeyValuePair<string, string>("Boot image", o.BootImage ? "Updated, with Setup's setup.exe from it" : "Not updated (only the emergency stick needs it)"),
                 new KeyValuePair<string, string>("ESU keys", _buildWin11 ? "Not needed for Windows 11" : o.EsuMaks == null ? "Not included"
                     : string.Join(" and ", o.EsuMaks.Select((k, i) => $"Year {i + 1}")) + (_reusableEsu != null && !_enteringKeys ? ", from the last build" : "")),
@@ -1132,6 +1173,7 @@ namespace WindowsUpgradeTool.Gui
                 EsuMaks = added.Count > 0 ? added : null,
                 ReplaceKeys = replace.IsChecked == true && added.Count > 0,
                 Updates = getUpdates,
+                UpdateMonth = getUpdates ? SelectedBuildMonth() : null,
             });
         }
     }

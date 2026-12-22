@@ -142,6 +142,17 @@ namespace WindowsUpgradeTool.Core
             && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
 
         /// <summary>
+        /// True when <paramref name="share"/> is a UNC share hosted on <paramref name="thisComputer"/> (comparing short host names).
+        /// </summary>
+        public static bool IsShareOnThisComputer(string share, string thisComputer)
+        {
+            if (!IsShare(share)) return false;
+            var parts = share.TrimStart('\\').Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) return false;
+            return IsThisComputer(parts[0], thisComputer);
+        }
+
+        /// <summary>
         /// True when <paramref name="share"/> is another computer's own ad-hoc tool share (\\OTHERPC\WindowsUpgradeTool$\...)
         /// and the tool wasn't started from that share: copying an ISO from another operator's PC mustn't send this operator's
         /// remote results back to their computer.
@@ -185,6 +196,7 @@ namespace WindowsUpgradeTool.Core
             if (o.Command == Command.Esu && o.NoCatalog) args.Add("/NoCatalog");
             if (o.Command == Command.Esu && o.NoDotNet) args.Add("/NoDotNet");
             if (o.Command == Command.Esu && o.EsuYear > 0) args.AddRange(new[] { "/EsuYear", o.EsuYear.ToString(CultureInfo.InvariantCulture) });
+            if (o.Command == Command.Esu && !string.IsNullOrEmpty(o.UpdateMonth)) args.AddRange(new[] { "/UpdateMonth", o.UpdateMonth });
             if (o.NoRestart) args.Add("/NoRestart");
             args.AddRange(new[] { "/Yes", "/Silent" });
             return args;

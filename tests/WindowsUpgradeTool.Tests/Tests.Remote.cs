@@ -271,6 +271,24 @@ namespace WindowsUpgradeTool.Tests
             int idx = launcherArgs.IndexOf("/ResultsCopyTo");
             Assert.True(idx >= 0 && idx + 1 < launcherArgs.Count && launcherArgs[idx + 1] == @"D:\SharedCopy",
                 "LauncherArgs preserves /ResultsCopyTo and its folder path");
+
+            var esuPinned = CommandLine.Parse(new[] { "esu", "/UpdateMonth", "2026-03", "/Computer", "PC01" });
+            Assert.Equal(null, esuPinned.Error, "esu /UpdateMonth /Computer parses cleanly");
+            var esuPinnedArgs = RemoteRun.DeviceArgs(esuPinned);
+            int monthIdx = esuPinnedArgs.IndexOf("/UpdateMonth");
+            Assert.True(monthIdx >= 0 && monthIdx + 1 < esuPinnedArgs.Count && esuPinnedArgs[monthIdx + 1] == "2026-03",
+                "esu DeviceArgs emits /UpdateMonth 2026-03");
+
+            Assert.True(RemoteRun.IsShareOnThisComputer(@"\\ADMIN01\WindowsUpgradeTool$\Results", "ADMIN01"),
+                "short name matches this computer");
+            Assert.True(RemoteRun.IsShareOnThisComputer(@"\\admin01.corp.local\WindowsUpgradeTool$\Results", "ADMIN01"),
+                "FQDN matches short name case-insensitively");
+            Assert.True(RemoteRun.IsShareOnThisComputer(@"\\ADMIN01\WindowsUpgradeTool$\Results", "admin01.corp.local"),
+                "short host matches FQDN case-insensitively");
+            Assert.True(!RemoteRun.IsShareOnThisComputer(@"\\FILESRV01\OSUpgrades\Results", "ADMIN01"),
+                "non-matching host returns false");
+            Assert.True(!RemoteRun.IsShareOnThisComputer(@"C:\ProgramData\WindowsUpgradeTool\Results", "ADMIN01"),
+                "local path returns false");
         }
     }
 }

@@ -115,8 +115,17 @@ namespace WindowsUpgradeTool.Flows
                 try
                 {
                     var catalog = new CatalogClient(log);
-                    UpdateResolver.AddLatestLcu(found, catalog, manifest.Architecture, updates, log);
-                    if (!o.NoDotNet) UpdateResolver.AddLatestDotNet(found, catalog, manifest.Architecture, null, updates, log);
+                    if (UpdatePicker.TryParseMonth(o.UpdateMonth, out var pinned))
+                    {
+                        log.Info("Restricting Windows 10 updates to " + UpdatePicker.FormatReleaseShort(o.UpdateMonth));
+                        UpdateResolver.AddPinnedLcu(found, catalog, manifest.Architecture, pinned, o.UpdateMonth, updates, log);
+                        if (!o.NoDotNet) UpdateResolver.AddPinnedDotNet(found, catalog, manifest.Architecture, pinned, null, updates, log);
+                    }
+                    else
+                    {
+                        UpdateResolver.AddLatestLcu(found, catalog, manifest.Architecture, updates, log);
+                        if (!o.NoDotNet) UpdateResolver.AddLatestDotNet(found, catalog, manifest.Architecture, null, updates, log);
+                    }
                 }
                 catch (WebException ex)
                 {

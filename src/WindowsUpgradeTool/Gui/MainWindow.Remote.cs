@@ -164,6 +164,12 @@ namespace WindowsUpgradeTool.Gui
         private void PrepareRemote()
         {
             if (TxtRemoteTitle == null) return;
+            if (_remoteForUpdates && CmbEsuRelease != null)
+            {
+                _syncingEsuMode = true;
+                SelectRelease(CmbEsuRelease, _settings.EffectiveEsuRelease);
+                _syncingEsuMode = false;
+            }
             TxtCurrentAccount.Text = CurrentAccountName();
             SyncRemoteSettingsDefaults();
             SyncResultsPathDisplays();
@@ -401,16 +407,24 @@ namespace WindowsUpgradeTool.Gui
             RowRemoteProKey.Visibility = Show(!_remoteForUpdates);
             ChkRemoteSkip.IsEnabled = !_remoteForUpdates;
             ChkRemoteIgnore.IsEnabled = !_remoteForUpdates;
-            TxtRemoteMediaLabel.Text = _remoteForUpdates ? "Update Source" : "Installation media";
+            TxtRemoteMediaLabel.Text = _remoteForUpdates ? "Build ISO (keys & offline)" : "Installation media";
+            string effectiveRelease = _settings.EffectiveEsuRelease;
+            bool esuBuildOnly = effectiveRelease == UpdatePicker.ReleaseIsoOnly;
+            string esuPinnedMonth = !esuBuildOnly && UpdatePicker.TryParseMonth(effectiveRelease, out _) ? effectiveRelease : null;
+            string esuShortRelease = UpdatePicker.FormatReleaseShort(effectiveRelease);
             string esuBuildTarget = null;
             if (_remoteForUpdates)
             {
                 var esuSrc = EsuRemoteSource();
                 BtnRemoteMedia.Content = "Choose Build ISO…";
                 TxtRemoteMedia.Text = esuSrc != null
-                    ? (_settings.EsuBuildOnly ? $"Selected Build Only: {esuSrc}" : $"Latest from Microsoft (fallback: {Path.GetFileName(esuSrc)})")
-                    : (_settings.EsuBuildOnly ? "No Windows 10 build selected" : "Latest from Microsoft Update Catalog");
-                if (_settings.EsuBuildOnly && esuSrc != null)
+                    ? (esuBuildOnly ? $"ISO only: {esuSrc}"
+                        : esuPinnedMonth != null ? $"{Path.GetFileName(esuSrc)} (keys/fallback · target: {esuPinnedMonth})"
+                        : $"{Path.GetFileName(esuSrc)} (keys/fallback · target: Latest)")
+                    : (esuBuildOnly ? "No Build ISO selected (required for ISO-only mode)"
+                        : esuPinnedMonth != null ? $"Optional — downloading {esuShortRelease} from Microsoft"
+                        : "Optional — using Microsoft Update directly");
+                if (esuBuildOnly && esuSrc != null)
                 {
                     var newest = EsuStatus.NewestIn(ReadShared<MediaManifest>(esuSrc + PackageIndex.ManifestSuffix));
                     if (newest != null && newest.Ubr > 0) esuBuildTarget = $"{Thresholds.TargetBuild}.{newest.Ubr}";
@@ -444,15 +458,25 @@ namespace WindowsUpgradeTool.Gui
             }
             else if (_remoteForUpdates)
             {
-                string modeWords = _settings.EsuBuildOnly ? "Update from Build" : "Update to Latest";
-                string targetSuffix = esuBuildTarget != null ? $" to {esuBuildTarget} (Selected Build)" : " (Windows 10 22H2)";
-                TxtRemoteTitle.Text = multi ? $"Update {count} devices{targetSuffix}" : esuBuildTarget != null ? $"Update another device to {esuBuildTarget} (Selected Build)" : "Update another device";
+                string modeWords = esuBuildOnly ? "Update from ISO"
+                    : esuPinnedMonth != null ? $"Update to {esuPinnedMonth}"
+                    : "Update to Latest";
+                string targetSuffix = esuBuildOnly
+                    ? (esuBuildTarget != null ? $" to {esuBuildTarget} (ISO Only)" : " (ISO Only)")
+                    : esuPinnedMonth != null ? $" to {esuShortRelease}"
+                    : " (Windows 10 22H2)";
+                TxtRemoteTitle.Text = multi ? $"Update {count} devices{targetSuffix}"
+                    : esuBuildOnly ? (esuBuildTarget != null ? $"Update another device to {esuBuildTarget} (ISO Only)" : "Update another device from ISO")
+                    : esuPinnedMonth != null ? $"Update another device to {esuShortRelease}"
+                    : "Update another device";
                 TxtRemoteSubtitle.Text = multi
                     ? $"{modeWords} runs unattended. {(showPilot ? $"Starts with {activePilotCount} pilot device{(activePilotCount == 1 ? "" : "s")}." : "You can follow progress here.")}"
                     : $"{modeWords} on a Windows 10 22H2 device, activating ESU if needed.";
                 BtnRemote.Content = showPilot ? $"Start Pilot ({activePilotCount})…"
                     : multi ? $"Update {count} Devices…"
-                    : _settings.EsuBuildOnly ? "Update from Build…" : "Update to Latest…";
+                    : esuBuildOnly ? "Update from ISO…"
+                    : esuPinnedMonth != null ? $"Update to {esuPinnedMonth}…"
+                    : "Update to Latest…";
                 System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Update remote devices");
                 BtnRemote.IsEnabled = !_busy && count > 0;
             }
@@ -521,7 +545,10 @@ namespace WindowsUpgradeTool.Gui
             {
                 _namedShareFor = media;
                 var named = ReadShared<MediaManifest>(MediaAccess.Beside(media, PackageIndex.ManifestSuffix))?.ResultShare;
-                _namedShare = RemoteRun.IsShare(named) && !RemoteRun.IsOtherOperatorShare(named, Environment.MachineName, Paths.RunningExe) ? named : null;
+                _namedShare = RemoteRun.IsShare(named)
+                              && !RemoteRun.IsOtherOperatorShare(named, Environment.MachineName, Paths.RunningExe)
+                              && !RemoteFlow.IsDeadLocalShare(named)
+                    ? named : null;
             }
             return _namedShare;
         }
@@ -903,7 +930,7 @@ namespace WindowsUpgradeTool.Gui
                 var esuSource = EsuRemoteSource();
                 if (_settings.EsuBuildOnly && esuSource == null)
                 {
-                    Problem("Choose a Windows 10 build first", "Switch to Latest from Microsoft on the Updates page, or choose a Windows 10 build ISO.");
+                    Problem("Choose a Windows 10 build first", "Switch Target release to Latest on the Updates page, or choose a Windows 10 build ISO.");
                     return;
                 }
                 run = new Options
@@ -914,6 +941,7 @@ namespace WindowsUpgradeTool.Gui
                     Iso = esuSource,
                     NoCatalog = _settings.EsuBuildOnly,
                     NoDotNet = _settings.EsuNoDotNet,
+                    UpdateMonth = _settings.EsuBuildOnly ? null : (UpdatePicker.TryParseMonth(_settings.EsuUpdateMonth, out _) ? _settings.EsuUpdateMonth : null),
                     NoRestart = ChkRemoteNoRestart.IsChecked == true,
                     ResultShare = share ?? ResultsRoot,
                     ResultsCopyTo = share != null && ResultsKind != KindShare ? ResultsRoot : null,
@@ -985,7 +1013,8 @@ namespace WindowsUpgradeTool.Gui
                         new KeyValuePair<string, string>("Batches", computers.Count <= Batch.MaxDevices ? null
                             : $"{batches} batches of up to {Batch.MaxDevices} ({computers.Count} devices total)"),
                         new KeyValuePair<string, string>("Order", orderText),
-                        new KeyValuePair<string, string>(_remoteForUpdates ? "Update Source" : "Installation media", TxtRemoteMedia.Text),
+                        new KeyValuePair<string, string>(_remoteForUpdates ? "Build ISO (keys & offline)" : "Installation media", TxtRemoteMedia.Text),
+                        new KeyValuePair<string, string>("Target release", _remoteForUpdates ? UpdatePicker.FormatReleaseShort(_settings.EffectiveEsuRelease) : null),
                         new KeyValuePair<string, string>("Options", optionsSummary),
                         new KeyValuePair<string, string>("Results and logs", TxtRemoteLogs.Text),
                     }.Where(f => f.Value != null))))
