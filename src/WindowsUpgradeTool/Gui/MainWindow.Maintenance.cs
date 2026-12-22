@@ -112,6 +112,7 @@ namespace WindowsUpgradeTool.Gui
                 RefreshBulkUi();
                 SyncBulkBatchProgress();
             }
+            SyncRunCard();
         }
 
         private void RefreshLocalMaintenance()

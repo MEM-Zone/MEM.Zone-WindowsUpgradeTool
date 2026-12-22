@@ -193,6 +193,13 @@ namespace WindowsUpgradeTool.Core
             if (o.IgnoreFailedChecks) args.Add("/IgnoreFailedChecks");
             if (o.SkipRepair) args.Add("/SkipRepair");
             if (o.Command == Command.Cleanup && o.IncludeRollback) args.Add("/IncludeRollback");
+            if (o.Command == Command.Upgrade && o.OnlineUpdates)
+            {
+                args.Add("/OnlineUpdates");
+                if (o.NoDotNet) args.Add("/NoDotNet");
+                if (!string.IsNullOrEmpty(o.UpdateMonth) && o.Target != Target.Win11)
+                    args.AddRange(new[] { "/UpdateMonth", o.UpdateMonth });
+            }
             if (o.Command == Command.Esu && o.NoCatalog) args.Add("/NoCatalog");
             if (o.Command == Command.Esu && o.NoDotNet) args.Add("/NoDotNet");
             if (o.Command == Command.Esu && o.EsuYear > 0) args.AddRange(new[] { "/EsuYear", o.EsuYear.ToString(CultureInfo.InvariantCulture) });

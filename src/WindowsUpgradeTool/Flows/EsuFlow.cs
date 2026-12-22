@@ -117,13 +117,13 @@ namespace WindowsUpgradeTool.Flows
             if (esuActive) log.Info("ESU is already active: no keys needed, only the updates.");
             Fs.EnsureSecureDir(Paths.WorkDir);
             var iso = !string.IsNullOrWhiteSpace(o.Iso) ? Path.GetFullPath(o.Iso) : KitIso();
-            if (iso == null && o.NoCatalog) throw new ToolException("There's no Windows 10 build to take the updates from, and downloading them from Microsoft is off. Choose a build, or allow the download.");
+            if (iso == null && o.NoCatalog) throw new ToolException("There's no Windows 10 media to take the updates from, and downloading them from Microsoft is off. Choose media, or allow the download.");
             MediaSession media = null;
             try
             {
                 if (iso != null)
                 {
-                    log.Info("Keys and updates from the build " + iso);
+                    log.Info("Keys and updates from the media " + iso);
                     media = MediaAccess.Open(iso, log);
                     if (media.Facts.LoadError != null) throw new ToolException(media.Facts.LoadError);
                     if (media.Facts.HashMatches == false)
@@ -135,7 +135,7 @@ namespace WindowsUpgradeTool.Flows
                         UseTypedKeys(media, o);
                     // A build's updates are those of the month it was made: Microsoft's newer ones are downloaded, and the
                     // build still gives the keys and its settings.
-                    if (o.NoCatalog) log.Info("Downloading from Microsoft is off: the build's updates are used.");
+                    if (o.NoCatalog) log.Info("Downloading from Microsoft is off: the media's updates are used.");
                     else if (CatalogIsNewer(media, d, o, log, out var pinnedTarget))
                     {
                         var build = media;
@@ -149,7 +149,7 @@ namespace WindowsUpgradeTool.Flows
                 }
                 else
                 {
-                    log.Info("No Windows 10 build beside the tool: the updates come from the Microsoft Update Catalog" + (esuActive ? "." : ", and the keys are typed here."));
+                    log.Info("No Windows 10 media beside the tool: the updates come from the Microsoft Update Catalog" + (esuActive ? "." : ", and the keys are typed here."));
                     media = Download(o, d, log);
                     if (!esuActive) UseTypedKeys(media, o);
                 }
@@ -263,7 +263,7 @@ namespace WindowsUpgradeTool.Flows
                 return true;
             }
 
-            log.Info($"The build's updates don't match {o.UpdateMonth}: downloading the {o.UpdateMonth} updates from the Microsoft Update Catalog.");
+            log.Info($"The media's updates don't match {o.UpdateMonth}: downloading the {o.UpdateMonth} updates from the Microsoft Update Catalog.");
             return false;
         }
 
@@ -341,7 +341,7 @@ namespace WindowsUpgradeTool.Flows
                 int have = Math.Max(build.Facts.LatestLcuUbr, d.Ubr);
                 if (newest != null && ubr > have)
                 {
-                    log.Info($"Microsoft's newest update, KB{newest.Kb} ({d.Build}.{ubr}), is newer than the build's ({d.Build}.{have}): the updates are downloaded from the Microsoft Update Catalog.");
+                    log.Info($"Microsoft's newest update, KB{newest.Kb} ({d.Build}.{ubr}), is newer than the media's ({d.Build}.{have}): the updates are downloaded from the Microsoft Update Catalog.");
                     return true;
                 }
                 if (newest != null && ubr == 0 && !string.IsNullOrEmpty(newest.Kb))
@@ -349,7 +349,7 @@ namespace WindowsUpgradeTool.Flows
                     var buildLcuKb = build.Packages?.Find(PackageRoles.LatestLcu)?.Kb ?? EsuStatus.NewestIn(build.Manifest)?.Kb;
                     if (!string.Equals(newest.Kb, buildLcuKb, StringComparison.OrdinalIgnoreCase) && !Licensing.HotfixInstalled(newest.Kb))
                     {
-                        log.Info($"Microsoft's newest update, KB{newest.Kb}, differs from the build's ({(string.IsNullOrEmpty(buildLcuKb) ? "none" : "KB" + buildLcuKb)}) and its build number couldn't be read: the updates are downloaded from the Microsoft Update Catalog.");
+                        log.Info($"Microsoft's newest update, KB{newest.Kb}, differs from the media's ({(string.IsNullOrEmpty(buildLcuKb) ? "none" : "KB" + buildLcuKb)}) and its build number couldn't be read: the updates are downloaded from the Microsoft Update Catalog.");
                         return true;
                     }
                 }
@@ -366,7 +366,7 @@ namespace WindowsUpgradeTool.Flows
                             && nKb < bKb;
                         if (!string.Equals(newestDotNet.Kb, buildDotNetKb, StringComparison.OrdinalIgnoreCase) && !buildIsNewer)
                         {
-                            log.Info($"Microsoft's newest .NET Framework update, KB{newestDotNet.Kb}, is newer than the build's ({(string.IsNullOrEmpty(buildDotNetKb) ? "none" : "KB" + buildDotNetKb)}): the updates are downloaded from the Microsoft Update Catalog.");
+                            log.Info($"Microsoft's newest .NET Framework update, KB{newestDotNet.Kb}, is newer than the media's ({(string.IsNullOrEmpty(buildDotNetKb) ? "none" : "KB" + buildDotNetKb)}): the updates are downloaded from the Microsoft Update Catalog.");
                             return true;
                         }
                     }
@@ -375,7 +375,7 @@ namespace WindowsUpgradeTool.Flows
             }
             catch (WebException ex)
             {
-                log.Warn($"Microsoft's newest updates couldn't be checked ({ex.Message}); the build's updates are used.");
+                log.Warn($"Microsoft's newest updates couldn't be checked ({ex.Message}); the media's updates are used.");
                 return false;
             }
         }

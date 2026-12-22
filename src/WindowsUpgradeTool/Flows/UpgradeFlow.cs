@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Security.Principal;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Platform;
@@ -609,6 +611,8 @@ namespace WindowsUpgradeTool.Flows
             // Setup reinstalls Windows in place: the last moment to make sure files are safe elsewhere.
             if (report.Route.Lane == Lane.Iso) lines.Add("Backup: " + BackupReminder);
             lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "no updates needed"));
+            if (o.OnlineUpdates)
+                lines.Add("Online updates: " + (pfo.Target == Target.Win11 ? "Latest available" : UpdatePicker.FormatReleaseShort(o.UpdateMonth)));
             if (Targets.HasEsu(pfo.Target))
                 lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
             var warnings = report.Checks.Count(c => c.Severity == Severity.Warn);
@@ -804,22 +808,35 @@ namespace WindowsUpgradeTool.Flows
                 File.Copy(media.EsuPath, Paths.Esu, true);
             }
 
-            var staged = new PackageIndex();
-            // Only what the device lacks: an up-to-date device copies nothing and the finish stage goes straight to activation.
-            foreach (var entry in plan)
+            bool onlineUpgrade = o.OnlineUpdates && o.Command == Command.Upgrade;
+            var sources = plan.Select(e => new StagedPackage { Entry = e, SourcePath = media.PackagePath(e) }).ToList();
+            try
             {
-                var source = media.PackagePath(entry);
-                if (!File.Exists(source))
+                if (onlineUpgrade)
+                    sources = ResolveOnlineUpdates(o, lane, d, media, report, target, esu, esuAlreadyActive, sources, log);
+
+                var staged = new PackageIndex();
+                // Only what the device lacks: an up-to-date device copies nothing and the finish stage goes straight to activation.
+                foreach (var item in sources)
                 {
-                    log.Warn($"{entry.Describe()} is listed for this device but missing on the media; the finish stage goes without it.");
-                    continue;
+                    var entry = item.Entry;
+                    var source = item.SourcePath;
+                    if (!File.Exists(source))
+                    {
+                        log.Warn($"{entry.Describe()} is listed for this device but missing on the media; the finish stage goes without it.");
+                        continue;
+                    }
+                    log.Info($"Staging {entry.Describe()}");
+                    Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("Copying " + entry.ShortName(), pct));
+                    Ui.EndProgress();
+                    staged.Packages.Add(entry);
                 }
-                log.Info($"Staging {entry.Describe()}");
-                Fs.CopyFile(source, Path.Combine(Paths.Packages, entry.File), pct => Ui.Progress("Copying " + entry.ShortName(), pct));
-                Ui.EndProgress();
-                staged.Packages.Add(entry);
+                Json.WriteFile(Path.Combine(Paths.Packages, "packages.json"), staged);
             }
-            Json.WriteFile(Path.Combine(Paths.Packages, "packages.json"), staged);
+            finally
+            {
+                if (onlineUpgrade) Fs.DeleteDirectoryIfExists(Paths.EsuDownload);
+            }
 
             var state = new FinishState
             {
@@ -848,6 +865,290 @@ namespace WindowsUpgradeTool.Flows
             Results.MarkInProgress(lane.ToString(), target, log);
             ClearPreflightCache();
             log.Detail("Prepared " + Paths.WorkDir);
+        }
+
+        private sealed class StagedPackage
+        {
+            public PackageEntry Entry;
+            public string SourcePath;
+        }
+
+        private static long ParseKb(string kb) =>
+            long.TryParse(kb, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+
+        /// <summary>
+        /// Downloads newer (or pinned) updates from the Microsoft Update Catalog into Paths.EsuDownload and merges or
+        /// replaces them in the staged package list. Caller cleans up Paths.EsuDownload in a finally block after copying.
+        /// </summary>
+        private static List<StagedPackage> ResolveOnlineUpdates(Options o, Lane lane, DeviceFacts d, MediaSession media,
+            PreflightReport report, Target target, bool esu, bool esuAlreadyActive, List<StagedPackage> sources, Logger log)
+        {
+            var dlRoot = Paths.EsuDownload;
+            bool dlReady = false;
+            var dlIndex = new PackageIndex();
+
+            string EnsureDownloadDir()
+            {
+                if (!dlReady)
+                {
+                    Fs.DeleteDirectoryIfExists(dlRoot);
+                    Directory.CreateDirectory(dlRoot);
+                    dlReady = true;
+                }
+                return dlRoot;
+            }
+
+            void ReplaceRole(string role, Action download)
+            {
+                int before = dlIndex.Packages.Count;
+                download();
+                var added = dlIndex.Packages.Skip(before).ToList();
+                if (added.Count == 0) return;
+                sources.RemoveAll(s => s.Entry.Role == role);
+                foreach (var entry in added)
+                    sources.Add(new StagedPackage { Entry = entry, SourcePath = Path.Combine(dlRoot, entry.File) });
+            }
+
+            bool HasApplied(string kb) =>
+                lane == Lane.Iso && report.Image != null && media.Manifest?.UpdatesApplied != null
+                && !string.IsNullOrEmpty(kb)
+                && media.Manifest.UpdatesApplied.Contains($"{report.Image.EditionId}:KB{kb}");
+
+            if (target == Target.Win11)
+                return ResolveOnlineWin11(o, lane, d, media, report, sources, dlIndex, EnsureDownloadDir, ReplaceRole, HasApplied, log);
+            return ResolveOnlineWin10(o, lane, d, media, report, esu, esuAlreadyActive, sources, dlIndex, EnsureDownloadDir, ReplaceRole, HasApplied, log);
+        }
+
+        private static List<StagedPackage> ResolveOnlineWin10(Options o, Lane lane, DeviceFacts d, MediaSession media,
+            PreflightReport report, bool esu, bool esuAlreadyActive, List<StagedPackage> sources, PackageIndex dlIndex,
+            Func<string> ensureDownloadDir, Action<string, Action> replaceRole, Func<string, bool> hasApplied, Logger log)
+        {
+            int baseUbr = lane == Lane.Iso && report.Image != null ? report.Image.SpBuild : d.Ubr;
+            bool needsBase = PatchNeeds.BaseLcu(baseUbr) && !hasApplied(Thresholds.BaseLcuKb)
+                && !sources.Any(s => s.Entry.Role == PackageRoles.BaseLcu && File.Exists(s.SourcePath));
+            bool deviceHasPrep = lane != Lane.Iso && (esuAlreadyActive || Licensing.HotfixInstalled(Thresholds.EsuPrepKb));
+            bool needsPrep = esu && !hasApplied(Thresholds.EsuPrepKb) && !deviceHasPrep
+                && !sources.Any(s => s.Entry.Role == PackageRoles.EsuPrep && File.Exists(s.SourcePath));
+
+            if (!esu && !needsBase)
+                return sources;
+
+            bool hasPinned = UpdatePicker.TryParseMonth(o.UpdateMonth, out var pinned);
+            var catalog = new CatalogClient(log);
+            try
+            {
+                if (hasPinned)
+                    log.Info("Checking Microsoft Update Catalog for Windows 10 updates (" + UpdatePicker.FormatReleaseShort(o.UpdateMonth) + ")…");
+                else
+                    log.Info("Checking Microsoft Update Catalog for newer Windows 10 updates…");
+
+                if (needsBase)
+                {
+                    var dir = ensureDownloadDir();
+                    replaceRole(PackageRoles.BaseLcu, () =>
+                    {
+                        UpdateResolver.AddByKb(dlIndex, catalog, PackageRoles.BaseLcu, Thresholds.BaseLcuKb, d.Architecture, dir, log);
+                        foreach (var entry in dlIndex.FindAll(PackageRoles.BaseLcu)) entry.Ubr = Thresholds.EsuReadyUbr;
+                    });
+                }
+                if (needsPrep)
+                {
+                    var dir = ensureDownloadDir();
+                    replaceRole(PackageRoles.EsuPrep, () =>
+                        UpdateResolver.AddByKb(dlIndex, catalog, PackageRoles.EsuPrep, Thresholds.EsuPrepKb, d.Architecture, dir, log));
+                }
+                if (!esu) return sources;
+
+                if (hasPinned)
+                {
+                    if (pinned == UpdatePicker.EsuBaselineMonth)
+                    {
+                        sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestLcu);
+                        log.Info($"Pinning Windows 10 updates to {UpdatePicker.FormatReleaseShort(o.UpdateMonth)}; skipping post-baseline cumulative updates.");
+                    }
+                    else
+                    {
+                        var lcu = UpdateResolver.LcuForMonth(catalog, d.Architecture, pinned);
+                        if (lcu == null)
+                            throw new ToolException($"No Windows 10 22H2 cumulative update was found in the Microsoft Update Catalog for {o.UpdateMonth}. Pick an earlier month or Latest.");
+                        int ubr = catalog.OsBuild(lcu.Kb, Thresholds.TargetBuild);
+                        if ((ubr > 0 && baseUbr >= ubr) || (lane != Lane.Iso && Licensing.HotfixInstalled(lcu.Kb)))
+                        {
+                            sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestLcu);
+                            log.Info($"Target Windows 10 build is already at or newer than {o.UpdateMonth} ({Thresholds.TargetBuild}.{(ubr > 0 ? ubr.ToString(CultureInfo.InvariantCulture) : "?")}); skipping the cumulative update.");
+                        }
+                        else
+                        {
+                            var existing = sources.FirstOrDefault(s => s.Entry.Role == PackageRoles.LatestLcu);
+                            if (existing != null && string.Equals(existing.Entry.Kb, lcu.Kb, StringComparison.OrdinalIgnoreCase) && File.Exists(existing.SourcePath))
+                            {
+                                if (existing.Entry.Ubr == 0 && ubr > 0) existing.Entry.Ubr = ubr;
+                            }
+                            else
+                            {
+                                var dir = ensureDownloadDir();
+                                replaceRole(PackageRoles.LatestLcu, () =>
+                                    UpdateResolver.AddEntry(dlIndex, catalog, PackageRoles.LatestLcu, lcu, dir, log, ubr));
+                                log.Info($"Using online Windows 10 cumulative update KB{lcu.Kb} ({o.UpdateMonth}).");
+                            }
+                        }
+                    }
+
+                    if (o.NoDotNet)
+                    {
+                        sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestDotNet);
+                    }
+                    else
+                    {
+                        var dotNet = UpdateResolver.DotNetForMonth(catalog, d.Architecture, pinned);
+                        if (dotNet == null || hasApplied(dotNet.Kb) || (lane != Lane.Iso && Licensing.HotfixInstalled(dotNet.Kb)))
+                        {
+                            sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestDotNet);
+                        }
+                        else if (!sources.Any(s => s.Entry.Role == PackageRoles.LatestDotNet
+                            && string.Equals(s.Entry.Kb, dotNet.Kb, StringComparison.OrdinalIgnoreCase) && File.Exists(s.SourcePath)))
+                        {
+                            var dir = ensureDownloadDir();
+                            replaceRole(PackageRoles.LatestDotNet, () =>
+                                UpdateResolver.AddEntry(dlIndex, catalog, PackageRoles.LatestDotNet, dotNet, dir, log));
+                            log.Info($"Using online .NET Framework update KB{dotNet.Kb} ({o.UpdateMonth}).");
+                        }
+                    }
+                }
+                else
+                {
+                    var newest = UpdateResolver.NewestLcu(catalog, d.Architecture);
+                    if (newest != null && !string.IsNullOrEmpty(newest.Kb) && !(lane != Lane.Iso && Licensing.HotfixInstalled(newest.Kb)))
+                    {
+                        int ubr = catalog.OsBuild(newest.Kb, Thresholds.TargetBuild);
+                        int stagedUbr = sources.Where(s => s.Entry.Role == PackageRoles.LatestLcu).Select(s => s.Entry.Ubr).DefaultIfEmpty(0).Max();
+                        int have = Math.Max(baseUbr, Math.Max(media.Facts.LatestLcuUbr, stagedUbr));
+                        var stagedLcuKb = sources.FirstOrDefault(s => s.Entry.Role == PackageRoles.LatestLcu)?.Entry.Kb;
+                        bool olderByKb = ParseKb(stagedLcuKb) > 0 && ParseKb(newest.Kb) > 0 && ParseKb(newest.Kb) < ParseKb(stagedLcuKb);
+                        bool newer = ubr > have
+                            || (ubr == 0 && !olderByKb && !string.Equals(newest.Kb, stagedLcuKb, StringComparison.OrdinalIgnoreCase));
+                        if (newer)
+                        {
+                            var dir = ensureDownloadDir();
+                            replaceRole(PackageRoles.LatestLcu, () =>
+                                UpdateResolver.AddEntry(dlIndex, catalog, PackageRoles.LatestLcu, newest, dir, log, ubr));
+                            log.Info($"Using newer online Windows 10 cumulative update KB{newest.Kb} ({Thresholds.TargetBuild}.{(ubr > 0 ? ubr.ToString(CultureInfo.InvariantCulture) : "?")}).");
+                        }
+                    }
+
+                    if (o.NoDotNet)
+                    {
+                        sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestDotNet);
+                    }
+                    else
+                    {
+                        var newestDotNet = UpdateResolver.NewestDotNet(catalog, d.Architecture);
+                        if (newestDotNet != null && !string.IsNullOrEmpty(newestDotNet.Kb)
+                            && !hasApplied(newestDotNet.Kb) && !(lane != Lane.Iso && Licensing.HotfixInstalled(newestDotNet.Kb)))
+                        {
+                            var stagedDotNetKb = sources.FirstOrDefault(s => s.Entry.Role == PackageRoles.LatestDotNet)?.Entry.Kb
+                                ?? media.Manifest?.EsuUpdates?.FirstOrDefault(u => u.Role == PackageRoles.LatestDotNet)?.Kb;
+                            long existingKb = ParseKb(stagedDotNetKb);
+                            long candidateKb = ParseKb(newestDotNet.Kb);
+                            bool newer = !string.Equals(newestDotNet.Kb, stagedDotNetKb, StringComparison.OrdinalIgnoreCase)
+                                && !(existingKb > 0 && candidateKb > 0 && candidateKb < existingKb);
+                            if (newer)
+                            {
+                                var dir = ensureDownloadDir();
+                                replaceRole(PackageRoles.LatestDotNet, () =>
+                                    UpdateResolver.AddEntry(dlIndex, catalog, PackageRoles.LatestDotNet, newestDotNet, dir, log));
+                                log.Info($"Using newer online .NET Framework update KB{newestDotNet.Kb}.");
+                            }
+                        }
+                    }
+                }
+            }
+            catch (WebException ex)
+            {
+                if (hasPinned)
+                    throw new ToolException($"Microsoft Update Catalog couldn't be reached to check {o.UpdateMonth}: {ex.Message}", ex);
+                log.Warn($"Microsoft Update Catalog couldn't be reached ({ex.Message}); continuing with the ISO's own updates.");
+            }
+            return sources;
+        }
+
+        private static List<StagedPackage> ResolveOnlineWin11(Options o, Lane lane, DeviceFacts d, MediaSession media,
+            PreflightReport report, List<StagedPackage> sources, PackageIndex dlIndex,
+            Func<string> ensureDownloadDir, Action<string, Action> replaceRole, Func<string, bool> hasApplied, Logger log)
+        {
+            int imageBuild = lane == Lane.Iso && report.Image != null ? report.Image.Build : d.Build;
+            if (imageBuild != Targets.Win11Build)
+            {
+                log.Info($"Online updates currently check Windows 11 {Win11UpdatePicker.Version} (build {Targets.Win11Build}); keeping the media's own updates for build {imageBuild}.");
+                return sources;
+            }
+
+            try
+            {
+                log.Info($"Checking Microsoft Update Catalog for newer Windows 11 {Win11UpdatePicker.Version} updates…");
+                var catalog = new CatalogClient(log);
+                var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                var lcuRows = catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth, d.Architecture))
+                    .Concat(catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), d.Architecture))).ToList();
+                var latest = Win11UpdatePicker.LatestLcu(lcuRows, d.Architecture);
+                if (latest != null && !string.IsNullOrEmpty(latest.Kb))
+                {
+                    int ubr = Win11UpdatePicker.Ubr(latest, d.Architecture);
+                    if (ubr == 0) ubr = catalog.OsBuild(latest.Kb, Targets.Win11Build);
+                    int baseUbr = lane == Lane.Iso && report.Image != null ? report.Image.SpBuild : d.Ubr;
+                    int stagedUbr = sources.Where(s => s.Entry.Role == PackageRoles.LatestLcu).Select(s => s.Entry.Ubr).DefaultIfEmpty(0).Max();
+                    int have = Math.Max(baseUbr, Math.Max(media.Facts.LatestLcuUbr, stagedUbr));
+                    if (ubr > have)
+                    {
+                        var dir = ensureDownloadDir();
+                        int before = dlIndex.Packages.Count;
+                        UpdateResolver.DownloadLcu(dlIndex, catalog, latest, ubr, dir, log);
+                        var added = dlIndex.Packages.Skip(before).ToList();
+                        if (added.Count > 0)
+                        {
+                            // Never pair a Catalog LCU with checkpoints from the media.
+                            sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestLcu || s.Entry.Role == PackageRoles.Checkpoint);
+                            foreach (var entry in added)
+                                sources.Add(new StagedPackage { Entry = entry, SourcePath = Path.Combine(dir, entry.File) });
+                            log.Info($"Using newer online Windows 11 cumulative update KB{latest.Kb} ({Targets.Win11Build}.{ubr}).");
+                        }
+                    }
+                }
+
+                if (o.NoDotNet)
+                {
+                    sources.RemoveAll(s => s.Entry.Role == PackageRoles.LatestDotNet);
+                }
+                else
+                {
+                    var dotNetRows = catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth, d.Architecture))
+                        .Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), d.Architecture)));
+                    var dotNet = Win11UpdatePicker.LatestDotNet(dotNetRows, d.Architecture);
+                    if (dotNet != null && !string.IsNullOrEmpty(dotNet.Kb))
+                    {
+                        long maxExistingKb = (media.Packages?.FindAll(PackageRoles.DotNet) ?? new List<PackageEntry>())
+                            .Concat(media.Packages?.FindAll(PackageRoles.LatestDotNet) ?? new List<PackageEntry>())
+                            .Select(e => ParseKb(e.Kb))
+                            .DefaultIfEmpty(0).Max();
+                        long candidateKb = ParseKb(dotNet.Kb);
+                        bool skipDotNet = hasApplied(dotNet.Kb)
+                            || (lane != Lane.Iso && Licensing.HotfixInstalled(dotNet.Kb))
+                            || (maxExistingKb > 0 && candidateKb > 0 && candidateKb <= maxExistingKb);
+                        if (!skipDotNet)
+                        {
+                            var dir = ensureDownloadDir();
+                            replaceRole(PackageRoles.LatestDotNet, () =>
+                                UpdateResolver.AddEntry(dlIndex, catalog, PackageRoles.LatestDotNet, dotNet, dir, log));
+                            log.Info($"Using newer online .NET Framework update KB{dotNet.Kb}.");
+                        }
+                    }
+                }
+            }
+            catch (WebException ex)
+            {
+                log.Warn($"Microsoft Update Catalog couldn't be reached ({ex.Message}); continuing with the ISO's own updates.");
+            }
+            return sources;
         }
 
         /// <summary>Adds a line to "What happened" in state.json; returns the state, or null before Prepare wrote it.</summary>

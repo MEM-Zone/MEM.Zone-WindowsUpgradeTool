@@ -88,6 +88,14 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(CommandLine.Parse(new[] { "esu", "/NoCatalog", "/UpdateMonth", "2026-03" }).Error.Contains("/NoCatalog"), "/UpdateMonth rejected with /NoCatalog");
             Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a.iso", "/Out", "o", "/Target", "Win11", "/UpdateMonth", "2026-03" }).Error.Contains("Windows 10"), "/UpdateMonth rejected on patch-iso /Target Win11");
             Assert.True(CommandLine.Parse(new[] { "esu", "/UpdateMonth", "2025-09" }).Error.Contains("2025-10"), "/UpdateMonth rejects pre-baseline month 2025-09");
+
+            var upgradeOnline = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\a.iso", "/OnlineUpdates" });
+            Assert.True(upgradeOnline.Error == null && upgradeOnline.OnlineUpdates, "upgrade /OnlineUpdates parses and validates");
+            var upgradeOnlineMonth = CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\a.iso", "/OnlineUpdates", "/UpdateMonth", "2026-03" });
+            Assert.True(upgradeOnlineMonth.Error == null && upgradeOnlineMonth.OnlineUpdates && upgradeOnlineMonth.UpdateMonth == "2026-03", "upgrade /OnlineUpdates /UpdateMonth 2026-03 parses and validates");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\a.iso", "/UpdateMonth", "2026-03" }).Error.Contains("/OnlineUpdates"), "upgrade /UpdateMonth without /OnlineUpdates fails mentioning /OnlineUpdates");
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", @"C:\a.iso", "/OnlineUpdates", "/Target", "Win11", "/UpdateMonth", "2026-03" }).Error.Contains("Windows 10"), "upgrade /OnlineUpdates /Target Win11 /UpdateMonth fails mentioning Windows 10");
+            Assert.True(CommandLine.Parse(new[] { "esu", "/OnlineUpdates" }).Error.Contains("upgrade"), "esu /OnlineUpdates fails mentioning upgrade");
         }
     }
 }

@@ -131,6 +131,8 @@ namespace WindowsUpgradeTool.Gui
 
         /// <summary>Several devices at once, beside whatever else the window does; null before the first, or once cleared.</summary>
         private BatchRun _batch;
+        private bool _batchForUpdates;
+        private bool _syncingRemoteOnline;
         private readonly DispatcherTimer _batchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private bool _batchSettled;
         /// <summary>Passwords typed for other accounts, until the window closes: their devices are collected from without asking again.</summary>
@@ -164,17 +166,17 @@ namespace WindowsUpgradeTool.Gui
         private void PrepareRemote()
         {
             if (TxtRemoteTitle == null) return;
-            if (_remoteForUpdates && CmbEsuRelease != null)
-            {
-                _syncingEsuMode = true;
-                SelectRelease(CmbEsuRelease, _settings.EffectiveEsuRelease);
-                _syncingEsuMode = false;
-            }
+            bool remoteRunHere = _busy && _runElsewhere
+                && (_runCommand == Command.Remote || _runCommand == Command.RemoteRestart)
+                && _runOwnerRemoteUpdates == _remoteForUpdates;
+            PnlRemote.Visibility = Show(!remoteRunHere);
+            PnlRemoteSteps.Visibility = Show(remoteRunHere);
             TxtCurrentAccount.Text = CurrentAccountName();
             SyncRemoteSettingsDefaults();
             SyncResultsPathDisplays();
             RefreshRemote();
             ShowRemoteRuns();
+            SyncRunCard();
         }
 
         private void SyncRemoteSettingsDefaults()
@@ -194,7 +196,7 @@ namespace WindowsUpgradeTool.Gui
                 else SegRemoteAuthCurrent.IsChecked = true;
                 SyncRemoteAuthPanels();
             }
-            BtnResetPilot.Content = $"Use default ({_settings.EffectivePilotCount})";
+            BtnResetPilot.Content = $"Reset to {_settings.EffectivePilotCount}";
             ApplyRemoteListHeights();
             RefreshRemoteTargetsView();
         }
@@ -395,7 +397,7 @@ namespace WindowsUpgradeTool.Gui
             PillManualPilot.Visibility = Show(manualCount > 0 && multi);
             TxtManualPilot.Text = $"Pilot: {manualCount} manual";
             BtnResetPilot.Visibility = Show(manualCount > 0 && multi);
-            BtnResetPilot.Content = $"Use default ({defaultPilot})";
+            BtnResetPilot.Content = $"Reset to {defaultPilot}";
             TxtRemotePilotSub.Text = !multi ? "Applies when targeting multiple devices"
                 : !pilotEnabled ? "All devices start without a pilot wave"
                 : manualCount > 0 ? $"Using {manualCount} manually selected pilot device{(manualCount == 1 ? "" : "s")}"
@@ -407,23 +409,49 @@ namespace WindowsUpgradeTool.Gui
             RowRemoteProKey.Visibility = Show(!_remoteForUpdates);
             ChkRemoteSkip.IsEnabled = !_remoteForUpdates;
             ChkRemoteIgnore.IsEnabled = !_remoteForUpdates;
-            TxtRemoteMediaLabel.Text = _remoteForUpdates ? "Build ISO (keys & offline)" : "Installation media";
-            string effectiveRelease = _settings.EffectiveEsuRelease;
-            bool esuBuildOnly = effectiveRelease == UpdatePicker.ReleaseIsoOnly;
-            string esuPinnedMonth = !esuBuildOnly && UpdatePicker.TryParseMonth(effectiveRelease, out _) ? effectiveRelease : null;
-            string esuShortRelease = UpdatePicker.FormatReleaseShort(effectiveRelease);
+            TxtRemoteMediaLabel.Text = _remoteForUpdates ? "Update Media" : "Installation Media";
+            string effectiveRelease = _settings.EffectiveTargetRelease;
+            string pinnedMonth = UpdatePicker.TryParseMonth(effectiveRelease, out _) ? effectiveRelease : null;
+            bool esuBuildOnly = _settings.EsuBuildOnly;
+            string esuPinnedMonth = !esuBuildOnly ? pinnedMonth : null;
+            string esuShortRelease = UpdatePicker.FormatReleaseShort(esuPinnedMonth);
             string esuBuildTarget = null;
+            bool onlineOn = _remoteForUpdates ? !esuBuildOnly : _settings.UpgradeOnlineUpdates;
+            string onlinePinned = _remoteForUpdates ? esuPinnedMonth : (_win11 ? null : pinnedMonth);
+            if (ChkRemoteOnline != null)
+            {
+                _syncingRemoteOnline = true;
+                try
+                {
+                    ChkRemoteOnline.IsChecked = onlineOn;
+                    PillRemoteOnline.Style = (Style)FindResource(onlineOn ? "PillOnline" : "PillLocal");
+                    TxtRemoteOnline.Text = !onlineOn ? "Offline"
+                        : onlinePinned != null ? "Online · " + onlinePinned
+                        : "Online · Latest";
+                    TxtRemoteOnline.SetResourceReference(TextBlock.ForegroundProperty, onlineOn ? "PassedText" : "Label");
+                    TxtRemoteOnlineSub.Text = _remoteForUpdates
+                        ? (onlineOn ? $"Downloads {UpdatePicker.FormatReleaseShort(esuPinnedMonth)} from Microsoft."
+                            : "Uses updates from Update Media only.")
+                        : (!onlineOn ? "Uses updates from Installation Media only."
+                            : _win11 ? "Downloads latest Windows 11 updates from Microsoft after upgrading."
+                            : $"Downloads {UpdatePicker.FormatReleaseShort(pinnedMonth)} from Microsoft after upgrading.");
+                }
+                finally
+                {
+                    _syncingRemoteOnline = false;
+                }
+            }
+            if (BtnRemoteMediaClear != null)
+                BtnRemoteMediaClear.Visibility = Show(_remoteForUpdates && (!string.IsNullOrEmpty(_settings.EsuSource) || _esuSource != null));
+            BtnRemoteMedia.Content = "Choose Media…";
             if (_remoteForUpdates)
             {
                 var esuSrc = EsuRemoteSource();
-                BtnRemoteMedia.Content = "Choose Build ISO…";
                 TxtRemoteMedia.Text = esuSrc != null
-                    ? (esuBuildOnly ? $"ISO only: {esuSrc}"
-                        : esuPinnedMonth != null ? $"{Path.GetFileName(esuSrc)} (keys/fallback · target: {esuPinnedMonth})"
-                        : $"{Path.GetFileName(esuSrc)} (keys/fallback · target: Latest)")
-                    : (esuBuildOnly ? "No Build ISO selected (required for ISO-only mode)"
-                        : esuPinnedMonth != null ? $"Optional — downloading {esuShortRelease} from Microsoft"
-                        : "Optional — using Microsoft Update directly");
+                    ? (esuBuildOnly ? $"Offline: {esuSrc}"
+                        : $"{Path.GetFileName(esuSrc)} · keys and fallback")
+                    : (esuBuildOnly ? "No Update Media selected (required for offline mode)"
+                        : "Optional — prompts for missing ESU keys if not selected");
                 if (esuBuildOnly && esuSrc != null)
                 {
                     var newest = EsuStatus.NewestIn(ReadShared<MediaManifest>(esuSrc + PackageIndex.ManifestSuffix));
@@ -432,7 +460,6 @@ namespace WindowsUpgradeTool.Gui
             }
             else
             {
-                BtnRemoteMedia.Content = "Choose ISO…";
                 TxtRemoteMedia.Text = _media ?? "None selected";
             }
 
@@ -458,15 +485,15 @@ namespace WindowsUpgradeTool.Gui
             }
             else if (_remoteForUpdates)
             {
-                string modeWords = esuBuildOnly ? "Update from ISO"
+                string modeWords = esuBuildOnly ? "Update from Media"
                     : esuPinnedMonth != null ? $"Update to {esuPinnedMonth}"
                     : "Update to Latest";
                 string targetSuffix = esuBuildOnly
-                    ? (esuBuildTarget != null ? $" to {esuBuildTarget} (ISO Only)" : " (ISO Only)")
+                    ? (esuBuildTarget != null ? $" to {esuBuildTarget} · Offline" : " · Offline")
                     : esuPinnedMonth != null ? $" to {esuShortRelease}"
-                    : " (Windows 10 22H2)";
+                    : " · Windows 10 22H2";
                 TxtRemoteTitle.Text = multi ? $"Update {count} devices{targetSuffix}"
-                    : esuBuildOnly ? (esuBuildTarget != null ? $"Update another device to {esuBuildTarget} (ISO Only)" : "Update another device from ISO")
+                    : esuBuildOnly ? (esuBuildTarget != null ? $"Update another device to {esuBuildTarget} · Offline" : "Update another device from Media")
                     : esuPinnedMonth != null ? $"Update another device to {esuShortRelease}"
                     : "Update another device";
                 TxtRemoteSubtitle.Text = multi
@@ -474,7 +501,7 @@ namespace WindowsUpgradeTool.Gui
                     : $"{modeWords} on a Windows 10 22H2 device, activating ESU if needed.";
                 BtnRemote.Content = showPilot ? $"Start Pilot ({activePilotCount})…"
                     : multi ? $"Update {count} Devices…"
-                    : esuBuildOnly ? "Update from ISO…"
+                    : esuBuildOnly ? "Update from Media…"
                     : esuPinnedMonth != null ? $"Update to {esuPinnedMonth}…"
                     : "Update to Latest…";
                 System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Update remote devices");
@@ -568,6 +595,26 @@ namespace WindowsUpgradeTool.Gui
         private void RemoteOptions_Changed(object sender, TextChangedEventArgs e) => RefreshRemote();
 
         private void RemoteOptions_Clicked(object sender, RoutedEventArgs e) => RefreshRemote();
+
+        private void ChkRemoteOnline_Click(object sender, RoutedEventArgs e)
+        {
+            if (_syncingRemoteOnline) return;
+            if (_remoteForUpdates) _settings.EsuBuildOnly = ChkRemoteOnline.IsChecked != true;
+            else _settings.UpgradeOnlineUpdates = ChkRemoteOnline.IsChecked == true;
+            _settings.Save();
+            SyncSettingsFromPages();
+            PrepareRemote();
+        }
+
+        private void BtnRemoteMediaClear_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            _esuSource = null;
+            _settings.EsuSource = null;
+            _settings.Save();
+            SyncSettingsFromPages();
+            PrepareRemote();
+        }
 
         private void BtnRemoteAdd_Click(object sender, RoutedEventArgs e)
         {
@@ -925,12 +972,14 @@ namespace WindowsUpgradeTool.Gui
             int pilotCount = usePilot ? _settings.EffectivePilotCount : 0;
 
             Options run;
+            string remoteTargetRelease = _settings.EffectiveTargetRelease;
+            string remotePinnedMonth = UpdatePicker.TryParseMonth(remoteTargetRelease, out _) ? remoteTargetRelease : null;
             if (_remoteForUpdates)
             {
                 var esuSource = EsuRemoteSource();
                 if (_settings.EsuBuildOnly && esuSource == null)
                 {
-                    Problem("Choose a Windows 10 build first", "Switch Target release to Latest on the Updates page, or choose a Windows 10 build ISO.");
+                    Problem("Choose Windows 10 Update Media first", "Turn on Use online updates, or choose Windows 10 Update Media.");
                     return;
                 }
                 run = new Options
@@ -941,7 +990,7 @@ namespace WindowsUpgradeTool.Gui
                     Iso = esuSource,
                     NoCatalog = _settings.EsuBuildOnly,
                     NoDotNet = _settings.EsuNoDotNet,
-                    UpdateMonth = _settings.EsuBuildOnly ? null : (UpdatePicker.TryParseMonth(_settings.EsuUpdateMonth, out _) ? _settings.EsuUpdateMonth : null),
+                    UpdateMonth = _settings.EsuBuildOnly ? null : remotePinnedMonth,
                     NoRestart = ChkRemoteNoRestart.IsChecked == true,
                     ResultShare = share ?? ResultsRoot,
                     ResultsCopyTo = share != null && ResultsKind != KindShare ? ResultsRoot : null,
@@ -953,7 +1002,7 @@ namespace WindowsUpgradeTool.Gui
             {
                 if (_media == null)
                 {
-                    Problem("The upgrade can't start yet", "Select the installation media first.");
+                    Problem("The upgrade can't start yet", "Select Installation Media first.");
                     return;
                 }
                 run = new Options
@@ -966,6 +1015,9 @@ namespace WindowsUpgradeTool.Gui
                     ProKey = Optional(PwdRemoteKey.Password),
                     SkipChecks = ChkRemoteSkip.IsChecked == true,
                     IgnoreFailedChecks = ChkRemoteIgnore.IsChecked == true,
+                    OnlineUpdates = _settings.UpgradeOnlineUpdates,
+                    UpdateMonth = _settings.UpgradeOnlineUpdates && !_win11 ? remotePinnedMonth : null,
+                    NoDotNet = _settings.UpgradeOnlineUpdates && _settings.EsuNoDotNet,
                     NoRestart = ChkRemoteNoRestart.IsChecked == true,
                     ResultShare = share ?? ResultsRoot,
                     ResultsCopyTo = share != null && ResultsKind != KindShare ? ResultsRoot : null,
@@ -1013,15 +1065,22 @@ namespace WindowsUpgradeTool.Gui
                         new KeyValuePair<string, string>("Batches", computers.Count <= Batch.MaxDevices ? null
                             : $"{batches} batches of up to {Batch.MaxDevices} ({computers.Count} devices total)"),
                         new KeyValuePair<string, string>("Order", orderText),
-                        new KeyValuePair<string, string>(_remoteForUpdates ? "Build ISO (keys & offline)" : "Installation media", TxtRemoteMedia.Text),
-                        new KeyValuePair<string, string>("Target release", _remoteForUpdates ? UpdatePicker.FormatReleaseShort(_settings.EffectiveEsuRelease) : null),
+                        new KeyValuePair<string, string>(_remoteForUpdates ? "Update Media" : "Installation Media", TxtRemoteMedia.Text),
+                        new KeyValuePair<string, string>("Online updates", _remoteForUpdates
+                            ? (_settings.EsuBuildOnly ? "Off (media only)" : UpdatePicker.FormatReleaseShort(remotePinnedMonth))
+                            : (!_settings.UpgradeOnlineUpdates ? "Off (media only)"
+                                : _win11 ? "Latest available" : UpdatePicker.FormatReleaseShort(remotePinnedMonth))),
                         new KeyValuePair<string, string>("Options", optionsSummary),
                         new KeyValuePair<string, string>("Results and logs", TxtRemoteLogs.Text),
                     }.Where(f => f.Value != null))))
                 return;
 
             if (user != null) _passwords[user] = password;
-            if (several) StartBatchRun(run, pilotCount, manualPilot, clearRemoteList: true);
+            if (several)
+            {
+                _bulkBatchShown = false;
+                StartBatchRun(run, pilotCount, manualPilot, clearRemoteList: true);
+            }
             else Start(run);
         }
 
@@ -1029,6 +1088,7 @@ namespace WindowsUpgradeTool.Gui
         {
             _batch?.Dispose();
             Fs.EnsureSecureDir(Paths.WorkDir);
+            _batchForUpdates = _remoteForUpdates;
             _batch = new BatchRun(run, new Logger(Path.Combine(Paths.WorkDir, RemoteRun.Folder, "batch.log"), echo: false), pilotCount, manualPilot);
             _batchSettled = false;
             if (clearRemoteList)
@@ -1057,8 +1117,9 @@ namespace WindowsUpgradeTool.Gui
 
         private void ShowBatch()
         {
-            BoxBatch.Visibility = Show(_batch != null);
-            if (_batch == null) return;
+            bool mine = _batch != null && !_bulkBatchShown && _batchForUpdates == _remoteForUpdates;
+            BoxBatch.Visibility = Show(mine);
+            if (!mine) return;
             bool held = _batch.Read(b => b.Held), ended = _batch.Read(b => b.Ended);
             TxtBatch.Text = _batch.Read(b => b.Summary());
             TxtBatchNote.Text = held ? "Several devices failed, so the others weren't started. Check the logs first."

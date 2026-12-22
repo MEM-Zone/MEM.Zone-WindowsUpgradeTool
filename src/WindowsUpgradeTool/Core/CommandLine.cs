@@ -54,7 +54,9 @@ namespace WindowsUpgradeTool.Core
         public string Out { get; set; }
         public string MsuFolder { get; set; }
         public bool NoCatalog { get; set; }
-        /// <summary>Target Windows 10 22H2 cumulative update month (YYYY-MM, 2025-10 or later) for esu, patch-iso and update-iso.</summary>
+        /// <summary>upgrade: download newer updates from the Microsoft Update Catalog to stage for post-upgrade installation.</summary>
+        public bool OnlineUpdates { get; set; }
+        /// <summary>Target Windows 10 22H2 cumulative update month (YYYY-MM, 2025-10 or later) for upgrade (/OnlineUpdates), esu, patch-iso and update-iso.</summary>
         public string UpdateMonth { get; set; }
         public bool NoDotNet { get; set; }
         public bool Esu { get; set; }
@@ -155,7 +157,8 @@ Usage:
   WindowsUpgradeTool scan    /ISO <iso|folder> /Target Win11 [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
                              [/ReflectDrivers <folder>]                   Windows 11 compatibility scan, no changes
   WindowsUpgradeTool upgrade /ISO <iso|folder> [/Target Win10|Win11] [/ProKey <key>] [/TempDrive <X>] [/IgnoreWarnings]
-                             [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/IgnoreFailedChecks] [/SkipRepair] [/Yes] [/NoRestart]
+                             [/ReflectDrivers <folder>] [/SkipChecks | /ForceCheck] [/IgnoreFailedChecks] [/SkipRepair]
+                             [/OnlineUpdates [/UpdateMonth YYYY-MM] [/NoDotNet]] [/Yes] [/NoRestart]
   WindowsUpgradeTool check|scan|upgrade|esu|cleanup|confirm|repair ... /Computer <name>[,<name>...] [/User <DOMAIN\user>] [/AllAtOnce]
                                                                           Run it on other devices from here (see /Computer)
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
@@ -279,8 +282,10 @@ Usage:
   /BootEx        boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (KB5025885), for devices
                   with Secure Boot's 2023 certificate; devices without it don't start such a stick.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only. esu: only the build's updates.
+  /OnlineUpdates  upgrade: download newer updates from the Microsoft Update Catalog and stage them for post-upgrade
+                  installation (Win10: optional /UpdateMonth pin; Win11: latest available).
   /UpdateMonth    Pin Windows 10 22H2 cumulative and .NET updates to a specific month (YYYY-MM, 2025-10 or later) for
-                  esu, patch-iso and update-iso. Cannot be used with /NoCatalog or Windows 11 builds.
+                  upgrade /OnlineUpdates, esu, patch-iso and update-iso. Cannot be used with /NoCatalog or Windows 11.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
 (prepare-win11), 7 change it in the firmware settings (prepare-win11), 3010 restart required. /Computer, nothing started
@@ -339,6 +344,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                     case "out": if (!Value(args, ref i, out var output)) return Missing(o, a); o.Out = output; break;
                     case "msufolder": if (!Value(args, ref i, out var msu)) return Missing(o, a); o.MsuFolder = msu; break;
                     case "nocatalog": o.NoCatalog = true; break;
+                    case "onlineupdates": o.OnlineUpdates = true; break;
                     case "updatemonth": if (!Value(args, ref i, out var updateMonth)) return Missing(o, a); o.UpdateMonth = updateMonth.Trim(); break;
                     case "nodotnet": o.NoDotNet = true; break;
                     case "esu": o.Esu = true; break;
@@ -468,16 +474,20 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
             if (o.Target == Target.Win11 && o.FromMicrosoft)
                 return "/FromMicrosoft is Windows 10 only: Microsoft publishes no Windows 11 26H2 image to download. Build from a Windows 11 26H2 ISO with /ISO.";
             if (o.Target == Target.Win11 && o.Esu) return "/Esu is Windows 10 only: Windows 11 has no ESU.";
+            if (o.OnlineUpdates && o.Command != Command.Upgrade)
+                return "/OnlineUpdates applies to upgrade.";
             if (!string.IsNullOrEmpty(o.UpdateMonth))
             {
-                if (o.Command != Command.Esu && o.Command != Command.PatchIso && o.Command != Command.UpdateIso)
-                    return "/UpdateMonth is only for esu, patch-iso, and update-iso.";
+                if (o.Command != Command.Esu && o.Command != Command.PatchIso && o.Command != Command.UpdateIso && o.Command != Command.Upgrade)
+                    return "/UpdateMonth is only for upgrade, esu, patch-iso, and update-iso.";
+                if (o.Command == Command.Upgrade && !o.OnlineUpdates)
+                    return "/UpdateMonth on upgrade requires /OnlineUpdates.";
                 if (!UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
                     return "/UpdateMonth needs a month like 2026-03 (2025-10 or later).";
                 if (o.NoCatalog)
                     return "/UpdateMonth can't be used with /NoCatalog.";
-                if (o.Command == Command.PatchIso && o.Target == Target.Win11)
-                    return "/UpdateMonth is only for Windows 10 22H2 builds.";
+                if (o.Target == Target.Win11 && (o.Command == Command.PatchIso || o.Command == Command.Upgrade))
+                    return "/UpdateMonth applies to Windows 10 22H2 only.";
             }
             if ((o.Fix != PrereqFix.None || o.BiosPassword != null) && o.Command != Command.PrepareWin11) return "/Fix and /BiosPassword apply to prepare-win11.";
             return null;

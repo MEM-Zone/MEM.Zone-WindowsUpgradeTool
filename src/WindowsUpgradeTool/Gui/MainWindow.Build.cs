@@ -32,17 +32,11 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The operator chose to type new keys instead of reusing the last build's.</summary>
         private bool _enteringKeys;
         private bool _syncingBuildMode;
-        private bool _syncingBuildRelease;
 
         private void InitBuild()
         {
             // A Year 3 key can't exist before Year 3 starts (October 2027).
             RowEsuYear3.Visibility = Show(Keys.EsuYearFor(DateTime.Today) >= 3);
-            _syncingBuildRelease = true;
-            CmbBuildRelease.ItemsSource = UpdatePicker.AvailableTargetReleases(DateTime.Today)
-                .Where(kv => kv.Key != UpdatePicker.ReleaseIsoOnly).ToList();
-            SelectRelease(CmbBuildRelease, _settings.EffectiveBuildRelease);
-            _syncingBuildRelease = false;
             _sourceIsoWin10 = Existing(_settings.SourceIso) ?? StockIsoFor(ExeDir, win11: false);
             _sourceIsoWin11 = Existing(_settings.SourceIsoWin11) ?? StockIsoFor(ExeDir, win11: true);
             (_settings.BuildTarget == "Win11" ? SegBuildWin11 : SegBuildWin10).IsChecked = true;
@@ -69,35 +63,25 @@ namespace WindowsUpgradeTool.Gui
             RefreshBuildSetup();
         }
 
-        private string SelectedBuildMonth()
-        {
-            var key = CmbBuildRelease != null ? (CmbBuildRelease.SelectedValue as string) : _settings.EffectiveBuildRelease;
-            return UpdatePicker.TryParseMonth(key, out _) ? key : null;
-        }
+        private string SelectedBuildMonth() =>
+            UpdatePicker.TryParseMonth(_settings.EffectiveTargetRelease, out _) ? _settings.EffectiveTargetRelease : null;
 
-        private void CmbBuildRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void BtnOpenUpdatesSettings_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded || _syncingBuildRelease) return;
-            var key = (CmbBuildRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
-            var month = UpdatePicker.TryParseMonth(key, out _) ? key : null;
-            if (string.Equals(_settings.BuildUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
-            _settings.BuildUpdateMonth = month;
+            _settings.SettingsPane = "UpdatesUpgrades";
             _settings.Save();
-            SyncSettingsBuildRelease();
-            RefreshBuildHero();
+            ShowPage(Page.Settings);
+            SelectSettingsPane("UpdatesUpgrades");
         }
 
         private void SyncBuildFromSettings()
         {
             if (TxtSourceIso == null) return;
-            _msuFolder = Optional(_settings.MsuFolder);
+            _msuFolder = _settings.UseMsuFolder ? Optional(_settings.MsuFolder) : null;
             ChkMsuOnly.IsChecked = !string.IsNullOrEmpty(_msuFolder) && _settings.MsuFolderOnly;
             ChkDotNet.IsChecked = !_settings.NoDotNet;
             ChkBootImage.IsChecked = _settings.BootImage;
             SelectRestarts(_settings.Restarts);
-            _syncingBuildRelease = true;
-            SelectRelease(CmbBuildRelease, _settings.EffectiveBuildRelease);
-            _syncingBuildRelease = false;
             if (!string.IsNullOrWhiteSpace(_settings.Out)) _out = _settings.Out;
             RefreshBuildSetup();
         }
@@ -142,11 +126,7 @@ namespace WindowsUpgradeTool.Gui
             ChkEsu.IsChecked = o.Esu;
             if (o.Restarts != null) SelectRestarts(o.Restarts);
             if (!string.IsNullOrEmpty(o.UpdateMonth) && UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
-            {
-                _syncingBuildRelease = true;
-                SelectRelease(CmbBuildRelease, o.UpdateMonth);
-                _syncingBuildRelease = false;
-            }
+                _settings.SetTargetRelease(o.UpdateMonth);
             RefreshBuildSetup();
         }
 
@@ -157,12 +137,11 @@ namespace WindowsUpgradeTool.Gui
             // The public ISO is a fallback: only offered while there's no stock ISO.
             RowFromMicrosoft.Visibility = Show(!_buildWin11 && NoStockIso());
             bool hasFolder = !string.IsNullOrEmpty(_msuFolder);
-            TxtMsuFolder.Text = hasFolder ? _msuFolder : "No folder chosen";
+            TxtMsuFolder.Text = hasFolder ? _msuFolder : "Optional — none selected";
             BtnMsuClear.Visibility = Show(hasFolder);
             ChkMsuOnly.IsEnabled = hasFolder;
             if (!hasFolder && ChkMsuOnly.IsChecked == true) ChkMsuOnly.IsChecked = false;
-            if (RowBuildRelease != null) RowBuildRelease.Visibility = Show(!_buildWin11);
-            if (CmbBuildRelease != null) CmbBuildRelease.IsEnabled = !(hasFolder && ChkMsuOnly.IsChecked == true);
+            if (BtnBuildTargetSettings != null) BtnBuildTargetSettings.Visibility = Show(!_buildWin11);
             TxtOut.Text = _out ?? "None chosen";
             TxtOutSub.Text = OutSpace(out bool lowSpace);
             if (lowSpace) TxtOutSub.SetResourceReference(TextBlock.ForegroundProperty, "WarningText");
@@ -251,16 +230,15 @@ namespace WindowsUpgradeTool.Gui
             bool esu = !_buildWin11 && ChkEsu.IsChecked == true;
             bool folder = !string.IsNullOrEmpty(_msuFolder);
             bool offline = folder && ChkMsuOnly.IsChecked == true;
-            if (CmbBuildRelease != null) CmbBuildRelease.IsEnabled = !offline;
             string pinnedBuild = !_buildWin11 && !offline ? SelectedBuildMonth() : null;
             PillBuildCatalog.Style = StyleOf(offline ? "PillLocal" : "PillOnline");
             TxtBuildCatalog.Text = offline ? "Offline" : "Online";
             TxtBuildCatalog.SetResourceReference(TextBlock.ForegroundProperty, offline ? "Secondary" : "PassedText");
-            TxtUpdatesSummary.Text = (offline ? "Only the packages in the chosen folder"
-                    : pinnedBuild != null ? "Pinned to " + UpdatePicker.FormatReleaseShort(pinnedBuild) + " Cumulative Update" + (folder ? ", plus the chosen folder's packages" : "")
-                    : "The newest cumulative, Setup and Safe OS updates" + (folder ? ", plus the chosen folder's packages" : ""))
-                + (ChkDotNet.IsChecked == true ? ", with .NET" : ", without .NET")
-                + (ChkBootImage.IsChecked == true ? ", and the boot image" : "");
+            TxtUpdatesSummary.Text = offline
+                ? "Offline — using Local Updates Folder only."
+                : _buildWin11
+                    ? "Downloads latest Windows 11 updates from Microsoft."
+                    : $"Target release: {UpdatePicker.FormatReleaseShort(pinnedBuild)}";
             // Without a stock ISO the build can only fail: the card asks for one, and its button opens the picker.
             if (NoStockIso())
             {

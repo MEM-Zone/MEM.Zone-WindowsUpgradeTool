@@ -204,13 +204,6 @@
                 <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11" Checked="Target_Checked"/>
               </StackPanel>
             </Border>
-            <StackPanel x:Name="BoxEsuMode" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-              <TextBlock Text="Target release" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <ComboBox x:Name="CmbEsuRelease" Width="280" VerticalContentAlignment="Center"
-                        DisplayMemberPath="Value" SelectedValuePath="Key"
-                        SelectionChanged="CmbEsuRelease_SelectionChanged"
-                        AutomationProperties.Name="Target release"/>
-            </StackPanel>
             <Border x:Name="BoxSettingsPane" Background="#E3E3E8" CornerRadius="7" Padding="2" VerticalAlignment="Center" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal" AutomationProperties.Name="Settings section">
                 <RadioButton x:Name="SegSetGeneral" Style="{StaticResource Segment}" GroupName="SettingsPane" Content="General" IsChecked="True" Checked="SettingsPane_Checked"/>
@@ -472,15 +465,30 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <TextBlock Text="Installation media" Style="{StaticResource Sub}" VerticalAlignment="Top" Margin="0,2,18,0"/>
+                      <TextBlock Text="Installation Media" Style="{StaticResource Sub}" VerticalAlignment="Top" Margin="0,2,18,0"/>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="TxtMediaName" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock x:Name="TxtMediaSub" Style="{StaticResource Sub}" Margin="0,2,0,0"/>
                         <TextBlock x:Name="TxtHeroMediaFolder" Style="{StaticResource Sub}" Margin="0,2,0,0"/>
                       </StackPanel>
-                      <Button x:Name="BtnChangeMedia" Grid.Column="2" Style="{StaticResource Btn}" Content="Choose ISO…" VerticalAlignment="Center" Margin="14,0,0,0"
+                      <Button x:Name="BtnChangeMedia" Grid.Column="2" Style="{StaticResource Btn}" Content="Choose Media…" VerticalAlignment="Center" Margin="14,0,0,0"
                               Click="BtnIso_Click" AutomationProperties.Name="Change the installation media"/>
                     </Grid>
+                  </Border>
+                  <Border x:Name="RowUpgradeOnline" BorderBrush="{StaticResource Separator}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkUpgradeOnline" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                Click="ChkUpgradeOnline_Click" AutomationProperties.Name="Use online updates"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="Use online updates" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                          <Border x:Name="PillUpgradeOnline" Style="{StaticResource PillLocal}" Margin="8,0,0,0">
+                            <TextBlock x:Name="TxtUpgradeOnline" Text="Offline" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Label}"/>
+                          </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="TxtUpgradeOnlineSub" Style="{StaticResource Sub}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </DockPanel>
                   </Border>
                   <Border x:Name="RowProKey" BorderBrush="{StaticResource Separator}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,14,0,0" Visibility="Collapsed">
                     <Grid>
@@ -673,23 +681,33 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Build ISO (keys &amp; offline)" Style="{StaticResource Sub}" VerticalAlignment="Top" Margin="0,2,18,0"/>
+                    <TextBlock Text="Update Media" Style="{StaticResource Sub}" VerticalAlignment="Top" Margin="0,2,18,0"/>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="TxtEsuSource" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                        <Border x:Name="PillEsuOnline" Style="{StaticResource PillOnline}" Margin="8,0,0,0">
-                          <TextBlock x:Name="TxtEsuOnline" Text="Online" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PassedText}"/>
-                        </Border>
-                      </StackPanel>
+                      <TextBlock x:Name="TxtEsuSource" FontWeight="SemiBold" TextWrapping="Wrap"/>
                       <TextBlock x:Name="TxtEsuSourceSub" Style="{StaticResource Sub}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
                       <Button x:Name="BtnEsuSourceClear" Style="{StaticResource BtnLink}" Content="Clear" Click="BtnEsuSourceClear_Click"
-                              Visibility="Collapsed" Margin="0,0,8,0" AutomationProperties.Name="Clear selected Build ISO"/>
-                      <Button x:Name="BtnEsuSource" Style="{StaticResource Btn}" Content="Choose Build ISO…"
-                              Click="BtnEsuSource_Click" AutomationProperties.Name="Choose a Windows 10 build ISO"/>
+                              Visibility="Collapsed" Margin="0,0,8,0" AutomationProperties.Name="Clear Update Media"/>
+                      <Button x:Name="BtnEsuSource" Style="{StaticResource Btn}" Content="Choose Media…"
+                              Click="BtnEsuSource_Click" AutomationProperties.Name="Choose Update Media"/>
                     </StackPanel>
                   </Grid>
+                </Border>
+                <Border x:Name="RowEsuOnline" BorderBrush="{StaticResource Separator}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0">
+                  <DockPanel>
+                    <CheckBox x:Name="ChkEsuOnline" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"
+                              Click="ChkEsuOnline_Click" AutomationProperties.Name="Use online updates"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Use online updates" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Border x:Name="PillEsuOnline" Style="{StaticResource PillOnline}" Margin="8,0,0,0">
+                          <TextBlock x:Name="TxtEsuOnline" Text="Online" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PassedText}"/>
+                        </Border>
+                      </StackPanel>
+                      <TextBlock x:Name="TxtEsuOnlineSub" Style="{StaticResource Sub}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </DockPanel>
                 </Border>
               </StackPanel>
             </Border>
@@ -871,7 +889,7 @@
                         <Border x:Name="PillManualPilot" Style="{StaticResource PillPilot}" Margin="0,0,6,0" Visibility="Collapsed">
                           <TextBlock x:Name="TxtManualPilot" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Label}"/>
                         </Border>
-                        <Button x:Name="BtnResetPilot" Style="{StaticResource BtnLink}" FontSize="12" Content="Use default (3)" Visibility="Collapsed" Click="BtnResetPilot_Click"/>
+                        <Button x:Name="BtnResetPilot" Style="{StaticResource BtnLink}" FontSize="12" Content="Reset to 3" Visibility="Collapsed" Click="BtnResetPilot_Click"/>
                       </WrapPanel>
                     </DockPanel>
                   </Border>
@@ -1006,33 +1024,52 @@
                   </StackPanel>
                 </Border>
 
-                <!-- Right: Media & Logs -->
+                <!-- Right: Media & Results -->
                 <Border Grid.Column="2" Style="{StaticResource Group}">
                   <StackPanel>
                     <Border x:Name="RowRemoteMedia" Style="{StaticResource FirstRow}" Padding="16,10">
                       <DockPanel>
-                        <Button x:Name="BtnRemoteMedia" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose ISO…" Margin="12,0,0,0"
-                                VerticalAlignment="Center" Click="BtnIso_Click" AutomationProperties.Name="Choose installation media"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                          <Button x:Name="BtnRemoteMediaClear" Style="{StaticResource BtnLink}" Content="Clear" Visibility="Collapsed"
+                                  Margin="0,0,8,0" Click="BtnRemoteMediaClear_Click" AutomationProperties.Name="Clear Update Media"/>
+                          <Button x:Name="BtnRemoteMedia" Style="{StaticResource Btn}" Content="Choose Media…"
+                                  Click="BtnIso_Click" AutomationProperties.Name="Choose installation media"/>
+                        </StackPanel>
                         <StackPanel VerticalAlignment="Center">
-                          <TextBlock x:Name="TxtRemoteMediaLabel" Text="Installation media" FontWeight="SemiBold"/>
+                          <TextBlock x:Name="TxtRemoteMediaLabel" Text="Installation Media" FontWeight="SemiBold"/>
                           <TextBlock x:Name="TxtRemoteMedia" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border x:Name="RowRemoteOnline" Style="{StaticResource Row}" Padding="16,10">
+                      <DockPanel>
+                        <CheckBox x:Name="ChkRemoteOnline" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                  Click="ChkRemoteOnline_Click" AutomationProperties.Name="Use online updates"/>
+                        <StackPanel VerticalAlignment="Center">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Use online updates" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border x:Name="PillRemoteOnline" Style="{StaticResource PillLocal}" Margin="8,0,0,0">
+                              <TextBlock x:Name="TxtRemoteOnline" Text="Offline" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Label}"/>
+                            </Border>
+                          </StackPanel>
+                          <TextBlock x:Name="TxtRemoteOnlineSub" Style="{StaticResource Sub}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
                     <Border x:Name="RowRemoteLogs" Style="{StaticResource Row}" Padding="16,10">
                       <DockPanel>
                         <Button x:Name="BtnRemoteLogs" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Location…" Margin="12,0,0,0"
-                                VerticalAlignment="Center" Click="BtnChangeLocation_Click" AutomationProperties.Name="Change logs location"/>
+                                VerticalAlignment="Center" Click="BtnChangeLocation_Click" AutomationProperties.Name="Change results path"/>
                         <StackPanel VerticalAlignment="Center">
                           <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="Results Path" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             <Border x:Name="PillRemoteLogsMod" Style="{StaticResource PillLocal}" Margin="8,0,0,0">
                               <TextBlock x:Name="TxtRemoteLogsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                             </Border>
                           </StackPanel>
                           <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,3,0,0">
                             <Button x:Name="BtnCopyRemoteLogs" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
-                                    VerticalAlignment="Top" ToolTip="Copy Logs Path" AutomationProperties.Name="Copy logs path"
+                                    VerticalAlignment="Top" ToolTip="Copy Results Path" AutomationProperties.Name="Copy results path"
                                     Tag="{Binding Text, ElementName=TxtRemoteLogs}" Click="BtnCopyPath_Click"/>
                             <TextBox x:Name="TxtRemoteLogs" Style="{StaticResource CopyPathBox}"/>
                           </DockPanel>
@@ -1245,7 +1282,7 @@
                 <Button x:Name="BtnRemoveShare" Style="{StaticResource Btn}" Content="Remove Share…" Click="BtnRemoveShare_Click"/>
                 <Button x:Name="BtnAddResults" Style="{StaticResource Btn}" Content="Import Results…" Margin="8,0,0,0" Click="BtnAddResults_Click"
                         AutomationProperties.Name="Import results from another computer or a USB stick"/>
-                <Button x:Name="BtnChangeLocation" Style="{StaticResource BtnLink}" Content="Change…" Margin="12,0,0,0" Click="BtnChangeLocation_Click"
+                <Button x:Name="BtnChangeLocation" Style="{StaticResource BtnLink}" Content="Choose Location…" Margin="12,0,0,0" Click="BtnChangeLocation_Click"
                         AutomationProperties.Name="Change where results and logs are kept"/>
               </StackPanel>
               <StackPanel VerticalAlignment="Center">
@@ -1473,7 +1510,7 @@
                   <StackPanel>
                     <Border Style="{StaticResource FirstRow}">
                       <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose…" Margin="12,0,0,0" Click="BtnSourceIso_Click" AutomationProperties.Name="Choose stock ISO"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose ISO…" Margin="12,0,0,0" Click="BtnSourceIso_Click" AutomationProperties.Name="Choose stock ISO"/>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Stock ISO"/>
                           <TextBlock x:Name="TxtSourceIso" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
@@ -1507,33 +1544,26 @@
                   <StackPanel>
                     <Border Style="{StaticResource FirstRow}">
                       <DockPanel>
-                        <Border x:Name="PillBuildCatalog" DockPanel.Dock="Right" Style="{StaticResource PillOnline}" Margin="12,0,0,0">
-                          <TextBlock x:Name="TxtBuildCatalog" Text="Enabled" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PassedText}"/>
-                        </Border>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                          <Border x:Name="PillBuildCatalog" Style="{StaticResource PillOnline}">
+                            <TextBlock x:Name="TxtBuildCatalog" Text="Enabled" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PassedText}"/>
+                          </Border>
+                          <Button x:Name="BtnBuildTargetSettings" Style="{StaticResource BtnLink}" Content="Settings…" Margin="10,0,0,0"
+                                  VerticalAlignment="Center" Click="BtnOpenUpdatesSettings_Click"
+                                  AutomationProperties.Name="Change target release in Settings"/>
+                        </StackPanel>
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Microsoft Update Catalog"/>
                           <TextBlock x:Name="TxtUpdatesSummary" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
-                    <Border x:Name="RowBuildRelease" Style="{StaticResource Row}">
-                      <DockPanel>
-                        <ComboBox x:Name="CmbBuildRelease" DockPanel.Dock="Right" Width="260" VerticalContentAlignment="Center" Margin="12,0,0,0"
-                                  DisplayMemberPath="Value" SelectedValuePath="Key"
-                                  SelectionChanged="CmbBuildRelease_SelectionChanged"
-                                  AutomationProperties.Name="Build target release"/>
-                        <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="Target release"/>
-                          <TextBlock Text="Choose Latest or pin a specific monthly Cumulative Update (e.g. 2026-03)." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                      </DockPanel>
-                    </Border>
                     <Border Style="{StaticResource Row}">
                       <DockPanel>
-                        <CheckBox x:Name="ChkDotNet" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" AutomationProperties.Name="Include the .NET Framework update"/>
+                        <CheckBox x:Name="ChkDotNet" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" AutomationProperties.Name="Include .NET Framework updates"/>
                         <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="Include .NET Framework update"/>
-                          <TextBlock Text="Bundles latest .NET cumulative updates" Style="{StaticResource Sub}"/>
+                          <TextBlock Text="Include .NET Framework updates"/>
+                          <TextBlock Text="Bundles latest .NET updates." Style="{StaticResource Sub}"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1545,7 +1575,7 @@
                             <Button Style="{StaticResource Btn}" Content="Choose Folder…" Click="BtnMsuFolder_Click" AutomationProperties.Name="Choose local updates folder"/>
                           </StackPanel>
                           <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Local Updates Folder (Optional)"/>
+                            <TextBlock Text="Local Updates Folder"/>
                             <TextBlock x:Name="TxtMsuFolder" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
                           </StackPanel>
                         </DockPanel>
@@ -1554,10 +1584,10 @@
                     </Border>
                     <Border Style="{StaticResource Row}">
                       <DockPanel>
-                        <CheckBox x:Name="ChkBootImage" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" AutomationProperties.Name="Update boot image (boot.wim)"/>
+                        <CheckBox x:Name="ChkBootImage" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" AutomationProperties.Name="Update boot image"/>
                         <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="Update boot image (boot.wim)"/>
-                          <TextBlock Text="Updates WinPE setup and recovery drivers and security fixes inside bootable USB media." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                          <TextBlock Text="Update boot image"/>
+                          <TextBlock Text="Updates WinPE setup and recovery drivers and security fixes in boot.wim." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1687,13 +1717,13 @@
                   </StackPanel>
                 </Border>
 
-                <TextBlock Text="Deployment Kit Output Folder" Style="{StaticResource SectionHeader}"/>
+                <TextBlock Text="Output Folder" Style="{StaticResource SectionHeader}"/>
                 <Border Style="{StaticResource Group}">
                   <StackPanel>
                     <Border Style="{StaticResource FirstRow}">
                       <StackPanel>
                         <DockPanel>
-                          <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Folder…" Margin="12,0,0,0" Click="BtnOut_Click" AutomationProperties.Name="Choose deployment kit output folder"/>
+                          <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Folder…" Margin="12,0,0,0" Click="BtnOut_Click" AutomationProperties.Name="Choose output folder"/>
                           <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="TxtOut" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                             <TextBlock x:Name="TxtOutSub" Style="{StaticResource Sub}" Text="Saves the built ISO, manifest, ESU file, and a ready-to-deploy copy of this tool."/>
@@ -2366,20 +2396,30 @@
 
             <!-- Pane 2: Updates & Upgrades -->
             <StackPanel x:Name="PnlSettingsUpdates" Visibility="Collapsed">
-              <TextBlock Text="Default options for Upgrade, Updates, and Build ISO pages · You can still override per run on each page" Style="{StaticResource Sub}" Margin="4,0,0,14"/>
+              <TextBlock Text="Defaults for Updates, Upgrade, and Build ISO · Changes save automatically" Style="{StaticResource Sub}" Margin="4,0,0,14"/>
 
-              <TextBlock Text="Updates Defaults" FontWeight="SemiBold" Margin="4,0,0,6"/>
+              <TextBlock Text="Updates" FontWeight="SemiBold" Margin="4,0,0,6"/>
               <Border Style="{StaticResource Group}">
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}" MinHeight="48">
                     <DockPanel>
-                      <ComboBox x:Name="CmbSetEsuRelease" DockPanel.Dock="Right" Width="280" VerticalContentAlignment="Center" Margin="12,0,0,0"
+                      <ComboBox x:Name="CmbSetTargetRelease" DockPanel.Dock="Right" Width="290" VerticalContentAlignment="Center" Margin="12,0,0,0"
                                 DisplayMemberPath="Value" SelectedValuePath="Key"
-                                SelectionChanged="CmbSetEsuRelease_SelectionChanged"
-                                AutomationProperties.Name="Default target release"/>
+                                SelectionChanged="CmbSetTargetRelease_SelectionChanged"
+                                AutomationProperties.Name="Target release"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Default target release"/>
-                        <TextBlock Text="Choose Latest, ISO updates only (offline), or a specific monthly Cumulative Update." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Target release"/>
+                        <TextBlock Text="Windows 10 22H2 build used for online updates and Build ISO." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}" MinHeight="48">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkSetEsuOnline" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0"
+                                Click="SettingsUpdates_Clicked" AutomationProperties.Name="Use online updates for Updates"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Use online updates"/>
+                        <TextBlock Text="Download updates from Microsoft instead of using Update Media only." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
@@ -2387,19 +2427,19 @@
                     <DockPanel>
                       <CheckBox x:Name="ChkSetEsuDotNet" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" Click="SettingsUpdates_Clicked"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Include .NET Framework ESU updates"/>
-                        <TextBlock Text="Bundles latest .NET cumulative updates on the Updates page." Style="{StaticResource Sub}"/>
+                        <TextBlock Text="Include .NET Framework updates"/>
+                        <TextBlock Text="Bundles latest .NET updates on the Updates page." Style="{StaticResource Sub}"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
                   <Border Style="{StaticResource Row}" MinHeight="52">
                     <DockPanel>
                       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                        <Button x:Name="BtnSetEsuSourceChoose" Style="{StaticResource Btn}" Content="Choose Build ISO…" Click="BtnSetEsuSourceChoose_Click"/>
+                        <Button x:Name="BtnSetEsuSourceChoose" Style="{StaticResource Btn}" Content="Choose Media…" Click="BtnSetEsuSourceChoose_Click"/>
                         <Button x:Name="BtnSetEsuSourceReset" Style="{StaticResource BtnLink}" Content="Auto" Margin="8,0,0,0" Click="BtnSetEsuSourceReset_Click"/>
                       </StackPanel>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Default build source"/>
+                        <TextBlock Text="Update Media"/>
                         <TextBlock x:Name="TxtSetEsuSource" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
                     </DockPanel>
@@ -2407,7 +2447,7 @@
                 </StackPanel>
               </Border>
 
-              <TextBlock Text="Upgrade Defaults" Style="{StaticResource SectionHeader}"/>
+              <TextBlock Text="Upgrade" Style="{StaticResource SectionHeader}"/>
               <Border Style="{StaticResource Group}">
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}" MinHeight="48">
@@ -2418,36 +2458,40 @@
                           <RadioButton x:Name="SegSetTargetWin11" Style="{StaticResource Segment}" GroupName="SetTarget" Content="Windows 11" Checked="SettingsUpdates_Changed"/>
                         </StackPanel>
                       </Border>
-                      <TextBlock Text="Default upgrade target" VerticalAlignment="Center"/>
+                      <TextBlock Text="Upgrade target" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}" MinHeight="48">
+                    <DockPanel>
+                      <CheckBox x:Name="ChkSetUpgradeOnline" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0"
+                                Click="SettingsUpdates_Clicked" AutomationProperties.Name="Use online updates for Upgrade"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Use online updates"/>
+                        <TextBlock Text="Download newer updates from Microsoft after upgrading." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                      </StackPanel>
                     </DockPanel>
                   </Border>
                   <Border Style="{StaticResource Row}" MinHeight="48">
                     <DockPanel>
                       <CheckBox x:Name="ChkSetAutoRestart" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" Click="SettingsUpdates_Clicked"/>
-                      <TextBlock Text="Restart automatically when Setup is ready (local)" VerticalAlignment="Center"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Restart automatically when Setup is ready"/>
+                        <TextBlock Text="Applies to local upgrades on this device." Style="{StaticResource Sub}"/>
+                      </StackPanel>
                     </DockPanel>
                   </Border>
                 </StackPanel>
               </Border>
 
-              <TextBlock Text="Build ISO Defaults" Style="{StaticResource SectionHeader}"/>
+              <TextBlock Text="Build ISO" Style="{StaticResource SectionHeader}"/>
               <Border Style="{StaticResource Group}">
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}" MinHeight="48">
                     <DockPanel>
                       <CheckBox x:Name="ChkSetCatalog" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" Click="SettingsUpdates_Clicked"/>
-                      <TextBlock Text="Download updates from Microsoft Update Catalog" VerticalAlignment="Center"/>
-                    </DockPanel>
-                  </Border>
-                  <Border Style="{StaticResource Row}" MinHeight="48">
-                    <DockPanel>
-                      <ComboBox x:Name="CmbSetBuildRelease" DockPanel.Dock="Right" Width="260" VerticalContentAlignment="Center" Margin="12,0,0,0"
-                                DisplayMemberPath="Value" SelectedValuePath="Key"
-                                SelectionChanged="CmbSetBuildRelease_SelectionChanged"
-                                AutomationProperties.Name="Default build target release"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Default Windows 10 target release"/>
-                        <TextBlock Text="Monthly Cumulative Update integrated into new Windows 10 22H2 ISOs." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Use online updates"/>
+                        <TextBlock Text="Download updates from Microsoft Update Catalog when building an ISO." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
@@ -2455,8 +2499,8 @@
                     <DockPanel>
                       <CheckBox x:Name="ChkSetBuildDotNet" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" Click="SettingsUpdates_Clicked"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Include .NET Framework update"/>
-                        <TextBlock Text="Bundles latest .NET cumulative updates" Style="{StaticResource Sub}"/>
+                        <TextBlock Text="Include .NET Framework updates"/>
+                        <TextBlock Text="Bundles latest .NET updates into built ISOs." Style="{StaticResource Sub}"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
@@ -2467,7 +2511,7 @@
                         <Button x:Name="BtnSetMsuClear" Style="{StaticResource BtnLink}" Content="Clear" Margin="8,0,0,0" Click="BtnSetMsuClear_Click"/>
                       </StackPanel>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Local Updates Folder (Optional)"/>
+                        <TextBlock Text="Local Updates Folder"/>
                         <TextBlock x:Name="TxtSetMsuFolder" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
                     </DockPanel>
@@ -2476,8 +2520,8 @@
                     <DockPanel>
                       <CheckBox x:Name="ChkSetBootImage" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" Click="SettingsUpdates_Clicked"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Update boot image (boot.wim)"/>
-                        <TextBlock Text="Updates WinPE setup and recovery drivers and security fixes inside bootable USB media." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Update boot image"/>
+                        <TextBlock Text="Updates WinPE setup and recovery drivers and security fixes in boot.wim." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                       </StackPanel>
                     </DockPanel>
                   </Border>
@@ -2495,7 +2539,7 @@
                     <DockPanel>
                       <Button x:Name="BtnSetOutFolder" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose Folder…" Margin="12,0,0,0" Click="BtnSetOutFolder_Click"/>
                       <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Default deployment kit output folder"/>
+                        <TextBlock Text="Output Folder"/>
                         <TextBlock x:Name="TxtSetOutFolder" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
                       </StackPanel>
                     </DockPanel>
@@ -2506,7 +2550,7 @@
 
             <!-- Pane 3: Remote -->
             <StackPanel x:Name="PnlSettingsRemote" Visibility="Collapsed">
-              <TextBlock Text="Default options for Another Device (remote) runs · Changes save automatically" Style="{StaticResource Sub}" Margin="4,0,0,14"/>
+              <TextBlock Text="Options for Another Device runs · Changes save automatically" Style="{StaticResource Sub}" Margin="4,0,0,14"/>
 
               <TextBlock Text="Multi-Device Batches" FontWeight="SemiBold" Margin="4,0,0,6"/>
               <Border Style="{StaticResource Group}">
@@ -2551,13 +2595,13 @@
                   <Border Style="{StaticResource Row}" MinHeight="48">
                     <DockPanel>
                       <ComboBox x:Name="CmbSetListRows" DockPanel.Dock="Right" MinWidth="210" Margin="12,0,0,0" VerticalAlignment="Center" SelectionChanged="CmbSetListRows_SelectionChanged">
-                        <ComboBoxItem Content="Auto (10 rows · 5 compact)" Tag="Auto"/>
+                        <ComboBoxItem Content="Auto · 10 rows" Tag="Auto"/>
                         <ComboBoxItem Content="5 rows" Tag="5"/>
                         <ComboBoxItem Content="10 rows" Tag="10"/>
                         <ComboBoxItem Content="15 rows" Tag="15"/>
                         <ComboBoxItem Content="20 rows" Tag="20"/>
                       </ComboBox>
-                      <TextBlock Text="Default target list rows" VerticalAlignment="Center"/>
+                      <TextBlock Text="Target list rows" VerticalAlignment="Center"/>
                     </DockPanel>
                   </Border>
                 </StackPanel>
@@ -2574,7 +2618,7 @@
                           <RadioButton x:Name="SegSetAuthAlt" Style="{StaticResource Segment}" GroupName="SetAuth" Content="Alternate Account" Checked="SettingsRemoteAuth_Checked"/>
                         </StackPanel>
                       </Border>
-                      <TextBlock Text="Default connection method" VerticalAlignment="Center"/>
+                      <TextBlock Text="Connection method" VerticalAlignment="Center"/>
                     </DockPanel>
                   </Border>
                   <Border Style="{StaticResource Row}" MinHeight="48">
