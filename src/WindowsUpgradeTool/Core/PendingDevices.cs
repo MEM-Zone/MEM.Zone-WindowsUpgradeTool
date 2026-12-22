@@ -19,13 +19,14 @@ namespace WindowsUpgradeTool.Core
 
         public void Add(string computer, string account, DateTime nowUtc)
         {
+            if (Devices == null) Devices = new List<PendingDevice>();
             Remove(computer);
             Devices.Add(new PendingDevice { Computer = computer, Account = account, StartedUtc = FinishPlanner.FormatUtc(nowUtc) });
         }
 
-        public void Remove(string computer) => Devices.RemoveAll(d => Same(d.Computer, computer));
+        public void Remove(string computer) => Devices?.RemoveAll(d => d != null && Same(d.Computer, computer));
 
-        public PendingDevice Find(string computer) => Devices.FirstOrDefault(d => Same(d.Computer, computer));
+        public PendingDevice Find(string computer) => Devices?.FirstOrDefault(d => d != null && Same(d.Computer, computer));
 
         /// <summary>Each of an upgrade's restarts is done well within this; a device that doesn't answer for longer may be stuck.</summary>
         public static readonly TimeSpan RestartWithin = TimeSpan.FromHours(1);
@@ -33,7 +34,9 @@ namespace WindowsUpgradeTool.Core
         /// <summary>It didn't answer the last time, and the time before that it did is over an hour ago. One waiting for its user to sign out still answers.</summary>
         /// <param name="computer">As it was reached, or by its own name.</param>
         public bool Overdue(string computer, DateTime nowUtc) =>
-            Devices.FirstOrDefault(d => Same(d.Computer, computer) || Same(d.Computer.Split('.')[0], computer) || Same(d.Name, computer)) is PendingDevice device
+            Devices?.FirstOrDefault(d => d != null && (Same(d.Computer, computer)
+                || (!string.IsNullOrEmpty(d.Computer) && Same(d.Computer.Split('.')[0], computer))
+                || Same(d.Name, computer))) is PendingDevice device
             && device.Offline && nowUtc - FleetResults.Parse(device.SeenUtc ?? device.StartedUtc) > RestartWithin;
 
         public void Seen(string computer, string name, DateTime nowUtc)
@@ -55,9 +58,9 @@ namespace WindowsUpgradeTool.Core
             if (Find(computer) is PendingDevice device) device.Offline = true;
         }
 
-        public void DropOld(DateTime nowUtc) => Devices.RemoveAll(d => !(FleetResults.Parse(d.StartedUtc) is DateTime started) || nowUtc - started > GiveUp);
+        public void DropOld(DateTime nowUtc) => Devices?.RemoveAll(d => d == null || !(FleetResults.Parse(d.StartedUtc) is DateTime started) || nowUtc - started > GiveUp);
 
-        private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        private static bool Same(string a, string b) => !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
     [DataContract]

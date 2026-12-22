@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.48.1] - 2026-12-22
+
+### Fixed
+
+- Moved the **Copy Device Name** `ContextMenu` on **Results** (`LstDevices`) out of `<Setter Property="ContextMenu">` into the item's `DataTemplate` (`<DockPanel Background="Transparent">`), avoiding a `PresentationBuildTasks` BAML compiler bug on .NET Framework 4.6 that corrupted `connectionId` mappings and caused startup/runtime crashes.
+- Hardened null-safety for deserialized collections and optional objects across `PendingDevices` (including `Pending.Read`), `DeletedDevices`, `EsuStatus.NewestIn`, `MainWindow.Timeline`, `ShowEsuHero`/`ShowEsuChecks`, and `ReachProbe.AnswersArp`.
+- Updated the unhandled UI exception dialog to guard `Branding.Current` and show the saved `WindowsUpgradeTool-window.log` path.
+
+### Added
+
+- Added regression test `NoEventHandlersInStyleSetters` to fail if any `Gui/*.xaml` `<Setter>` contains an event handler attribute inside its value.
+- Added `NullSafetyForDeserializedCollections` covering null collections, null elements, and missing computer names in `PendingDevices`, `DeletedDevices`, and `EsuStatus.NewestIn`.
+
 ## [3.48.0] - 2026-12-22
 
 ### Added

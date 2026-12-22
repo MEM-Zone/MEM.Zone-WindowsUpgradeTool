@@ -165,5 +165,56 @@ namespace WindowsUpgradeTool.Tests
             const string dotNet = "2026-11 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11, version 26H2 for x64";
             Assert.Equal("5134600", Win11UpdatePicker.LatestDotNet(new[] { Row(dotNet, "5127694", "2026-12-01"), Row(dotNet, "5134600", "2026-11-21") }, "x64").Kb, ".NET");
         }
+
+        public static void NullSafetyForDeserializedCollections()
+        {
+            var now = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+            var emptyPending = new PendingDevices { Devices = null };
+            Assert.True(emptyPending.Find("PC1") == null, "Find with null Devices");
+            Assert.True(!emptyPending.Overdue("PC1", now), "Overdue with null Devices");
+            emptyPending.Remove("PC1");
+            emptyPending.DropOld(now);
+            emptyPending.Add("PC1", null, now);
+            Assert.True(emptyPending.Find("PC1") != null, "Add initializes null Devices");
+
+            var sparsePending = new PendingDevices
+            {
+                Devices = new List<PendingDevice>
+                {
+                    null,
+                    new PendingDevice { Computer = null, Name = "PC2", Offline = true, StartedUtc = "2026-12-20T00:00:00Z" },
+                },
+            };
+            Assert.True(sparsePending.Find("PC1") == null, "Find skips null entry and null Computer");
+            Assert.True(sparsePending.Find(null) == null, "Find does not match null against null Computer");
+            Assert.True(!sparsePending.Overdue("PC1", now), "Overdue skips null entry and null Computer");
+            Assert.True(!sparsePending.Overdue(null, now), "Overdue does not match null against null Computer");
+            Assert.True(sparsePending.Overdue("PC2", now), "Overdue still matches Name when Computer is null");
+            sparsePending.Remove("PC1");
+            sparsePending.DropOld(now);
+            Assert.Equal(1, sparsePending.Devices.Count, "DropOld removes null entry and keeps recent valid entry");
+
+            var emptyDeleted = new DeletedDevices { Devices = null };
+            Assert.True(!emptyDeleted.Covers("PC1", now), "Covers with null Devices");
+            emptyDeleted.Take(null);
+            emptyDeleted.Take(new DeletedDevices { Devices = null });
+            Assert.True(!emptyDeleted.Covers(null, now), "Covers with null computer");
+            emptyDeleted.Add("PC1", now);
+            Assert.True(emptyDeleted.Covers("PC1", now), "Add initializes null Devices");
+
+            var targetDeleted = new DeletedDevices { Devices = null };
+            targetDeleted.Take(emptyDeleted);
+            Assert.True(targetDeleted.Covers("PC1", now), "Take initializes null Devices");
+
+            var manifest = new MediaManifest
+            {
+                EsuUpdates = new List<PackageEntry>
+                {
+                    null,
+                    new PackageEntry { Role = PackageRoles.LatestLcu, Ubr = 6456 },
+                },
+            };
+            Assert.Equal(6456, EsuStatus.NewestIn(manifest).Ubr, "NewestIn skips null entry in EsuUpdates");
+        }
     }
 }

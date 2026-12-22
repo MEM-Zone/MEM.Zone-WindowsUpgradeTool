@@ -255,7 +255,8 @@ namespace WindowsUpgradeTool.Gui
                     ? (r != null && r.TargetUbr > 0 ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr}{monthSuffix} (ISO Only)" : "Update from Selected ISO (Offline)")
                     : (r != null && r.TargetUbr > 0 ? $"Update to {Thresholds.TargetBuild}.{r.TargetUbr}{monthSuffix} (Latest)" : "Update to Latest from Microsoft");
 
-            TxtEsuTitle.Text = r != null && !r.Eligible && r.Checks.Count > 0 ? "Windows 10 ESU Not Applicable"
+            var checks = r?.Checks ?? new List<EsuFinding>();
+            TxtEsuTitle.Text = r != null && !r.Eligible && checks.Count > 0 ? "Windows 10 ESU Not Applicable"
                 : done ? (newerThanPinned ? $"Newer than {pinnedMonth}" : "Up to date")
                 : targetTitle;
             TxtEsuSub.Text = !known ? "Paid security updates for Windows 10 22H2, bought year by year."
@@ -263,7 +264,7 @@ namespace WindowsUpgradeTool.Gui
                 : done ? (newerThanPinned ? "ESU is active. " + r.UpdateNote : $"ESU is active and Windows has {(buildOnly ? "the selected build's updates" : pinnedMonth != null ? UpdatePicker.FormatReleaseShort(pinnedMonth) : "Microsoft's latest updates")}.")
                 : r.UpToDate == false ? "ESU is active. " + r.UpdateNote
                 : r.UpdateNote ?? (buildOnly ? "Ready to install updates from the selected build." : "Microsoft's latest updates couldn't be checked. Update installs what's needed.");
-            BtnEsuInstall.Content = r != null && !r.Eligible && r.Checks.Count > 0 ? "Go to Upgrade"
+            BtnEsuInstall.Content = r != null && !r.Eligible && checks.Count > 0 ? "Go to Upgrade"
                 : buildOnly ? "Update from ISO…"
                 : pinnedMonth != null ? $"Update to {pinnedMonth}…"
                 : "Update to Latest…";
@@ -326,7 +327,7 @@ namespace WindowsUpgradeTool.Gui
                 Title = c.Title,
                 Detail = c.Detail,
             };
-            var checks = result.Checks;
+            var checks = result.Checks ?? new List<EsuFinding>();
             var issues = checks.Where(c => c.Severity == Severity.Stop).Concat(checks.Where(c => c.Severity == Severity.Warn)).Select(Row).ToList();
             LstEsuIssues.ItemsSource = issues;
             var passed = checks.Where(c => c.Severity == Severity.Pass || c.Severity == Severity.Info).ToList();

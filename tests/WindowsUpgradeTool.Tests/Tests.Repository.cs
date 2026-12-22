@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using WindowsUpgradeTool.Core;
 
 namespace WindowsUpgradeTool.Tests
@@ -154,6 +155,36 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(body.Contains("SELECT * FROM Win32_Process WHERE Name = 'SetupHost.exe'"), "SetupHostAccount selects full Win32_Process instance for GetOwner");
             Assert.True(!body.Contains("SELECT ProcessId FROM Win32_Process"), "SetupHostAccount does not project ProcessId without the WMI key");
             Assert.True(body.Contains("InvalidOperationException"), "SetupHostAccount catches InvalidOperationException so WMI state errors never abort Setup");
+        }
+
+        /// <summary>
+        /// Event handlers inside a Style Setter's value (such as a ContextMenu MenuItem Click) trigger a
+        /// PresentationBuildTasks BAML compiler bug on net46 that corrupts connectionId mappings and crashes at runtime.
+        /// </summary>
+        public static void NoEventHandlersInStyleSetters()
+        {
+            var events = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "Click", "Checked", "Unchecked", "SelectionChanged", "TextChanged", "KeyDown", "PreviewKeyDown",
+                "MouseLeftButtonUp", "PreviewMouseLeftButtonDown", "MouseDoubleClick", "Loaded", "Opened", "Closed",
+            };
+            var gui = Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Gui");
+            var found = new List<string>();
+            foreach (var file in Directory.GetFiles(gui, "*.xaml"))
+            {
+                var doc = XDocument.Load(file);
+                var name = Path.GetFileName(file);
+                foreach (var setter in doc.Descendants().Where(e => e.Name.LocalName == "Setter"))
+                {
+                    var property = setter.Attribute("Property")?.Value ?? "(unknown)";
+                    foreach (var desc in setter.Descendants())
+                        foreach (var attr in desc.Attributes().Where(a => events.Contains(a.Name.LocalName)))
+                            found.Add($"{name}: Setter Property=\"{property}\" contains <{desc.Name.LocalName} {attr.Name.LocalName}=\"{attr.Value}\"/>");
+                }
+            }
+            Assert.True(found.Count == 0,
+                "PresentationBuildTasks BAML connectionId corruption bug: move event handlers out of Style Setter values (e.g. attach ContextMenu directly in DataTemplate). Found: "
+                + string.Join("; ", found));
         }
 
         private static readonly HashSet<string> TextExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

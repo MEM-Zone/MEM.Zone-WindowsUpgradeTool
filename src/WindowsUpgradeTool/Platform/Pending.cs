@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Threading;
@@ -17,7 +18,9 @@ namespace WindowsUpgradeTool.Platform
         {
             try
             {
-                return File.Exists(RecordFile) ? Json.ReadFile<PendingDevices>(RecordFile) ?? new PendingDevices() : new PendingDevices();
+                var pending = File.Exists(RecordFile) ? Json.ReadFile<PendingDevices>(RecordFile) ?? new PendingDevices() : new PendingDevices();
+                if (pending.Devices == null) pending.Devices = new List<PendingDevice>();
+                return pending;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is InvalidCastException)
             {

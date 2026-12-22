@@ -75,18 +75,26 @@ namespace WindowsUpgradeTool.Core
         public const string FileName = "deleted.json";
         [DataMember(Order = 1)] public Dictionary<string, string> Devices { get; set; } = new Dictionary<string, string>();
 
-        public void Add(string computer, DateTime nowUtc) => Devices[computer.ToUpperInvariant()] = FinishPlanner.FormatUtc(nowUtc);
+        public void Add(string computer, DateTime nowUtc)
+        {
+            if (Devices == null) Devices = new Dictionary<string, string>();
+            if (string.IsNullOrEmpty(computer)) return;
+            Devices[computer.ToUpperInvariant()] = FinishPlanner.FormatUtc(nowUtc);
+        }
 
         /// <summary>Those of the location used before, so what was deleted there doesn't come back here; the later deletion counts.</summary>
         public void Take(DeletedDevices other)
         {
+            if (other?.Devices == null) return;
+            if (Devices == null) Devices = new Dictionary<string, string>();
             foreach (var entry in other.Devices)
                 if (!Devices.TryGetValue(entry.Key, out var at) || FleetResults.Parse(entry.Value) > FleetResults.Parse(at)) Devices[entry.Key] = entry.Value;
         }
 
         /// <summary>A report from before the deletion; one made after it puts the computer back on the list.</summary>
         public bool Covers(string computer, DateTime? reportedUtc) =>
-            Devices.TryGetValue(computer.ToUpperInvariant(), out var at) && FleetResults.Parse(at) is DateTime deleted && !(reportedUtc > deleted);
+            !string.IsNullOrEmpty(computer) && Devices != null
+            && Devices.TryGetValue(computer.ToUpperInvariant(), out var at) && FleetResults.Parse(at) is DateTime deleted && !(reportedUtc > deleted);
     }
 
     public sealed class DeviceStatus
