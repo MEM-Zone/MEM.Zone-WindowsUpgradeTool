@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.47.2] - 2026-12-22
+
+### Changed
+
+- Made device names selectable and 1-click copiable (plus right-click **Copy Device Name** in device lists) across Upgrade, Updates, Maintenance, Remote, and Results.
+
+### Fixed
+
+- Enabled `Ideal` text formatting, `ClearType` text rendering, and `ClearTypeHint` across all windows and embedded fonts (`Archia`, `JetBrains Mono`, `Segoe UI`) for smooth font rendering on Windows and RDP.
+- Fixed the **Start with pilot wave** switch hiding without its label on single-device remote runs, kept inline path copy icons docked beside their path text on wide screens, hid single-device unprobed filter chips, and updated **Updates › Another Device** to show the shield icon, **Choose Build ISO…**, and target build version when **Selected Build Only** is active.
+
 ## [3.47.1] - 2026-12-22
 
 ### Fixed

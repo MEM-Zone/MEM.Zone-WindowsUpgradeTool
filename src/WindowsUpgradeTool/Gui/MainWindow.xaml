@@ -9,7 +9,9 @@
         Title="Windows Upgrade Tool"
         Icon="pack://application:,,,/WindowsUpgradeTool;component/Assets/MEM.Zone.ico"
         Width="1180" Height="780" MinWidth="1000" MinHeight="600" ResizeMode="CanResize"
-        WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+        TextOptions.TextHintingMode="Fixed" RenderOptions.ClearTypeHint="Enabled"
         Background="White" Foreground="{StaticResource Label}" FontFamily="Segoe UI" FontSize="13">
   <Window.Resources>
     <DataTemplate x:Key="FactRow">
@@ -310,7 +312,12 @@
         <ScrollViewer x:Name="PageDevice" Style="{StaticResource PageScroll}">
           <StackPanel Margin="28,18,28,24">
             <StackPanel Margin="4,0,4,14">
-              <TextBlock x:Name="TxtDeviceName" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                <Button DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="2,0,6,0"
+                        Tag="{Binding Text, ElementName=TxtDeviceName}" Click="BtnCopyPath_Click"
+                        ToolTip="Copy device name" AutomationProperties.Name="Copy device name"/>
+                <TextBox x:Name="TxtDeviceName" Style="{StaticResource CopyNameBox}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              </DockPanel>
               <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,2,0,0"><Run x:Name="TxtDeviceOs"/><Run x:Name="TxtFree"/></TextBlock>
             </StackPanel>
 
@@ -587,7 +594,7 @@
                             <TextBlock x:Name="TxtDeviceResultsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                           </Border>
                         </StackPanel>
-                        <DockPanel Margin="0,4,0,0">
+                        <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,4,0,0">
                           <Button x:Name="BtnCopyDeviceResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                                   VerticalAlignment="Top" ToolTip="Copy Results Path" AutomationProperties.Name="Copy results path"
                                   Tag="{Binding Text, ElementName=TxtDeviceResultsPath}" Click="BtnCopyPath_Click"/>
@@ -633,7 +640,12 @@
                 <TextBlock x:Name="TxtEsuBadge" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
               </Border>
               <StackPanel>
-                <TextBlock x:Name="TxtEsuDeviceName" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="2,0,6,0"
+                          Tag="{Binding Text, ElementName=TxtEsuDeviceName}" Click="BtnCopyPath_Click"
+                          ToolTip="Copy device name" AutomationProperties.Name="Copy device name"/>
+                  <TextBox x:Name="TxtEsuDeviceName" Style="{StaticResource CopyNameBox}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                </DockPanel>
                 <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,2,0,0"><Run x:Name="TxtEsuDeviceOs"/><Run x:Name="TxtEsuFree"/></TextBlock>
               </StackPanel>
             </DockPanel>
@@ -731,7 +743,7 @@
                         <TextBlock x:Name="TxtEsuResultsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                       </Border>
                     </StackPanel>
-                    <DockPanel Margin="0,4,0,0">
+                    <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,4,0,0">
                       <Button x:Name="BtnCopyEsuResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                               VerticalAlignment="Top" ToolTip="Copy Results Path" AutomationProperties.Name="Copy results path"
                               Tag="{Binding Text, ElementName=TxtEsuResultsPath}" Click="BtnCopyPath_Click"/>
@@ -774,7 +786,7 @@
               <Border Style="{StaticResource Group}" Padding="20">
                 <DockPanel>
                   <Border Width="52" Height="52" CornerRadius="13" Background="{DynamicResource Accent}" Margin="0,0,16,0" VerticalAlignment="Center">
-                    <Path Data="{StaticResource IconDevice}" Stroke="{DynamicResource OnAccent}" StrokeThickness="1.6" Width="26" Height="26" Stretch="Uniform"
+                    <Path x:Name="IconRemoteHero" Data="{StaticResource IconDevice}" Stroke="{DynamicResource OnAccent}" StrokeThickness="1.6" Width="26" Height="26" Stretch="Uniform"
                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                   </Border>
                   <Button x:Name="BtnRemote" DockPanel.Dock="Right" Style="{StaticResource BtnDefault}" Content="Upgrade Now…" Height="32" MinWidth="136" VerticalAlignment="Center"
@@ -865,7 +877,7 @@
                       <Grid>
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="52"/>
-                          <ColumnDefinition Width="160"/>
+                          <ColumnDefinition Width="188"/>
                           <ColumnDefinition Width="*"/>
                           <ColumnDefinition Width="190"/>
                           <ColumnDefinition Width="28"/>
@@ -880,11 +892,18 @@
                       <ItemsControl x:Name="LstRemoteTargets">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <Border Style="{StaticResource Row}" MinHeight="38" Padding="16,6">
+                            <Border Style="{StaticResource Row}" MinHeight="38" Padding="16,6" Background="Transparent">
+                              <Border.ContextMenu>
+                                <ContextMenu>
+                                  <MenuItem Header="Copy Device Name"
+                                            Tag="{Binding PlacementTarget.DataContext.Computer, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                            Click="BtnCopyPath_Click"/>
+                                </ContextMenu>
+                              </Border.ContextMenu>
                               <Grid>
                                 <Grid.ColumnDefinitions>
                                   <ColumnDefinition Width="52"/>
-                                  <ColumnDefinition Width="160"/>
+                                  <ColumnDefinition Width="188"/>
                                   <ColumnDefinition Width="*"/>
                                   <ColumnDefinition Width="190"/>
                                   <ColumnDefinition Width="28"/>
@@ -894,7 +913,23 @@
                                           AutomationProperties.Name="{Binding Computer}" VerticalAlignment="Center"/>
                                 <DockPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
                                   <Image Source="{Binding StatusGlyph}" Width="14" Height="14" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                  <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                  <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                                    <Button DockPanel.Dock="Right" Margin="2,0,0,0"
+                                            Tag="{Binding Computer}" Click="BtnCopyPath_Click"
+                                            ToolTip="Copy device name" AutomationProperties.Name="Copy device name">
+                                      <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource BtnCopySmall}">
+                                          <Setter Property="Opacity" Value="0.55"/>
+                                          <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                              <Setter Property="Opacity" Value="1"/>
+                                            </DataTrigger>
+                                          </Style.Triggers>
+                                        </Style>
+                                      </Button.Style>
+                                    </Button>
+                                    <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                  </DockPanel>
                                 </DockPanel>
                                 <TextBlock Grid.Column="2" Text="{Binding OsAndStatus}" Style="{StaticResource Sub}" VerticalAlignment="Center"
                                            Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
@@ -990,8 +1025,8 @@
                               <TextBlock x:Name="TxtRemoteLogsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                             </Border>
                           </StackPanel>
-                          <DockPanel Margin="0,3,0,0">
-                            <Button x:Name="BtnCopyRemoteLogs" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="4,0,0,0"
+                          <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,3,0,0">
+                            <Button x:Name="BtnCopyRemoteLogs" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                                     VerticalAlignment="Top" ToolTip="Copy Logs Path" AutomationProperties.Name="Copy logs path"
                                     Tag="{Binding Text, ElementName=TxtRemoteLogs}" Click="BtnCopyPath_Click"/>
                             <TextBox x:Name="TxtRemoteLogs" Style="{StaticResource CopyPathBox}"/>
@@ -1091,13 +1126,36 @@
                   <ItemsControl x:Name="LstRemoteRuns" Margin="0,-1,0,0">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Border Style="{StaticResource Row}" MinHeight="48">
+                        <Border Style="{StaticResource Row}" MinHeight="48" Background="Transparent">
+                          <Border.ContextMenu>
+                            <ContextMenu>
+                              <MenuItem Header="Copy Device Name"
+                                        Tag="{Binding PlacementTarget.DataContext.Computer, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                        Click="BtnCopyPath_Click"/>
+                            </ContextMenu>
+                          </Border.ContextMenu>
                           <DockPanel>
                             <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center"/>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{Binding Action}" Tag="{Binding}" Margin="12,0,0,0" Click="BtnRemoteRow_Click"
                                     Visibility="{Binding ActionVisibility}"/>
                             <StackPanel VerticalAlignment="Center">
-                              <TextBlock Text="{Binding Computer}" FontWeight="SemiBold"/>
+                              <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                                <Button DockPanel.Dock="Right" Margin="2,0,0,0"
+                                        Tag="{Binding Computer}" Click="BtnCopyPath_Click"
+                                        ToolTip="Copy device name" AutomationProperties.Name="Copy device name">
+                                  <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource BtnCopySmall}">
+                                      <Setter Property="Opacity" Value="0.55"/>
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                          <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </Button.Style>
+                                </Button>
+                                <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                              </DockPanel>
                               <TextBlock Text="{Binding Doing}" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                             </StackPanel>
                           </DockPanel>
@@ -1237,6 +1295,15 @@
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource DeviceItem}">
                       <Setter Property="AutomationProperties.Name" Value="{Binding Computer}"/>
                       <Setter Property="AutomationProperties.HelpText" Value="{Binding Summary}"/>
+                      <Setter Property="ContextMenu">
+                        <Setter.Value>
+                          <ContextMenu>
+                            <MenuItem Header="Copy Device Name"
+                                      Tag="{Binding PlacementTarget.DataContext.Computer, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                      Click="BtnCopyPath_Click"/>
+                          </ContextMenu>
+                        </Setter.Value>
+                      </Setter>
                     </Style>
                   </ListBox.ItemContainerStyle>
                   <ListBox.ItemTemplate>
@@ -1249,7 +1316,26 @@
                         </Grid>
                         <Image Source="{Binding Glyph}" Width="16" Height="16" Margin="0,1,10,0" VerticalAlignment="Top"/>
                         <StackPanel>
-                          <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                          <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                            <Button DockPanel.Dock="Right" Margin="2,0,0,0"
+                                    Tag="{Binding Computer}" Click="BtnCopyPath_Click"
+                                    ToolTip="Copy device name" AutomationProperties.Name="Copy device name">
+                              <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource BtnCopySmall}">
+                                  <Setter Property="Opacity" Value="0.55"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                      <Setter Property="Opacity" Value="1"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                      <Setter Property="Opacity" Value="1"/>
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </Button.Style>
+                            </Button>
+                            <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                          </DockPanel>
                           <TextBlock Text="{Binding Summary}" Style="{StaticResource Sub}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                       </DockPanel>
@@ -1283,7 +1369,12 @@
                       </Border>
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
-                      <TextBlock x:Name="TxtDetailComputer" Style="{StaticResource Sub}"/>
+                      <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnCopySmall}" Margin="2,0,6,0"
+                                Tag="{Binding Text, ElementName=TxtDetailComputer}" Click="BtnCopyPath_Click"
+                                ToolTip="Copy device name" AutomationProperties.Name="Copy device name"/>
+                        <TextBox x:Name="TxtDetailComputer" Style="{StaticResource CopyNameBox}" FontSize="12" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
+                      </DockPanel>
                       <TextBlock x:Name="TxtDetailTitle" Style="{StaticResource Title2}" TextWrapping="Wrap"/>
                       <TextBlock x:Name="TxtDetailSub" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -1569,8 +1660,8 @@
                               <TextBlock x:Name="TxtBuildResultsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                             </Border>
                           </StackPanel>
-                          <DockPanel Margin="0,3,0,0">
-                            <Button x:Name="BtnCopyBuildResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="4,0,0,0"
+                          <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,3,0,0">
+                            <Button x:Name="BtnCopyBuildResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                                     VerticalAlignment="Top" ToolTip="Copy Results Path" AutomationProperties.Name="Copy results path"
                                     Tag="{Binding Text, ElementName=TxtBuildResults}" Click="BtnCopyPath_Click"/>
                             <TextBox x:Name="TxtBuildResults" Style="{StaticResource CopyPathBox}"/>
@@ -1796,7 +1887,12 @@
             <!-- Local Maintenance -->
             <StackPanel x:Name="PnlMaintLocal">
               <StackPanel Margin="4,0,4,14">
-                <TextBlock x:Name="TxtMaintDeviceName" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="2,0,6,0"
+                          Tag="{Binding Text, ElementName=TxtMaintDeviceName}" Click="BtnCopyPath_Click"
+                          ToolTip="Copy device name" AutomationProperties.Name="Copy device name"/>
+                  <TextBox x:Name="TxtMaintDeviceName" Style="{StaticResource CopyNameBox}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                </DockPanel>
                 <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,2,0,0"><Run x:Name="TxtMaintDeviceOs"/><Run x:Name="TxtMaintFree"/></TextBlock>
               </StackPanel>
 
@@ -1876,8 +1972,8 @@
                       </StackPanel>
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Tool &amp; Setup Logs"/>
-                        <DockPanel Margin="0,3,0,0">
-                          <Button x:Name="BtnCopyMaintLog" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="4,0,0,0"
+                        <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,3,0,0">
+                          <Button x:Name="BtnCopyMaintLog" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                                   VerticalAlignment="Top" ToolTip="Copy Log Path" AutomationProperties.Name="Copy log path"
                                   Tag="{Binding Text, ElementName=TxtMaintLogPath}" Click="BtnCopyPath_Click"/>
                           <TextBox x:Name="TxtMaintLogPath" Style="{StaticResource CopyPathBox}"/>
@@ -1896,8 +1992,8 @@
                             <TextBlock x:Name="TxtMaintResultsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                           </Border>
                         </StackPanel>
-                        <DockPanel Margin="0,3,0,0">
-                          <Button x:Name="BtnCopyMaintResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="4,0,0,0"
+                        <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,3,0,0">
+                          <Button x:Name="BtnCopyMaintResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                                   VerticalAlignment="Top" ToolTip="Copy Results Path" AutomationProperties.Name="Copy results path"
                                   Tag="{Binding Text, ElementName=TxtMaintResultsPath}" Click="BtnCopyPath_Click"/>
                           <TextBox x:Name="TxtMaintResultsPath" Style="{StaticResource CopyPathBox}"/>
@@ -2046,7 +2142,7 @@
                       <Grid>
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="60"/>
-                          <ColumnDefinition Width="160"/>
+                          <ColumnDefinition Width="188"/>
                           <ColumnDefinition Width="*"/>
                           <ColumnDefinition Width="190"/>
                           <ColumnDefinition Width="28"/>
@@ -2061,11 +2157,18 @@
                       <ItemsControl x:Name="LstBulkTargets">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <Border Style="{StaticResource Row}" MinHeight="38" Padding="16,6">
+                            <Border Style="{StaticResource Row}" MinHeight="38" Padding="16,6" Background="Transparent">
+                              <Border.ContextMenu>
+                                <ContextMenu>
+                                  <MenuItem Header="Copy Device Name"
+                                            Tag="{Binding PlacementTarget.DataContext.Computer, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                            Click="BtnCopyPath_Click"/>
+                                </ContextMenu>
+                              </Border.ContextMenu>
                               <Grid>
                                 <Grid.ColumnDefinitions>
                                   <ColumnDefinition Width="60"/>
-                                  <ColumnDefinition Width="160"/>
+                                  <ColumnDefinition Width="188"/>
                                   <ColumnDefinition Width="*"/>
                                   <ColumnDefinition Width="190"/>
                                   <ColumnDefinition Width="28"/>
@@ -2074,7 +2177,23 @@
                                           Click="ChkBulkRow_Click" AutomationProperties.Name="{Binding Computer}" VerticalAlignment="Center"/>
                                 <DockPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
                                   <Image Source="{Binding StatusGlyph}" Width="14" Height="14" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                  <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                  <DockPanel HorizontalAlignment="Left" LastChildFill="True">
+                                    <Button DockPanel.Dock="Right" Margin="2,0,0,0"
+                                            Tag="{Binding Computer}" Click="BtnCopyPath_Click"
+                                            ToolTip="Copy device name" AutomationProperties.Name="Copy device name">
+                                      <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource BtnCopySmall}">
+                                          <Setter Property="Opacity" Value="0.55"/>
+                                          <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                              <Setter Property="Opacity" Value="1"/>
+                                            </DataTrigger>
+                                          </Style.Triggers>
+                                        </Style>
+                                      </Button.Style>
+                                    </Button>
+                                    <TextBlock Text="{Binding Computer}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                  </DockPanel>
                                 </DockPanel>
                                 <TextBlock Grid.Column="2" Text="{Binding OsAndSpace}" Style="{StaticResource Sub}" VerticalAlignment="Center"
                                            Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
@@ -2195,8 +2314,8 @@
                             <TextBlock x:Name="TxtSetResultsMod" Text="Local" FontSize="11" FontWeight="SemiBold" Foreground="#3A3A3C"/>
                           </Border>
                         </StackPanel>
-                        <DockPanel Margin="0,3,0,0">
-                          <Button x:Name="BtnCopySetResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="4,0,0,0"
+                        <DockPanel HorizontalAlignment="Left" LastChildFill="True" Margin="0,3,0,0">
+                          <Button x:Name="BtnCopySetResults" DockPanel.Dock="Right" Style="{StaticResource BtnCopy}" Margin="6,0,0,0"
                                   VerticalAlignment="Top" ToolTip="Copy Results Path" AutomationProperties.Name="Copy results path"
                                   Tag="{Binding Text, ElementName=TxtSetResultsPath}" Click="BtnCopyPath_Click"/>
                           <TextBox x:Name="TxtSetResultsPath" Style="{StaticResource CopyPathBox}"/>

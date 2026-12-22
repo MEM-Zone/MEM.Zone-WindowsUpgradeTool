@@ -1228,9 +1228,24 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnCopyPath_Click(object sender, RoutedEventArgs e)
         {
+            if (sender is System.Windows.Controls.MenuItem mi)
+            {
+                var menuText = mi.Tag as string;
+                if (string.IsNullOrWhiteSpace(menuText)) return;
+                e.Handled = true;
+                try
+                {
+                    Clipboard.SetText(menuText.Trim());
+                }
+                catch (System.Runtime.InteropServices.COMException)
+                {
+                }
+                return;
+            }
             if (!(sender is System.Windows.Controls.Button btn)) return;
             var text = btn.Tag as string;
             if (string.IsNullOrWhiteSpace(text)) return;
+            e.Handled = true;
             try
             {
                 Clipboard.SetText(text.Trim());

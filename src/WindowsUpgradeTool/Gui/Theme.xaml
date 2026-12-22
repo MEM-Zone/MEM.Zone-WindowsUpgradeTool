@@ -262,8 +262,9 @@
   </Style>
   <Style x:Key="Title1" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-    <!-- Smooth: the window's Display mode snaps letters to pixels, which suits Segoe UI and makes Archia jagged. -->
+    <!-- Smooth Ideal + ClearType rendering across Windows and RDP, avoiding jagged pixel-snapped strokes on Archia. -->
     <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
     <Setter Property="FontSize" Value="22"/>
     <Setter Property="FontWeight" Value="Normal"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
@@ -274,6 +275,8 @@
   </Style>
   <Style x:Key="Mono" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
     <Setter Property="FontSize" Value="12"/>
   </Style>
 
@@ -483,6 +486,35 @@
             <Path Data="{StaticResource IconCopy}" Width="13" Height="13" Stretch="Uniform"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"
                   StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="#EBEBEF"/>
+              <Setter Property="Foreground" Value="{StaticResource Label}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="#DCDCE2"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{StaticResource Tertiary}"/>
+              <Setter Property="Cursor" Value="Arrow"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="BtnCopySmall" TargetType="Button" BasedOn="{StaticResource BtnCopy}">
+    <Setter Property="Width" Value="20"/>
+    <Setter Property="Height" Value="20"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+            <Path Data="{StaticResource IconCopy}" Width="12" Height="12" Stretch="Uniform"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"
+                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -993,6 +1025,8 @@
   <!-- A product key field: while it isn't being typed in, a whole key shows with only its last group (KeyFields sets Tag and
        hides the dots), so the operator can tell which key is there. A partial key, or a focused field, shows the usual dots. -->
   <Style x:Key="KeyField" TargetType="PasswordBox" BasedOn="{StaticResource SecretField}">
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="PasswordBox">
@@ -1106,11 +1140,34 @@
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="Foreground" Value="{StaticResource Label}"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="SelectionBrush" Value="{DynamicResource AccentTint}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <ScrollViewer x:Name="PART_ContentHost" Padding="0" Focusable="False"
+                        HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="CopyNameBox" TargetType="TextBox">
+    <Setter Property="IsReadOnly" Value="True"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Margin" Value="-2,0,0,0"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Foreground" Value="{StaticResource Label}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentTint}"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
@@ -1283,7 +1340,8 @@
                    AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
               <Border Margin="0,4,0,0" MinWidth="{Binding ActualWidth, ElementName=TemplateRoot}"
                       MaxHeight="{TemplateBinding MaxDropDownHeight}" Background="White"
-                      BorderBrush="{StaticResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="0,4">
+                      BorderBrush="{StaticResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="0,4"
+                      RenderOptions.ClearTypeHint="Enabled">
                 <Border.Effect>
                   <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.12"/>
                 </Border.Effect>
@@ -1306,6 +1364,8 @@
   <Style x:Key="LogBox" TargetType="TextBox">
     <Setter Property="IsReadOnly" Value="True"/>
     <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
     <Setter Property="FontSize" Value="11.5"/>
     <Setter Property="Foreground" Value="#3A3A3C"/>
     <Setter Property="Background" Value="{StaticResource Content}"/>
