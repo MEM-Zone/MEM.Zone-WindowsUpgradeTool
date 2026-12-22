@@ -113,6 +113,7 @@ namespace WindowsUpgradeTool.Core
         public bool RebootPendingCbs { get; set; }
         public bool RebootPendingWu { get; set; }
         public bool PendingFileRename { get; set; }
+        public DateTime? LastBootUtc { get; set; }
         public bool SetupRunning { get; set; }
         public bool HasBattery { get; set; }
         public bool OnAc { get; set; }

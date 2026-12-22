@@ -342,5 +342,47 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(ProbeGroup.Health, CheckGroups.Of("reboot"));
             Assert.Equal(ProbeGroup.Win11, CheckGroups.Of("tpm"));
         }
+
+        public static void PreflightPendingRebootShowsFlagsAndLastBoot()
+        {
+            var bootUtc = new DateTime(2026, 12, 20, 8, 15, 0, DateTimeKind.Utc);
+            var expectedBoot = bootUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+            var cbs = Device();
+            cbs.RebootPendingCbs = true;
+            cbs.RebootPendingWu = false;
+            cbs.LastBootUtc = bootUtc;
+            var cbsCheck = Evaluate(cbs, Media()).Checks.Single(c => c.Id == "reboot");
+            Assert.Equal(Severity.Stop, cbsCheck.Severity, "CBS pending reboot stops");
+            Assert.True(cbsCheck.Detail.Contains("Windows servicing"), "CBS detail names Windows servicing: " + cbsCheck.Detail);
+            Assert.True(!cbsCheck.Detail.Contains("Windows Update"), "CBS-only detail omits Windows Update: " + cbsCheck.Detail);
+            Assert.True(cbsCheck.Detail.Contains(expectedBoot), "CBS detail includes formatted local boot time: " + cbsCheck.Detail);
+
+            var cbsWords = CheckWords.For(cbsCheck);
+            Assert.True(cbsWords.Detail.Contains("Windows servicing") && cbsWords.Detail.Contains(expectedBoot),
+                "CheckWords preserves CBS reason and boot time: " + cbsWords.Detail);
+            foreach (var banned in CheckWordsBanned)
+                Assert.True(cbsWords.Title.IndexOf(banned, StringComparison.Ordinal) < 0 && cbsWords.Detail.IndexOf(banned, StringComparison.Ordinal) < 0,
+                    $"no '{banned.Trim()}': {cbsWords.Title} / {cbsWords.Detail}");
+
+            var both = Device();
+            both.RebootPendingCbs = true;
+            both.RebootPendingWu = true;
+            both.LastBootUtc = bootUtc;
+            var bothCheck = Evaluate(both, Media()).Checks.Single(c => c.Id == "reboot");
+            Assert.Equal(Severity.Stop, bothCheck.Severity, "CBS and WU pending reboot stops");
+            Assert.True(bothCheck.Detail.Contains("Windows servicing and Windows Update"), "both detail names both flags: " + bothCheck.Detail);
+            Assert.True(bothCheck.Detail.Contains("require a restart"), "both detail uses plural verb: " + bothCheck.Detail);
+            Assert.True(bothCheck.Detail.Contains(expectedBoot), "both detail includes formatted local boot time: " + bothCheck.Detail);
+
+            var bothWords = CheckWords.For(bothCheck);
+            Assert.True(bothWords.Detail.Contains("Windows servicing and Windows Update") && bothWords.Detail.Contains(expectedBoot),
+                "CheckWords preserves both flags and boot time: " + bothWords.Detail);
+            foreach (var banned in CheckWordsBanned)
+                Assert.True(bothWords.Title.IndexOf(banned, StringComparison.Ordinal) < 0 && bothWords.Detail.IndexOf(banned, StringComparison.Ordinal) < 0,
+                    $"no '{banned.Trim()}': {bothWords.Title} / {bothWords.Detail}");
+
+            Assert.Equal("Windows Update", Preflight.PendingRebootFlags(new DeviceFacts { RebootPendingWu = true }), "WU-only flag text");
+        }
     }
 }

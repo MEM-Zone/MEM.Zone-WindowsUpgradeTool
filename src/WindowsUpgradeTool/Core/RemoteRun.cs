@@ -21,8 +21,90 @@ namespace WindowsUpgradeTool.Core
         public bool IsCompleted;
         public string OsDescription;
         public double FreeSpaceGb;
+        public DateTime? LastBootUtc;
+        public string RebootStatus;
         public string Detail;
         public string Error;
+    }
+
+    public enum RemoteRestartKind { None, NotRebootedYet, RebootedWaitingToResume, RebootedAndResumed, RestartLoop }
+
+    public sealed class RemoteRestartAssessment
+    {
+        public RemoteRestartKind Kind { get; set; }
+        public DateTime? SavedBootUtc { get; set; }
+        public DateTime? LiveBootUtc { get; set; }
+        public int Restarts { get; set; }
+        public string Reason { get; set; }
+        public string Summary { get; set; }
+    }
+
+    public static class RemoteRestartCheck
+    {
+        /// <summary>
+        /// Compares a device's saved resume.json against its current live boot time (and optional latest readiness check)
+        /// so the operator can tell whether a requested restart actually happened, is waiting to resume, or is looping.
+        /// </summary>
+        public static RemoteRestartAssessment Assess(ResumePlan resume, DateTime? liveBootUtc, DateTime nowUtc, bool rebootStillPending = false)
+        {
+            if (resume == null || !resume.Underway(nowUtc))
+                return new RemoteRestartAssessment { Kind = RemoteRestartKind.None, LiveBootUtc = liveBootUtc };
+
+            var savedBoot = FinishPlanner.ParseUtc(resume.BootUtc);
+            var continuedAt = FinishPlanner.ParseUtc(resume.ContinuedUtc);
+            var reasonText = string.IsNullOrWhiteSpace(resume.Reason) ? "pending restart" : resume.Reason;
+            var assessment = new RemoteRestartAssessment
+            {
+                SavedBootUtc = savedBoot,
+                LiveBootUtc = liveBootUtc,
+                Restarts = resume.Restarts,
+                Reason = resume.Reason,
+            };
+
+            if (continuedAt != null)
+            {
+                if (rebootStillPending && resume.Restarts >= 2)
+                {
+                    assessment.Kind = RemoteRestartKind.RestartLoop;
+                    assessment.Summary = $"Already restarted {resume.Restarts} times and Windows still reports a pending restart ({reasonText}).";
+                }
+                else
+                {
+                    assessment.Kind = RemoteRestartKind.RebootedAndResumed;
+                    assessment.Summary = $"Restarted and resumed at {continuedAt.Value.ToLocalTime():yyyy-MM-dd HH:mm}.";
+                }
+            }
+            else if (liveBootUtc is DateTime live)
+            {
+                if (resume.SameBoot(live))
+                {
+                    assessment.Kind = RemoteRestartKind.NotRebootedYet;
+                    assessment.Summary = $"Has not restarted since the restart was requested (last boot {live.ToLocalTime():yyyy-MM-dd HH:mm}; {reasonText}).";
+                }
+                else if (rebootStillPending)
+                {
+                    assessment.Kind = RemoteRestartKind.RestartLoop;
+                    assessment.Summary = $"Restarted at {live.ToLocalTime():HH:mm} (attempt #{resume.Restarts}), yet Windows still reports a pending restart ({reasonText}).";
+                }
+                else
+                {
+                    assessment.Kind = RemoteRestartKind.RebootedWaitingToResume;
+                    assessment.Summary = $"Restarted at {live.ToLocalTime():HH:mm} and is ready to resume (or be run again if the startup task hasn't started yet).";
+                }
+            }
+            else if (resume.Restarts >= ResumePlan.MaxRestarts)
+            {
+                assessment.Kind = RemoteRestartKind.RestartLoop;
+                assessment.Summary = $"Reached {resume.Restarts} restart attempts without a confirmed boot change ({reasonText}).";
+            }
+            else
+            {
+                assessment.Kind = RemoteRestartKind.NotRebootedYet;
+                assessment.Summary = $"Waiting for restart (could not read live boot time; {reasonText}).";
+            }
+
+            return assessment;
+        }
     }
 
     /// <summary>
@@ -36,9 +118,12 @@ namespace WindowsUpgradeTool.Core
         public const string ServiceVerb = "remote-service";
         public const string RestartVerb = "remote-restart";
         public const string RestartScheduledMarker = "Remote restart scheduled.";
+        public const string RestartAlreadyScheduledMarker = "Remote restart already scheduled.";
+        public const string RestartInProgressMarker = "Remote restart already in progress.";
         /// <summary>Under the device's ProgramData\WindowsUpgradeTool: the tool's copy, its console output and exit code.</summary>
         public const string Folder = "Remote";
         public const string OutputFile = "run.log";
+        public const string RestartOutputFile = "restart.log";
         public const string ExitFile = "exit.txt";
         /// <summary>Which computer started the run, for the device's own window.</summary>
         public const string FromFile = "from.txt";
@@ -241,12 +326,15 @@ namespace WindowsUpgradeTool.Core
         public static string[] RestartArgs(int seconds, string message) =>
             new[] { RestartVerb, seconds.ToString(CultureInfo.InvariantCulture), message ?? "" };
 
+        public static bool IsRestartCall(string[] args) =>
+            args != null && args.Length > 0 && args[0].Equals(RestartVerb, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>Follow-up service calls keep the earlier run's run.log (appended) and exit.txt intact.</summary>
         public static bool PreservesRunOutput(string[] args) =>
             args != null && args.Length > 0
             && (args[0].Equals("finish", StringComparison.OrdinalIgnoreCase)
                 || args[0].Equals("resume", StringComparison.OrdinalIgnoreCase)
-                || args[0].Equals(RestartVerb, StringComparison.OrdinalIgnoreCase));
+                || IsRestartCall(args));
 
         /// <summary>A command line that CommandLineToArgvW (and .NET's Main) splits back into <paramref name="args"/>.</summary>
         public static string Join(IEnumerable<string> args) => string.Join(" ", args.Select(Quote));

@@ -311,5 +311,63 @@ namespace WindowsUpgradeTool.Tests
             Assert.True(!RemoteRun.IsShareOnThisComputer(@"C:\ProgramData\WindowsUpgradeTool\Results", "ADMIN01"),
                 "local path returns false");
         }
+
+        public static void RemoteRestartIsolationAndAssessment()
+        {
+            Assert.True(RemoteRun.IsRestartCall(RemoteRun.RestartArgs(120, "msg")), "RestartArgs is a restart call");
+            Assert.True(!RemoteRun.IsRestartCall(new[] { "upgrade", "/ISO", "x.iso" }), "upgrade is not a restart call");
+            Assert.True(!RemoteRun.IsRestartCall(new[] { "finish" }), "finish is not a restart call");
+            Assert.True(!RemoteRun.IsRestartCall(new[] { "resume" }), "resume is not a restart call");
+            Assert.True(!RemoteRun.IsRestartCall(null), "null is not a restart call");
+            Assert.True(!RemoteRun.IsRestartCall(new string[0]), "empty is not a restart call");
+
+            Assert.Equal("restart.log", RemoteRun.RestartOutputFile, "restart output file name");
+            Assert.True(!string.Equals(RemoteRun.RestartOutputFile, RemoteRun.OutputFile, StringComparison.OrdinalIgnoreCase),
+                "restart output file differs from run output file");
+
+            var now = new DateTime(2026, 12, 22, 14, 0, 0, DateTimeKind.Utc);
+            var savedBoot = now.AddHours(-2);
+            ResumePlan Plan(DateTime savedUtc, DateTime bootUtc, DateTime? continuedUtc = null, int restarts = 1) => new ResumePlan
+            {
+                Command = "Upgrade",
+                SavedUtc = FinishPlanner.FormatUtc(savedUtc),
+                BootUtc = FinishPlanner.FormatUtc(bootUtc),
+                ContinuedUtc = continuedUtc.HasValue ? FinishPlanner.FormatUtc(continuedUtc.Value) : null,
+                Restarts = restarts,
+                Reason = "Windows servicing",
+            };
+
+            Assert.Equal(RemoteRestartKind.None, RemoteRestartCheck.Assess(null, savedBoot, now).Kind, "null plan");
+            Assert.Equal(RemoteRestartKind.None, RemoteRestartCheck.Assess(Plan(now - ResumePlan.MaxAge - TimeSpan.FromMinutes(1), savedBoot), now, now).Kind, "expired plan");
+            Assert.Equal(RemoteRestartKind.NotRebootedYet, RemoteRestartCheck.Assess(Plan(now.AddMinutes(-10), savedBoot), savedBoot.AddSeconds(90), now).Kind, "same boot within 2 minutes");
+            Assert.Equal(RemoteRestartKind.RebootedWaitingToResume, RemoteRestartCheck.Assess(Plan(now.AddMinutes(-10), savedBoot), now.AddMinutes(-5), now, rebootStillPending: false).Kind, "rebooted and waiting to resume");
+            Assert.Equal(RemoteRestartKind.RestartLoop, RemoteRestartCheck.Assess(Plan(now.AddMinutes(-10), savedBoot), now.AddMinutes(-5), now, rebootStillPending: true).Kind, "rebooted yet pending reboot persists");
+            Assert.Equal(RemoteRestartKind.RebootedAndResumed, RemoteRestartCheck.Assess(Plan(now.AddMinutes(-20), savedBoot, now.AddMinutes(-5), restarts: 1), now.AddMinutes(-6), now, rebootStillPending: false).Kind, "rebooted and resumed once");
+            Assert.Equal(RemoteRestartKind.RestartLoop, RemoteRestartCheck.Assess(Plan(now.AddMinutes(-20), savedBoot, now.AddMinutes(-5), restarts: 2), now.AddMinutes(-6), now, rebootStillPending: true).Kind, "resumed twice with pending reboot persists");
+
+            var options = new Options
+            {
+                Command = Command.Upgrade,
+                Iso = @"\\srv\deploy\w10.iso",
+                Target = Target.Win10,
+                OnlineUpdates = true,
+                UpdateMonth = "2026-03",
+                NoDotNet = true,
+            };
+            var resume = ResumePlan.From(options, "Windows servicing", unattended: true, now, savedBoot);
+            Assert.True(resume.OnlineUpdates, "ResumePlan preserves OnlineUpdates");
+            Assert.Equal("2026-03", resume.UpdateMonth, "ResumePlan preserves UpdateMonth");
+            Assert.True(resume.NoDotNet, "ResumePlan preserves NoDotNet");
+
+            var restored = resume.ToOptions();
+            Assert.True(restored.OnlineUpdates, "ToOptions restores OnlineUpdates");
+            Assert.Equal("2026-03", restored.UpdateMonth, "ToOptions restores UpdateMonth");
+            Assert.True(restored.NoDotNet, "ToOptions restores NoDotNet");
+
+            var defaultRestored = ResumePlan.From(new Options { Command = Command.Upgrade }, "Windows Update", unattended: false, now, savedBoot).ToOptions();
+            Assert.True(!defaultRestored.OnlineUpdates, "default OnlineUpdates stays false");
+            Assert.Equal(null, defaultRestored.UpdateMonth, "default UpdateMonth stays null");
+            Assert.True(!defaultRestored.NoDotNet, "default NoDotNet stays false");
+        }
     }
 }

@@ -170,7 +170,12 @@ namespace WindowsUpgradeTool.Core
                     $"{Text.Gb(Thresholds.TempDriveMinFreeBytes)} needed, or the drive isn't ready.");
 
             if (d.RebootPendingCbs || d.RebootPendingWu)
-                Add("reboot", Severity.Stop, "Restart pending", "Restart the device, then run the checks again.");
+            {
+                var flags = PendingRebootFlags(d);
+                var boot = d.LastBootUtc is DateTime b ? $" (last restarted {b.ToLocalTime():yyyy-MM-dd HH:mm})" : "";
+                Add("reboot", Severity.Stop, "Restart pending",
+                    $"{flags} require{(d.RebootPendingCbs && d.RebootPendingWu ? "" : "s")} a restart{boot}. Restart the device, then run the checks again.");
+            }
             else if (route.Lane == Lane.Iso && d.Uptime is System.TimeSpan uptime
                      && Health.RestartReason(d.PendingFileRename, d.VolumeDirty == true, uptime) is string restart)
                 Add("reboot", Severity.Warn, "Restart before upgrading", $"The device should restart first: {restart}. The repair before Setup asks for it.");
@@ -314,6 +319,16 @@ namespace WindowsUpgradeTool.Core
                     "The device won't get this year's security updates. Build the ISO again with the current year's key.");
             else
                 add("esu", Severity.Pass, $"ESU keys on media (Year 1–{m.EsuYears})", "Installed and activated after the upgrade, Year 1 first.");
+        }
+
+        /// <summary>Plain-English description of which pending-restart flags are set on the device.</summary>
+        public static string PendingRebootFlags(DeviceFacts d)
+        {
+            if (d == null) return "";
+            if (d.RebootPendingCbs && d.RebootPendingWu) return "Windows servicing and Windows Update";
+            if (d.RebootPendingCbs) return "Windows servicing";
+            if (d.RebootPendingWu) return "Windows Update";
+            return "";
         }
 
         private static string DriveKind(DriveType type)

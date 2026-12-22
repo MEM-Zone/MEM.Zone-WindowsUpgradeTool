@@ -222,6 +222,9 @@ namespace WindowsUpgradeTool.Core
         /// <summary>How many restarts this run has needed, with this one.</summary>
         [DataMember(Order = 26)] public int Restarts { get; set; } = 1;
         [DataMember(Order = 27)] public bool NoResultShare { get; set; }
+        [DataMember(Order = 28)] public bool OnlineUpdates { get; set; }
+        [DataMember(Order = 29)] public string UpdateMonth { get; set; }
+        [DataMember(Order = 30)] public bool NoDotNet { get; set; }
 
         public static ResumePlan From(Options o, string reason, bool unattended, DateTime nowUtc, DateTime bootUtc) => new ResumePlan
         {
@@ -229,6 +232,7 @@ namespace WindowsUpgradeTool.Core
             Unattended = unattended, Iso = o.Iso, Target = o.Target?.ToString(), TempDrive = o.TempDrive, ReflectDrivers = o.ReflectDrivers,
             IgnoreWarnings = o.IgnoreWarnings, IgnoreFailedChecks = o.IgnoreFailedChecks, SkipChecks = o.SkipChecks, SkipRepair = o.SkipRepair,
             Yes = o.Yes, Silent = o.Silent, NoRestart = o.NoRestart, NoResultShare = o.NoResultShare, Confirmed = o.Confirmed, HoldRestart = o.HoldRestart, PassLock = o.PassLock,
+            OnlineUpdates = o.OnlineUpdates, UpdateMonth = o.UpdateMonth, NoDotNet = o.NoDotNet,
         };
 
         public Options ToOptions() => new Options
@@ -237,6 +241,7 @@ namespace WindowsUpgradeTool.Core
             TempDrive = TempDrive, ReflectDrivers = ReflectDrivers, IgnoreWarnings = IgnoreWarnings, IgnoreFailedChecks = IgnoreFailedChecks,
             SkipChecks = SkipChecks, SkipRepair = SkipRepair, Yes = Yes, Silent = Silent, NoRestart = NoRestart, ResultShare = ResultShare, NoResultShare = NoResultShare,
             Confirmed = Confirmed, HoldRestart = HoldRestart, PassLock = PassLock,
+            OnlineUpdates = OnlineUpdates, UpdateMonth = UpdateMonth, NoDotNet = NoDotNet,
         };
 
         /// <summary>The restart it waits for hasn't happened yet.</summary>

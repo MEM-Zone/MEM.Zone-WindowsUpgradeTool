@@ -28,16 +28,19 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The row's button: Follow, or the log of a device that didn't get that far; null without one.</summary>
         public string Action { get; set; } = FollowAction;
         public Visibility ActionVisibility => Action == null ? Visibility.Collapsed : Visibility.Visible;
+        public bool CanDismiss { get; set; }
+        public Visibility DismissVisibility => CanDismiss ? Visibility.Visible : Visibility.Collapsed;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
         /// <summary>In place: a list that's replaced every second would lose the click on its buttons.</summary>
         public void Take(RemoteRunRow other)
         {
-            if (Doing == other.Doing && Glyph == other.Glyph && Action == other.Action) return;
+            if (Doing == other.Doing && Glyph == other.Glyph && Action == other.Action && CanDismiss == other.CanDismiss) return;
             Doing = other.Doing;
             Glyph = other.Glyph;
             Action = other.Action;
+            CanDismiss = other.CanDismiss;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
         }
     }
@@ -305,7 +308,7 @@ namespace WindowsUpgradeTool.Gui
                 row.OsAndStatus = probe.AccessDenied ? "Access denied"
                     : probe.PendingRestart ? "Restarting / unreachable"
                     : probe.Offline ? "Offline / unreachable" : "Unreachable";
-                row.Detail = string.IsNullOrEmpty(probe.Detail) ? (probe.Error ?? "Unreachable") : probe.Detail;
+                row.Detail = CombineProbeDetail(probe.Detail, probe.RebootStatus, probe.Error ?? "Unreachable");
                 row.DetailBrush = (Brush)FindResource(probe.PendingRestart ? "WarningText" : "Destructive");
                 return;
             }
@@ -314,8 +317,19 @@ namespace WindowsUpgradeTool.Gui
             var os = string.IsNullOrWhiteSpace(probe.OsDescription) ? "Reachable" : probe.OsDescription;
             var space = probe.FreeSpaceGb > 0 ? $" · {probe.FreeSpaceGb:0.#} GB free" : "";
             row.OsAndStatus = os + space;
-            row.Detail = string.IsNullOrEmpty(probe.Detail) ? "Ready" : probe.Detail;
+            row.Detail = CombineProbeDetail(probe.Detail, probe.RebootStatus, "Ready");
             row.DetailBrush = (Brush)FindResource(probe.PendingRestart || probe.ActiveRun ? "WarningText" : "PassedText");
+        }
+
+        private static string CombineProbeDetail(string detail, string rebootStatus, string fallback)
+        {
+            if (string.IsNullOrEmpty(rebootStatus))
+                return string.IsNullOrEmpty(detail) ? fallback : detail;
+            if (string.IsNullOrEmpty(detail) || string.Equals(detail, fallback, StringComparison.OrdinalIgnoreCase))
+                return rebootStatus;
+            if (detail.IndexOf(rebootStatus, StringComparison.OrdinalIgnoreCase) >= 0)
+                return detail;
+            return $"{rebootStatus} · {detail}";
         }
 
         private List<string> ActiveRemoteComputers()
@@ -1177,11 +1191,22 @@ namespace WindowsUpgradeTool.Gui
         private void ShowRemoteRuns()
         {
             var pending = Pending.Read();
+            var activeBatchNames = _batch?.Read(b => b.Devices
+                .Where(d => d.Active)
+                .Select(d => (d.Computer ?? "").Split('.')[0])
+                .ToList()) ?? new List<string>();
+            bool IsActiveInBatch(string computer)
+            {
+                var shortName = (computer ?? "").Split('.')[0];
+                return activeBatchNames.Any(n => Same(n, shortName));
+            }
+
             var rows = _devices.Where(d => (d.Status == "InProgress" || d.Status == StatusText.NoContact) && d.Started == StartedFrom.Label(StartedFrom.Remote))
                 .Select(d => new RemoteRunRow
                 {
                     Computer = d.Computer, Glyph = Glyph(StatusGlyph(d.Status)),
                     Doing = d.Status == StatusText.NoContact ? NoContact(pending.Devices.FirstOrDefault(p => Same(p.Name ?? p.Computer.Split('.')[0], d.Computer))) : d.Detail,
+                    CanDismiss = pending.Find(d.Computer) != null && !IsActiveInBatch(d.Computer),
                 }).ToList();
             foreach (var device in pending.Devices.Where(d => !rows.Any(r => Same(r.Computer, d.Name ?? d.Computer.Split('.')[0]))))
             {
@@ -1194,6 +1219,7 @@ namespace WindowsUpgradeTool.Gui
                         : lost ? NoContact(device)
                         : device.Account == null || _passwords.ContainsKey(device.Account) ? "Started " + Ago(Utc(device.StartedUtc))
                         : $"Started {Ago(Utc(device.StartedUtc))} as {device.Account}. Follow it to collect its results.",
+                    CanDismiss = !IsActiveInBatch(device.Computer),
                 });
             }
             var batch = _batch?.Read(b => b.Devices.Where(d => d.State != BatchState.Ready && d.State != BatchState.Done
@@ -1202,6 +1228,7 @@ namespace WindowsUpgradeTool.Gui
                 Computer = d.Computer, Doing = d.Words, Glyph = Glyph(BatchGlyph(d.State)),
                 Action = d.State == BatchState.Upgrading ? RemoteRunRow.FollowAction
                     : d.State == BatchState.Failed || d.State == BatchState.Blocked || d.State == BatchState.NeedsRestart ? RemoteRunRow.LogAction : null,
+                CanDismiss = !d.Active && pending.Find(d.Computer) != null,
             }).ToList()) ?? new List<RemoteRunRow>();
             rows = batch.Concat(rows.Where(r => !batch.Any(b => Same(b.Computer.Split('.')[0], r.Computer.Split('.')[0])))).ToList();
             ShowBatch();
@@ -1218,6 +1245,16 @@ namespace WindowsUpgradeTool.Gui
 
         private static string NoContact(PendingDevice device) =>
             (device == null ? "No contact for over an hour" : $"No contact since {At(Utc(device.SeenUtc ?? device.StartedUtc))}") + ". Check the device: it may be stuck, turned off, waiting for input, or blocking port 445.";
+
+        private void BtnRemoteRowDismiss_Click(object sender, RoutedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.Tag is RemoteRunRow row)) return;
+            Pending.Change(p => p.Remove(row.Computer));
+            if (_remoteRestartComputer != null && Same(row.Computer, _remoteRestartComputer))
+                ClearRemoteRestart();
+            ShowRemoteRuns();
+            RefreshRemote();
+        }
 
         private void BtnRemoteRow_Click(object sender, RoutedEventArgs e)
         {

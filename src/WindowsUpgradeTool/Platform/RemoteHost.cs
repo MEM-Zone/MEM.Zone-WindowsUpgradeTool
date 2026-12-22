@@ -47,21 +47,26 @@ namespace WindowsUpgradeTool.Platform
         private void RunTool(string[] args, string from)
         {
             var dir = Path.GetDirectoryName(Paths.RunningExe);
-            var output = Path.Combine(dir, RemoteRun.OutputFile);
-            try
+            bool isRestart = RemoteRun.IsRestartCall(args);
+            var output = Path.Combine(dir, isRestart ? RemoteRun.RestartOutputFile : RemoteRun.OutputFile);
+            if (!isRestart)
             {
-                File.WriteAllText(Path.Combine(dir, RemoteRun.FromFile), from ?? "");
+                try
+                {
+                    File.WriteAllText(Path.Combine(dir, RemoteRun.FromFile), from ?? "");
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // Only the device's own window's heading lacks it.
+                }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                // Only the device's own window's heading lacks it.
-            }
-            // Follow-up calls (finish, resume, remote-restart) belong to the run: its output and exit code stay for whoever follows it.
+            // Follow-up calls (finish, resume) append to run.log and keep exit.txt; remote-restart writes restart.log without touching run.log, exit.txt, or from.txt.
             bool preserve = RemoteRun.PreservesRunOutput(args);
+            var fileMode = preserve && !isRestart ? FileMode.Append : FileMode.Create;
             int code = Core.ExitCode.Error;
             try
             {
-                using (var writer = new StreamWriter(new FileStream(output, preserve ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                using (var writer = new StreamWriter(new FileStream(output, fileMode, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
                            new UTF8Encoding(false)) { AutoFlush = true })
                 using (var tool = new Process())
                 using (var outDone = new ManualResetEvent(false))
@@ -219,18 +224,25 @@ namespace WindowsUpgradeTool.Platform
             try
             {
                 log?.Info($"Restart requested remotely ({seconds} seconds): {message}");
-                if (log != null) Tasks.RestartWithMessage(log, seconds, message);
+                RestartRequestResult result;
+                if (log != null) result = Tasks.RestartWithMessage(log, seconds, message);
                 else
                 {
                     var comment = Tasks.ShutdownComment(message);
                     using (var p = Process.Start(new ProcessStartInfo(Paths.Shutdown, $"/r /f /t {seconds} /c \"{comment}\"") { UseShellExecute = false, CreateNoWindow = true }))
                     {
                         p.WaitForExit();
-                        if (p.ExitCode != 0 && p.ExitCode != 1115 && p.ExitCode != 1190)
-                            throw new ToolException($"Restart request failed (0x{unchecked((uint)p.ExitCode):X8}).");
+                        if (p.ExitCode == 0) result = RestartRequestResult.Scheduled;
+                        else if (p.ExitCode == 1115) result = RestartRequestResult.InProgress;
+                        else if (p.ExitCode == 1190) result = RestartRequestResult.AlreadyScheduled;
+                        else throw new ToolException($"Restart request failed (0x{unchecked((uint)p.ExitCode):X8}).");
                     }
                 }
-                Console.WriteLine(RemoteRun.RestartScheduledMarker);
+                var marker = result == RestartRequestResult.AlreadyScheduled ? RemoteRun.RestartAlreadyScheduledMarker
+                    : result == RestartRequestResult.InProgress ? RemoteRun.RestartInProgressMarker
+                    : RemoteRun.RestartScheduledMarker;
+                Console.WriteLine(marker);
+                Console.WriteLine($"BootUtc={FinishPlanner.FormatUtc(Native.LastBootUtc())}");
                 return Core.ExitCode.Ok;
             }
             catch (Exception ex) when (ex is ToolException || ex is Win32Exception || ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
@@ -245,15 +257,64 @@ namespace WindowsUpgradeTool.Platform
         /// Restarts the device after <paramref name="seconds"/>, showing <paramref name="message"/> to whoever is signed in
         /// there (InitiateSystemShutdownEx, as shutdown /m does). A restart already on its way counts as done.
         /// </summary>
-        public static void Restart(string computer, int seconds, string message)
+        public static RestartRequestResult Restart(string computer, int seconds, string message)
         {
             // Planned, operating system, upgrade.
             const uint reason = 0x80000000 | 0x00020000 | 0x00000003;
-            if (InitiateSystemShutdownEx(computer, message, (uint)seconds, true, true, reason)) return;
+            if (InitiateSystemShutdownEx(computer, message, (uint)seconds, true, true, reason))
+                return RestartRequestResult.Scheduled;
             int error = Marshal.GetLastWin32Error();
             // 1115: a shutdown is in progress; 1190: one is already scheduled.
-            if (error == 1115 || error == 1190) return;
+            if (error == 1115) return RestartRequestResult.InProgress;
+            if (error == 1190) return RestartRequestResult.AlreadyScheduled;
             throw Unreachable(computer, error);
+        }
+
+        /// <summary>
+        /// Queries the remote device's live boot time over SMB port 445 via NetStatisticsGet without requiring WMI/DCOM/RemoteRegistry.
+        /// Tries LanmanServer (STAT_SERVER_0.sts0_start, Unix seconds) first, then falls back to LanmanWorkstation (STAT_WORKSTATION_0.StatisticsStartTime, FILETIME).
+        /// </summary>
+        public static DateTime? TryLastBootUtc(string computer)
+        {
+            if (string.IsNullOrWhiteSpace(computer)) return null;
+            var server = @"\\" + computer.Trim().TrimStart('\\');
+            try
+            {
+                if (NetStatisticsGet(server, "LanmanServer", 0, 0, out var buf) == 0 && buf != IntPtr.Zero)
+                {
+                    try
+                    {
+                        uint sts0Start = unchecked((uint)Marshal.ReadInt32(buf));
+                        var dt = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(sts0Start);
+                        if (dt.Year >= 2000 && dt <= DateTime.UtcNow.AddDays(1)) return dt;
+                    }
+                    finally
+                    {
+                        NetApiBufferFree(buf);
+                    }
+                }
+                if (NetStatisticsGet(server, "LanmanWorkstation", 0, 0, out var wbuf) == 0 && wbuf != IntPtr.Zero)
+                {
+                    try
+                    {
+                        long fileTime = Marshal.ReadInt64(wbuf);
+                        if (fileTime > 0)
+                        {
+                            var dt = DateTime.FromFileTimeUtc(fileTime);
+                            if (dt.Year >= 2000 && dt <= DateTime.UtcNow.AddDays(1)) return dt;
+                        }
+                    }
+                    finally
+                    {
+                        NetApiBufferFree(wbuf);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException || ex is ArgumentOutOfRangeException)
+            {
+                return null;
+            }
+            return null;
         }
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -411,6 +472,9 @@ namespace WindowsUpgradeTool.Platform
 
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
         private static extern int NetShareGetInfo(string serverName, string netName, int level, out IntPtr buffer);
+
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int NetStatisticsGet(string serverName, string service, int level, int options, out IntPtr buffer);
 
         [DllImport("netapi32.dll")]
         private static extern int NetApiBufferFree(IntPtr buffer);

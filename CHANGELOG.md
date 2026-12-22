@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.49.1] - 2026-12-22
+
+### Fixed
+
+- Isolated `remote-restart` output to `Remote\restart.log` (never appending to `Remote\run.log` or bumping its timestamp), and stopped untimestamped legacy lines in `run.log` from replaying with current timestamps.
+- Preserved `OnlineUpdates`, `UpdateMonth`, and `NoDotNet` across `ResumePlan` restarts.
+- Reused the `RemoteServiceControl` connection between `WatchThere` and `FollowRemoteRun` to eliminate the duplicate ~21s SCM timeout.
+
+### Added
+
+- Added SMB port-445 live remote boot-time verification (`NetStatisticsGet`) and restart-loop detection across **Follow**, **Restart**, and **Check Connectivity**.
+- Surfaced exact pending-reboot registry flags (`Windows servicing` / `Windows Update`) and last boot time in Preflight checks and remote logs.
+- Added a **Dismiss** action on **In Progress** remote rows so stale waiting entries never block starting a fresh run.
+- Added unit tests for `RemoteRun.IsRestartCall` / `RestartOutputFile`, `RemoteRestartCheck.Assess`, `ResumePlan` online-update field persistence, and pending-reboot flags with last boot time.
+
 ## [3.49.0] - 2026-12-22
 
 ### Added
