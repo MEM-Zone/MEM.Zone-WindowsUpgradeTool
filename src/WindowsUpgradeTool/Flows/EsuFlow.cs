@@ -169,11 +169,19 @@ namespace WindowsUpgradeTool.Flows
         /// <summary>The newest Windows 10 build beside the tool (an ISO with its manifest), or null.</summary>
         internal static string KitIso()
         {
-            var dir = Path.GetDirectoryName(Paths.RunningExe);
-            return Directory.GetFiles(dir, "*.iso")
-                .Where(f => File.Exists(f + PackageIndex.ManifestSuffix) && IsWin10Build(f + PackageIndex.ManifestSuffix))
-                .OrderByDescending(File.GetLastWriteTimeUtc)
-                .FirstOrDefault();
+            try
+            {
+                var dir = Path.GetDirectoryName(Paths.RunningExe);
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+                return Directory.GetFiles(dir, "*.iso")
+                    .Where(f => File.Exists(f + PackageIndex.ManifestSuffix) && IsWin10Build(f + PackageIndex.ManifestSuffix))
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                return null;
+            }
         }
 
         /// <summary>A damaged manifest isn't a build to use: the keys are typed and the updates downloaded instead.</summary>
@@ -183,7 +191,7 @@ namespace WindowsUpgradeTool.Flows
             {
                 return Targets.FromStored(Json.ReadFile<MediaManifest>(manifest).Target) == Target.Win10;
             }
-            catch (System.Runtime.Serialization.SerializationException)
+            catch (Exception ex) when (ex is System.Runtime.Serialization.SerializationException || ex is IOException || ex is UnauthorizedAccessException)
             {
                 return false;
             }

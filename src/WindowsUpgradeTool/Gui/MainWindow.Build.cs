@@ -154,12 +154,16 @@ namespace WindowsUpgradeTool.Gui
                 TxtOutPreview.Text = "";
                 return;
             }
-            var language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name;
-            var arch = SystemProbe.Architecture();
+            string language = "en-US";
+            try { language = new CultureInfo(Native.GetSystemDefaultUILanguage()).Name; }
+            catch (CultureNotFoundException) { }
+            string arch = "x64";
+            try { arch = SystemProbe.Architecture(); }
+            catch (ToolException) { }
             var expected = _buildWin11
                 ? $"Win11_26H2_{language}_{arch}_{Targets.Win11Build}.<ubr>.iso"
                 : $"Win10_22H2_{language}_{arch}_19045.<ubr>.iso";
-            TxtOutPreview.Text = "Output: " + Path.Combine(_out, expected);
+            TxtOutPreview.Text = "Output: " + _out.TrimEnd('\\', '/') + "\\" + expected;
         }
 
         private void BuildMode_Checked(object sender, RoutedEventArgs e)
@@ -302,7 +306,7 @@ namespace WindowsUpgradeTool.Gui
                 low = drive.AvailableFreeSpace < BuildFreeBytes;
                 return $"The ISO, its settings, the keys and the tool go here. {drive.Name.TrimEnd('\\')} has {Text.Gb(drive.AvailableFreeSpace)} free; a build needs 40 GB.";
             }
-            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException || ex is NotSupportedException)
             {
                 return "The ISO, its settings, the keys and the tool go here.";
             }
