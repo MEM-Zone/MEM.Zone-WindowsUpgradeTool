@@ -5,6 +5,8 @@ using WindowsUpgradeTool.Core;
 
 namespace WindowsUpgradeTool.Platform
 {
+    internal enum RestartRequestResult { Scheduled, AlreadyScheduled, InProgress }
+
     internal static class Tasks
     {
         public static void RegisterFinish(Logger log) => Register(Paths.TaskName, TaskXml.FinishTask(Paths.ExeCopy, DateTime.Now.AddMinutes(5)), log);
@@ -63,18 +65,24 @@ namespace WindowsUpgradeTool.Platform
             return comment.Length > 512 ? comment.Substring(0, 512) : comment;
         }
 
-        public static void RestartWithMessage(Logger log, int delaySeconds, string fullMessage, bool force = true)
+        public static RestartRequestResult RestartWithMessage(Logger log, int delaySeconds, string fullMessage, bool force = true)
         {
             var comment = ShutdownComment(fullMessage);
             var forceFlag = force ? "/f " : "";
             var r = Proc.Run(Paths.Shutdown, $"/r {forceFlag}/t {delaySeconds} /c \"{comment}\"", log);
             // 1115: a shutdown is in progress; 1190: one is already scheduled.
-            if (r.ExitCode == 1115 || r.ExitCode == 1190)
+            if (r.ExitCode == 1115)
             {
-                log.Info($"A restart is already in progress or scheduled ({r.Hex}).");
-                return;
+                log.Info($"A restart is already in progress ({r.Hex}).");
+                return RestartRequestResult.InProgress;
+            }
+            if (r.ExitCode == 1190)
+            {
+                log.Info($"A restart is already scheduled ({r.Hex}).");
+                return RestartRequestResult.AlreadyScheduled;
             }
             if (r.ExitCode != 0) throw new ToolException($"Restart request failed ({r.Hex}).");
+            return RestartRequestResult.Scheduled;
         }
     }
 }

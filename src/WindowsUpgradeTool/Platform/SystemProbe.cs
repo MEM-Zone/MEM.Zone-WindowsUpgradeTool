@@ -32,7 +32,7 @@ namespace WindowsUpgradeTool.Platform
             var d = earlier.Copy();
             ReadQuick(d);
             LogPendingReboot(d, log);
-            d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
+            d.Uptime = DateTime.UtcNow - (d.LastBootUtc ?? Native.LastBootUtc());
             foreach (var group in groups.Where(g => g != ProbeGroup.Quick).Distinct()) Probe(d, group, log);
             return d;
         }
@@ -41,9 +41,10 @@ namespace WindowsUpgradeTool.Platform
         {
             if (!d.RebootPendingCbs && !d.RebootPendingWu) return;
             var flags = new List<string>();
-            if (d.RebootPendingCbs) flags.Add("CBS (RebootPending)");
-            if (d.RebootPendingWu) flags.Add("Windows Update (RebootRequired)");
-            log.Detail($"Pending restart: {string.Join(", ", flags)}; last boot {Native.LastBootUtc().ToLocalTime():yyyy-MM-dd HH:mm:ss}");
+            if (d.RebootPendingCbs) flags.Add(@"Component Based Servicing\RebootPending");
+            if (d.RebootPendingWu) flags.Add(@"WindowsUpdate\Auto Update\RebootRequired");
+            var lastBoot = d.LastBootUtc ?? Native.LastBootUtc();
+            log.Info($"Pending restart: {string.Join(", ", flags)}; last boot {lastBoot.ToLocalTime():yyyy-MM-dd HH:mm}");
         }
 
         private static void ReadQuick(DeviceFacts d)
@@ -60,6 +61,7 @@ namespace WindowsUpgradeTool.Platform
             d.RebootPendingCbs = PendingRebootCbs();
             d.RebootPendingWu = PendingRebootWu();
             d.PendingFileRename = PendingFileRenameOps();
+            d.LastBootUtc = Native.LastBootUtc();
 
             d.SetupRunning = Process.GetProcessesByName("SetupHost").Length > 0;
 

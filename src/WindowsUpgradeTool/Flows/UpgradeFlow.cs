@@ -243,9 +243,15 @@ namespace WindowsUpgradeTool.Flows
                     return report.HasStops ? ExitCode.Blocked : ExitCode.Ok;
                 }
                 // Windows itself waits for a restart, and nothing else is in the way: on from here after it.
-                if (RepairRules.OnlyNeedsRestart(report) && preflightOptions.InProgress == null && Resume.Possible(o)
-                    && RepairFlow.RestartFor("Windows has changes waiting for a restart", log) is string waiting)
-                    return AskRestart(o, waiting, media, repairs, log);
+                if (RepairRules.OnlyNeedsRestart(report) && preflightOptions.InProgress == null && Resume.Possible(o))
+                {
+                    var flags = Preflight.PendingRebootFlags(device);
+                    var why = string.IsNullOrEmpty(flags)
+                        ? "Windows has changes waiting for a restart"
+                        : $"{flags} {(device.RebootPendingCbs && device.RebootPendingWu ? "have" : "has")} changes waiting for a restart";
+                    if (RepairFlow.RestartFor(why, log) is string waiting)
+                        return AskRestart(o, waiting, media, repairs, log);
+                }
                 if (!report.CanProceed)
                 {
                     // Results lists it with what blocks it, as after a check. An upgrade still going on reports for itself.
