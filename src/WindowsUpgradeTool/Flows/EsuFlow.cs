@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -110,6 +111,8 @@ namespace WindowsUpgradeTool.Flows
             }
 
             log.Step("Get the keys and updates");
+            if (UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
+                log.Info("Restricting Windows 10 updates to " + UpdatePicker.FormatReleaseShort(o.UpdateMonth));
             bool esuActive = Licensing.EsuActive();
             if (esuActive) log.Info("ESU is already active: no keys needed, only the updates.");
             Fs.EnsureSecureDir(Paths.WorkDir);
@@ -133,10 +136,10 @@ namespace WindowsUpgradeTool.Flows
                     // A build's updates are those of the month it was made: Microsoft's newer ones are downloaded, and the
                     // build still gives the keys and its settings.
                     if (o.NoCatalog) log.Info("Downloading from Microsoft is off: the build's updates are used.");
-                    else if (CatalogIsNewer(media, d, o, log))
+                    else if (CatalogIsNewer(media, d, o, log, out var pinnedTarget))
                     {
                         var build = media;
-                        media = Download(o, d, log);
+                        media = Download(o, d, log, pinnedTarget);
                         media.Manifest = build.Manifest;
                         media.EsuPath = build.EsuPath;
                         media.Facts.EsuKeyOnMedia = build.Facts.EsuKeyOnMedia;
@@ -197,9 +200,106 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
-        /// <summary>Looks up the newest Windows 10 cumulative and .NET ESU updates in the Catalog for display and comparison.</summary>
-        internal static EsuCatalogTarget CheckCatalog(CatalogClient catalog, string arch, int deviceBuild, bool checkDotNet)
+        private sealed class PinnedTarget
         {
+            public DateTime Month;
+            public CatalogEntry Lcu;
+            public int Ubr;
+            public CatalogEntry DotNet;
+            public bool SkipLcu;
+        }
+
+        private static PinnedTarget ResolvePinned(CatalogClient catalog, DeviceFacts d, Options o, Logger log)
+        {
+            UpdatePicker.TryParseMonth(o.UpdateMonth, out var pinned);
+            var target = new PinnedTarget { Month = pinned };
+            if (pinned == UpdatePicker.EsuBaselineMonth)
+            {
+                target.Ubr = Thresholds.EsuReadyUbr;
+            }
+            else
+            {
+                target.Lcu = UpdateResolver.LcuForMonth(catalog, d.Architecture, pinned);
+                if (target.Lcu == null)
+                    throw new ToolException($"No Windows 10 22H2 cumulative update was found in the Microsoft Update Catalog for {o.UpdateMonth}. Pick an earlier month or Latest.");
+                target.Ubr = catalog.OsBuild(target.Lcu.Kb, d.Build);
+            }
+            if (target.Ubr > 0 && d.Ubr >= target.Ubr)
+            {
+                target.SkipLcu = true;
+                log.Info($"Windows is already at {d.Build}.{d.Ubr}, which is at or newer than {o.UpdateMonth} ({d.Build}.{target.Ubr}); skipping the cumulative update.");
+            }
+            if (!o.NoDotNet)
+                target.DotNet = UpdateResolver.DotNetForMonth(catalog, d.Architecture, pinned);
+            return target;
+        }
+
+        private static bool BuildMatchesPinned(MediaSession build, DeviceFacts d, Options o, PinnedTarget target, Logger log)
+        {
+            var buildLcuKb = build.Packages?.Find(PackageRoles.LatestLcu)?.Kb ?? EsuStatus.NewestIn(build.Manifest)?.Kb;
+            bool lcuOk;
+            if (target.SkipLcu)
+                lcuOk = string.IsNullOrEmpty(buildLcuKb);
+            else if (target.Month == UpdatePicker.EsuBaselineMonth)
+                lcuOk = string.IsNullOrEmpty(buildLcuKb) && (!PatchNeeds.BaseLcu(d.Ubr) || build.Packages?.Find(PackageRoles.BaseLcu) != null);
+            else
+                lcuOk = string.Equals(buildLcuKb, target.Lcu.Kb, StringComparison.OrdinalIgnoreCase)
+                    && (!PatchNeeds.BaseLcu(d.Ubr) || build.Packages?.Find(PackageRoles.BaseLcu) != null);
+
+            var buildDotNetKb = build.Packages?.Find(PackageRoles.LatestDotNet)?.Kb
+                ?? build.Manifest?.EsuUpdates?.FirstOrDefault(u => u.Role == PackageRoles.LatestDotNet)?.Kb;
+            bool dotNetOk = o.NoDotNet
+                || (target.DotNet == null && string.IsNullOrEmpty(buildDotNetKb))
+                || (target.DotNet != null && string.Equals(buildDotNetKb, target.DotNet.Kb, StringComparison.OrdinalIgnoreCase))
+                || (target.DotNet != null && Licensing.HotfixInstalled(target.DotNet.Kb) && string.IsNullOrEmpty(buildDotNetKb));
+
+            bool prepOk = Licensing.HotfixInstalled(Thresholds.EsuPrepKb) || build.Packages?.Find(PackageRoles.EsuPrep) != null;
+
+            if (lcuOk && dotNetOk && prepOk)
+            {
+                if (!target.SkipLcu && target.Month > UpdatePicker.EsuBaselineMonth && target.Ubr > 0
+                    && build.Packages?.Find(PackageRoles.LatestLcu) is PackageEntry existingLcu && existingLcu.Ubr == 0)
+                    existingLcu.Ubr = target.Ubr;
+                return true;
+            }
+
+            log.Info($"The build's updates don't match {o.UpdateMonth}: downloading the {o.UpdateMonth} updates from the Microsoft Update Catalog.");
+            return false;
+        }
+
+        /// <summary>Looks up the target Windows 10 cumulative and .NET ESU updates in the Catalog (latest, or pinned to <paramref name="updateMonth"/>).</summary>
+        internal static EsuCatalogTarget CheckCatalog(CatalogClient catalog, string arch, int deviceBuild, bool checkDotNet, string updateMonth = null)
+        {
+            if (UpdatePicker.TryParseMonth(updateMonth, out var pinned))
+            {
+                var dotNet = checkDotNet ? UpdateResolver.DotNetForMonth(catalog, arch, pinned) : null;
+                bool pinnedDotNetMissing = dotNet != null && !string.IsNullOrEmpty(dotNet.Kb) && !Licensing.HotfixInstalled(dotNet.Kb);
+                if (pinned == UpdatePicker.EsuBaselineMonth)
+                {
+                    return new EsuCatalogTarget
+                    {
+                        Build = deviceBuild,
+                        Ubr = Thresholds.EsuReadyUbr,
+                        Kb = Thresholds.BaseLcuKb,
+                        Month = "2025-10",
+                        Title = "2025-10 Cumulative Update (Baseline)",
+                        DotNetKb = dotNet?.Kb,
+                        DotNetMissing = pinnedDotNetMissing,
+                    };
+                }
+                var lcu = UpdateResolver.LcuForMonth(catalog, arch, pinned);
+                int pinnedUbr = lcu == null ? 0 : catalog.OsBuild(lcu.Kb, deviceBuild);
+                return new EsuCatalogTarget
+                {
+                    Build = deviceBuild,
+                    Ubr = pinnedUbr,
+                    Kb = lcu?.Kb,
+                    Month = pinned.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+                    Title = lcu?.Title,
+                    DotNetKb = dotNet?.Kb,
+                    DotNetMissing = pinnedDotNetMissing,
+                };
+            }
             var newest = UpdateResolver.NewestLcu(catalog, arch);
             var newestDotNet = checkDotNet ? UpdateResolver.NewestDotNet(catalog, arch) : null;
             int ubr = newest == null ? 0 : catalog.OsBuild(newest.Kb, deviceBuild);
@@ -216,9 +316,23 @@ namespace WindowsUpgradeTool.Flows
             };
         }
 
-        /// <summary>Microsoft's newest cumulative or .NET update is newer than the build's and this device's; false when the Catalog can't say.</summary>
-        private static bool CatalogIsNewer(MediaSession build, DeviceFacts d, Options o, Logger log)
+        /// <summary>Microsoft's newest cumulative or .NET update is newer than the build's and this device's (or the build doesn't match /UpdateMonth); false when the Catalog can't say.</summary>
+        private static bool CatalogIsNewer(MediaSession build, DeviceFacts d, Options o, Logger log, out PinnedTarget pinnedTarget)
         {
+            pinnedTarget = null;
+            if (UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
+            {
+                try
+                {
+                    var catalog = new CatalogClient(log);
+                    pinnedTarget = ResolvePinned(catalog, d, o, log);
+                    return !BuildMatchesPinned(build, d, o, pinnedTarget, log);
+                }
+                catch (WebException ex)
+                {
+                    throw new ToolException($"Microsoft Update Catalog couldn't be reached to check {o.UpdateMonth}: {ex.Message}", ex);
+                }
+            }
             try
             {
                 var catalog = new CatalogClient(log);
@@ -270,7 +384,7 @@ namespace WindowsUpgradeTool.Flows
         /// The updates this device lacks, from the Catalog into a media-like folder (WindowsUpgradeTool\Packages) the staging
         /// reads as it reads a build's.
         /// </summary>
-        private static MediaSession Download(Options o, DeviceFacts d, Logger log)
+        private static MediaSession Download(Options o, DeviceFacts d, Logger log, PinnedTarget pinned = null)
         {
             Fs.DeleteDirectoryIfExists(DownloadRoot);
             var media = new MediaSession { Root = DownloadRoot };
@@ -279,11 +393,25 @@ namespace WindowsUpgradeTool.Flows
             var catalog = new CatalogClient(log);
             var index = new PackageIndex();
             log.Info("Looking up the updates this device needs in the Microsoft Update Catalog…");
-            if (PatchNeeds.BaseLcu(d.Ubr)) UpdateResolver.AddByKb(index, catalog, PackageRoles.BaseLcu, Thresholds.BaseLcuKb, d.Architecture, packages, log);
-            foreach (var entry in index.FindAll(PackageRoles.BaseLcu)) entry.Ubr = Thresholds.EsuReadyUbr;
-            if (!Licensing.HotfixInstalled(Thresholds.EsuPrepKb)) UpdateResolver.AddByKb(index, catalog, PackageRoles.EsuPrep, Thresholds.EsuPrepKb, d.Architecture, packages, log);
-            UpdateResolver.AddLatestLcu(index, catalog, d.Architecture, packages, log);
-            if (!o.NoDotNet) UpdateResolver.AddLatestDotNet(index, catalog, d.Architecture, null, packages, log);
+            if (UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
+            {
+                var target = pinned ?? ResolvePinned(catalog, d, o, log);
+                if (PatchNeeds.BaseLcu(d.Ubr)) UpdateResolver.AddByKb(index, catalog, PackageRoles.BaseLcu, Thresholds.BaseLcuKb, d.Architecture, packages, log);
+                foreach (var entry in index.FindAll(PackageRoles.BaseLcu)) entry.Ubr = Thresholds.EsuReadyUbr;
+                if (!Licensing.HotfixInstalled(Thresholds.EsuPrepKb)) UpdateResolver.AddByKb(index, catalog, PackageRoles.EsuPrep, Thresholds.EsuPrepKb, d.Architecture, packages, log);
+                if (!target.SkipLcu && target.Month > UpdatePicker.EsuBaselineMonth && target.Lcu != null && !Licensing.HotfixInstalled(target.Lcu.Kb))
+                    UpdateResolver.AddEntry(index, catalog, PackageRoles.LatestLcu, target.Lcu, packages, log, target.Ubr);
+                if (!o.NoDotNet && target.DotNet != null && !Licensing.HotfixInstalled(target.DotNet.Kb))
+                    UpdateResolver.AddEntry(index, catalog, PackageRoles.LatestDotNet, target.DotNet, packages, log);
+            }
+            else
+            {
+                if (PatchNeeds.BaseLcu(d.Ubr)) UpdateResolver.AddByKb(index, catalog, PackageRoles.BaseLcu, Thresholds.BaseLcuKb, d.Architecture, packages, log);
+                foreach (var entry in index.FindAll(PackageRoles.BaseLcu)) entry.Ubr = Thresholds.EsuReadyUbr;
+                if (!Licensing.HotfixInstalled(Thresholds.EsuPrepKb)) UpdateResolver.AddByKb(index, catalog, PackageRoles.EsuPrep, Thresholds.EsuPrepKb, d.Architecture, packages, log);
+                UpdateResolver.AddLatestLcu(index, catalog, d.Architecture, packages, log);
+                if (!o.NoDotNet) UpdateResolver.AddLatestDotNet(index, catalog, d.Architecture, null, packages, log);
+            }
             Json.WriteFile(Path.Combine(media.ToolDir, "packages.json"), index);
             media.Packages = index;
             return media;

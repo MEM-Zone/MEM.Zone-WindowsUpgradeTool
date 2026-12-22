@@ -43,6 +43,11 @@ namespace WindowsUpgradeTool.Gui
             TxtAboutVersion.Text = $"by MEM.Zone · version {Program.Version}";
             TxtSetUpdateVer.Text = "v" + Program.Version;
             _fillingSettings = true;
+            var releases = UpdatePicker.AvailableTargetReleases(DateTime.Today);
+            CmbSetEsuRelease.ItemsSource = releases;
+            CmbSetBuildRelease.ItemsSource = releases.Where(kv => kv.Key != UpdatePicker.ReleaseIsoOnly).ToList();
+            SelectRelease(CmbSetEsuRelease, _settings.EffectiveEsuRelease);
+            SelectRelease(CmbSetBuildRelease, _settings.EffectiveBuildRelease);
             SelectSettingsPane(_settings.SettingsPane);
             _fillingSettings = false;
             ShowChanges();
@@ -130,12 +135,13 @@ namespace WindowsUpgradeTool.Gui
             SyncResultsPathDisplays();
 
             // Updates & Upgrades
-            (_settings.EsuBuildOnly ? SegSetEsuBuildOnly : SegSetEsuLatest).IsChecked = true;
+            SelectRelease(CmbSetEsuRelease, _settings.EffectiveEsuRelease);
             ChkSetEsuDotNet.IsChecked = !_settings.EsuNoDotNet;
             UpdateSetEsuSourceText();
             (_settings.Target == "Win11" ? SegSetTargetWin11 : SegSetTargetWin10).IsChecked = true;
             ChkSetAutoRestart.IsChecked = !_settings.NoRestartWhenReady;
             ChkSetCatalog.IsChecked = !_settings.MsuFolderOnly;
+            SelectRelease(CmbSetBuildRelease, _settings.EffectiveBuildRelease);
             ChkSetBuildDotNet.IsChecked = !_settings.NoDotNet;
             TxtSetMsuFolder.Text = !string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder ? _settings.MsuFolder : "None (online catalog only)";
             BtnSetMsuClear.Visibility = Show(!string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder);
@@ -174,10 +180,18 @@ namespace WindowsUpgradeTool.Gui
 
         private void SyncSettingsUpdatesFromEsu()
         {
-            if (SegSetEsuBuildOnly == null) return;
+            if (CmbSetEsuRelease == null) return;
             _fillingSettings = true;
-            (_settings.EsuBuildOnly ? SegSetEsuBuildOnly : SegSetEsuLatest).IsChecked = true;
+            SelectRelease(CmbSetEsuRelease, _settings.EffectiveEsuRelease);
             UpdateSetEsuSourceText();
+            _fillingSettings = false;
+        }
+
+        private void SyncSettingsBuildRelease()
+        {
+            if (CmbSetBuildRelease == null) return;
+            _fillingSettings = true;
+            SelectRelease(CmbSetBuildRelease, _settings.EffectiveBuildRelease);
             _fillingSettings = false;
         }
 
@@ -209,21 +223,38 @@ namespace WindowsUpgradeTool.Gui
             _settings.Save();
         }
 
+        private void CmbSetEsuRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_fillingSettings || !IsLoaded) return;
+            var key = (CmbSetEsuRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
+            bool buildOnly = key == UpdatePicker.ReleaseIsoOnly;
+            string month = !buildOnly && UpdatePicker.TryParseMonth(key, out _) ? key : null;
+            if (_settings.EsuBuildOnly == buildOnly && string.Equals(_settings.EsuUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
+            _settings.EsuBuildOnly = buildOnly;
+            _settings.EsuUpdateMonth = month;
+            _settings.Save();
+            _syncingEsuMode = true;
+            SelectRelease(CmbEsuRelease, _settings.EffectiveEsuRelease);
+            _syncingEsuMode = false;
+            if (_page == Page.Remote && _remoteForUpdates) PrepareRemote();
+            else RefreshEsuPage();
+        }
+
+        private void CmbSetBuildRelease_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_fillingSettings || !IsLoaded) return;
+            var key = (CmbSetBuildRelease.SelectedValue as string) ?? UpdatePicker.ReleaseLatest;
+            var month = UpdatePicker.TryParseMonth(key, out _) ? key : null;
+            if (string.Equals(_settings.BuildUpdateMonth, month, StringComparison.OrdinalIgnoreCase)) return;
+            _settings.BuildUpdateMonth = month;
+            _settings.Save();
+            SyncBuildFromSettings();
+        }
+
         private void SettingsUpdates_Changed(object sender, RoutedEventArgs e)
         {
             if (_fillingSettings || !IsLoaded) return;
-            if (sender == SegSetEsuBuildOnly || sender == SegSetEsuLatest)
-            {
-                bool buildOnly = SegSetEsuBuildOnly.IsChecked == true;
-                if (_settings.EsuBuildOnly == buildOnly) return;
-                _settings.EsuBuildOnly = buildOnly;
-                _settings.Save();
-                _syncingEsuMode = true;
-                (buildOnly ? SegEsuBuildOnly : SegEsuLatest).IsChecked = true;
-                _syncingEsuMode = false;
-                RefreshEsuPage();
-            }
-            else if (sender == SegSetTargetWin10 || sender == SegSetTargetWin11)
+            if (sender == SegSetTargetWin10 || sender == SegSetTargetWin11)
             {
                 string target = SegSetTargetWin11.IsChecked == true ? "Win11" : "Win10";
                 if (_settings.Target == target) return;

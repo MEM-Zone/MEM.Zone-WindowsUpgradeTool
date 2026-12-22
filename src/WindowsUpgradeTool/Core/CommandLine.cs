@@ -54,6 +54,8 @@ namespace WindowsUpgradeTool.Core
         public string Out { get; set; }
         public string MsuFolder { get; set; }
         public bool NoCatalog { get; set; }
+        /// <summary>Target Windows 10 22H2 cumulative update month (YYYY-MM, 2025-10 or later) for esu, patch-iso and update-iso.</summary>
+        public string UpdateMonth { get; set; }
         public bool NoDotNet { get; set; }
         public bool Esu { get; set; }
         public int EsuYear { get; set; }
@@ -157,7 +159,7 @@ Usage:
   WindowsUpgradeTool check|scan|upgrade|esu|cleanup|confirm|repair ... /Computer <name>[,<name>...] [/User <DOMAIN\user>] [/AllAtOnce]
                                                                           Run it on other devices from here (see /Computer)
   WindowsUpgradeTool repair  [/TempDrive <X>] [/Yes] [/NoRestart]                The repair the upgrade runs before Setup, on its own
-  WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/NoCatalog] [/NoDotNet] [/Yes] [/NoRestart]
+  WindowsUpgradeTool esu     [/ISO <built iso>] [/EsuYear 1|2|3] [/UpdateMonth YYYY-MM] [/NoCatalog] [/NoDotNet] [/Yes] [/NoRestart]
                                                                           A Windows 10 22H2 device: install and activate ESU and the
                                                                           newest updates, no upgrade. Keys and updates from the build
                                                                           (/ISO, or one beside the tool); otherwise the keys are asked
@@ -184,12 +186,12 @@ Usage:
   WindowsUpgradeTool boot-stick /ISO <iso> /Drive <X> [/BootEx] [/Yes]    Emergency only: erase the stick and make it boot Windows Setup
   WindowsUpgradeTool update-boot /ISO <built iso>                          Service a built ISO's boot image only, for the bootable stick
   WindowsUpgradeTool write-iso /ISO <media folder>                         Write the media folder a build kept as its ISO, without building again
-  WindowsUpgradeTool update-iso /ISO <built iso> [/Esu [/EsuYear 1|2|3] [/ReplaceKeys]] [/Updates [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]]
+  WindowsUpgradeTool update-iso /ISO <built iso> [/Esu [/EsuYear 1|2|3] [/ReplaceKeys]] [/Updates [/UpdateMonth YYYY-MM] [/MsuFolder <folder>] [/NoCatalog] [/NoDotNet]]
                                                                           Windows 10: add the next years' ESU keys beside a built
                                                                           ISO, and swap the newest ESU updates into it, without
                                                                           building it again
   WindowsUpgradeTool patch-iso /ISO <stock 22H2 or 26H2 ISO> | /FromMicrosoft [/Language <xx-xx>] [/Arch x64|x86]
-                               /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/MsuFolder <folder>] [/NoCatalog]
+                               /Out <folder> [/Target Win10|Win11] [/Editions Pro,Enterprise] [/UpdateMonth YYYY-MM] [/MsuFolder <folder>] [/NoCatalog]
                                [/NoDotNet] [/BootImage] [/Esu [/EsuYear 1|2|3]] [/ResultShare <\\server\share>] [/Restarts <policy>]
 
   /Target         What check, scan and upgrade move this device to: Win10 (default: Windows 10 22H2 with ESU) or Win11
@@ -277,6 +279,8 @@ Usage:
   /BootEx        boot-stick: also add this PC's boot manager signed with Windows UEFI CA 2023 (KB5025885), for devices
                   with Secure Boot's 2023 certificate; devices without it don't start such a stick.
   /NoCatalog      Don't download from the Microsoft Update Catalog; use /MsuFolder only. esu: only the build's updates.
+  /UpdateMonth    Pin Windows 10 22H2 cumulative and .NET updates to a specific month (YYYY-MM, 2025-10 or later) for
+                  esu, patch-iso and update-iso. Cannot be used with /NoCatalog or Windows 11 builds.
 
 Exit codes: 0 ok, 1 blocked by checks, 2 failed, 3 error, 4 cancelled, 5 usage, 6 BIOS password needed or refused
 (prepare-win11), 7 change it in the firmware settings (prepare-win11), 3010 restart required. /Computer, nothing started
@@ -335,6 +339,7 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
                     case "out": if (!Value(args, ref i, out var output)) return Missing(o, a); o.Out = output; break;
                     case "msufolder": if (!Value(args, ref i, out var msu)) return Missing(o, a); o.MsuFolder = msu; break;
                     case "nocatalog": o.NoCatalog = true; break;
+                    case "updatemonth": if (!Value(args, ref i, out var updateMonth)) return Missing(o, a); o.UpdateMonth = updateMonth.Trim(); break;
                     case "nodotnet": o.NoDotNet = true; break;
                     case "esu": o.Esu = true; break;
                     case "updates": o.Updates = true; break;
@@ -463,6 +468,17 @@ there: 8 unknown name or no answer, 9 on but port 445, file sharing or services 
             if (o.Target == Target.Win11 && o.FromMicrosoft)
                 return "/FromMicrosoft is Windows 10 only: Microsoft publishes no Windows 11 26H2 image to download. Build from a Windows 11 26H2 ISO with /ISO.";
             if (o.Target == Target.Win11 && o.Esu) return "/Esu is Windows 10 only: Windows 11 has no ESU.";
+            if (!string.IsNullOrEmpty(o.UpdateMonth))
+            {
+                if (o.Command != Command.Esu && o.Command != Command.PatchIso && o.Command != Command.UpdateIso)
+                    return "/UpdateMonth is only for esu, patch-iso, and update-iso.";
+                if (!UpdatePicker.TryParseMonth(o.UpdateMonth, out _))
+                    return "/UpdateMonth needs a month like 2026-03 (2025-10 or later).";
+                if (o.NoCatalog)
+                    return "/UpdateMonth can't be used with /NoCatalog.";
+                if (o.Command == Command.PatchIso && o.Target == Target.Win11)
+                    return "/UpdateMonth is only for Windows 10 22H2 builds.";
+            }
             if ((o.Fix != PrereqFix.None || o.BiosPassword != null) && o.Command != Command.PrepareWin11) return "/Fix and /BiosPassword apply to prepare-win11.";
             return null;
         }

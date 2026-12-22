@@ -94,6 +94,53 @@ namespace WindowsUpgradeTool.Core
 
     public static class UpdatePicker
     {
+        public const string ReleaseLatest = "";
+        public const string ReleaseIsoOnly = "ISO";
+        public static readonly DateTime EsuBaselineMonth = new DateTime(2025, 10, 1);
+
+        /// <summary>Parses an exact "yyyy-MM" month (2025-10 through 2035) into the first day of that month.</summary>
+        public static bool TryParseMonth(string value, out DateTime month)
+        {
+            month = default;
+            if (string.IsNullOrEmpty(value)) return false;
+            if (!DateTime.TryParseExact(value, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                return false;
+            var first = new DateTime(parsed.Year, parsed.Month, 1);
+            if (first < EsuBaselineMonth || first.Year > 2035) return false;
+            month = first;
+            return true;
+        }
+
+        /// <summary>Target release options: Latest, ISO only, then each month from <paramref name="today"/> down to October 2025.</summary>
+        public static List<KeyValuePair<string, string>> AvailableTargetReleases(DateTime today)
+        {
+            var list = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>(ReleaseLatest, "Latest available (Microsoft Update)"),
+                new KeyValuePair<string, string>(ReleaseIsoOnly, "ISO updates only (offline)"),
+            };
+            var start = new DateTime(today.Year, today.Month, 1);
+            for (var m = start; m >= EsuBaselineMonth; m = m.AddMonths(-1))
+            {
+                var key = m.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+                var label = m == EsuBaselineMonth
+                    ? "2025-10 · October 2025 Baseline (19045.6456)"
+                    : $"{key} · {m.ToString("MMMM yyyy", CultureInfo.InvariantCulture)} Cumulative Update";
+                list.Add(new KeyValuePair<string, string>(key, label));
+            }
+            return list;
+        }
+
+        /// <summary>Short display label for a release setting ("", "ISO", or "yyyy-MM").</summary>
+        public static string FormatReleaseShort(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "Latest";
+            if (string.Equals(value, ReleaseIsoOnly, StringComparison.OrdinalIgnoreCase)) return "ISO Only";
+            if (TryParseMonth(value, out var m))
+                return $"{m.ToString("yyyy-MM", CultureInfo.InvariantCulture)} · {m.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}";
+            return value;
+        }
+
         public static string LcuQuery(DateTime month, string arch) =>
             $"{month:yyyy-MM} Cumulative Update for Windows 10 Version 22H2 for {arch}";
 

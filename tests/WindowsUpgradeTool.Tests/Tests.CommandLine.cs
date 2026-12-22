@@ -76,6 +76,18 @@ namespace WindowsUpgradeTool.Tests
             var remoteRestart = CommandLine.Parse(new[] { "remote-restart", "/Computer", "PC01" });
             Assert.True(remoteRestart.Error == null && remoteRestart.Command == Command.RemoteRestart && remoteRestart.Computer == "PC01", "remote-restart /Computer PC01 parses cleanly");
             Assert.True(CommandLine.Parse(new[] { "remote-restart" }).Error != null, "remote-restart requires /Computer");
+
+            var esuMonth = CommandLine.Parse(new[] { "esu", "/UpdateMonth", "2026-03" });
+            Assert.True(esuMonth.Error == null && esuMonth.UpdateMonth == "2026-03", "/UpdateMonth accepted on esu");
+            var patchMonth = CommandLine.Parse(new[] { "patch-iso", "/ISO", "a.iso", "/Out", "o", "/UpdateMonth", "2026-03" });
+            Assert.True(patchMonth.Error == null && patchMonth.UpdateMonth == "2026-03", "/UpdateMonth accepted on patch-iso");
+            var updateIsoMonth = CommandLine.Parse(new[] { "update-iso", "/ISO", "a.iso", "/Updates", "/UpdateMonth", "2026-03" });
+            Assert.True(updateIsoMonth.Error == null && updateIsoMonth.UpdateMonth == "2026-03", "/UpdateMonth accepted on update-iso");
+
+            Assert.True(CommandLine.Parse(new[] { "upgrade", "/ISO", "a.iso", "/UpdateMonth", "2026-03" }).Error.Contains("/UpdateMonth"), "/UpdateMonth rejected on upgrade");
+            Assert.True(CommandLine.Parse(new[] { "esu", "/NoCatalog", "/UpdateMonth", "2026-03" }).Error.Contains("/NoCatalog"), "/UpdateMonth rejected with /NoCatalog");
+            Assert.True(CommandLine.Parse(new[] { "patch-iso", "/ISO", "a.iso", "/Out", "o", "/Target", "Win11", "/UpdateMonth", "2026-03" }).Error.Contains("Windows 10"), "/UpdateMonth rejected on patch-iso /Target Win11");
+            Assert.True(CommandLine.Parse(new[] { "esu", "/UpdateMonth", "2025-09" }).Error.Contains("2025-10"), "/UpdateMonth rejects pre-baseline month 2025-09");
         }
     }
 }

@@ -1231,6 +1231,10 @@ namespace WindowsUpgradeTool.Flows
             }
         }
 
+        /// <summary>True when <paramref name="share"/> points to a share on this computer that no longer exists.</summary>
+        internal static bool IsDeadLocalShare(string share) =>
+            RemoteRun.IsShareOnThisComputer(share, Environment.MachineName) && !Directory.Exists(share);
+
         /// <summary>The result share the ISO's manifest names, or null without one (or when it can't be read).</summary>
         private static string ManifestShare(string iso, Logger log)
         {
@@ -1239,7 +1243,7 @@ namespace WindowsUpgradeTool.Flows
                 var manifest = MediaAccess.Beside(iso, PackageIndex.ManifestSuffix);
                 if (!File.Exists(manifest)) return null;
                 var share = Json.ReadFile<MediaManifest>(manifest).ResultShare;
-                if (string.IsNullOrWhiteSpace(share) || RemoteRun.IsOtherOperatorShare(share, Environment.MachineName, Paths.RunningExe)) return null;
+                if (string.IsNullOrWhiteSpace(share) || RemoteRun.IsOtherOperatorShare(share, Environment.MachineName, Paths.RunningExe) || IsDeadLocalShare(share)) return null;
                 return share;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)

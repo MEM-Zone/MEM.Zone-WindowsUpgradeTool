@@ -404,5 +404,28 @@ namespace WindowsUpgradeTool.Tests
             foreach (var unsafeHandler in new[] { "Recycle Bin", "Windows ESD installation files", "DownloadsFolder", "User file versions", "Previous Installations" })
                 Assert.True(!CleanupRules.VolumeCacheHandlers.Contains(unsafeHandler), unsafeHandler + " must not run");
         }
+
+        public static void UpdatePickerTargetReleasesAndMonths()
+        {
+            Assert.True(UpdatePicker.TryParseMonth("2025-10", out var baseline) && baseline == UpdatePicker.EsuBaselineMonth, "2025-10 baseline");
+            Assert.True(UpdatePicker.TryParseMonth("2026-03", out var mar) && mar == new DateTime(2026, 3, 1), "2026-03 valid");
+            Assert.True(!UpdatePicker.TryParseMonth("2025-09", out _), "pre-baseline rejected");
+            Assert.True(!UpdatePicker.TryParseMonth("2026-13", out _), "invalid month rejected");
+            Assert.True(!UpdatePicker.TryParseMonth("abc", out _), "non-date rejected");
+            Assert.True(!UpdatePicker.TryParseMonth("", out _), "empty rejected");
+            Assert.True(!UpdatePicker.TryParseMonth(null, out _), "null rejected");
+
+            var releases = UpdatePicker.AvailableTargetReleases(new DateTime(2026, 3, 15));
+            Assert.Equal(UpdatePicker.ReleaseLatest, releases[0].Key, "first entry is Latest");
+            Assert.Equal(UpdatePicker.ReleaseIsoOnly, releases[1].Key, "second entry is ISO only");
+            Assert.Equal(8, releases.Count, "Latest + ISO + 6 months (2026-03 down to 2025-10)");
+            Assert.Equal("2026-03", releases[2].Key, "newest month first");
+            Assert.Equal("2025-10", releases[releases.Count - 1].Key, "baseline month last");
+            Assert.True(releases[releases.Count - 1].Value.Contains("Baseline"), "baseline label mentions Baseline");
+
+            Assert.Equal("Latest", UpdatePicker.FormatReleaseShort(""), "short Latest");
+            Assert.Equal("ISO Only", UpdatePicker.FormatReleaseShort("ISO"), "short ISO");
+            Assert.Equal("2026-03 · March 2026", UpdatePicker.FormatReleaseShort("2026-03"), "short month");
+        }
     }
 }

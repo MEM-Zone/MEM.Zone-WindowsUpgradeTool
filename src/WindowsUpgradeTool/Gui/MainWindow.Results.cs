@@ -79,7 +79,9 @@ namespace WindowsUpgradeTool.Gui
         }
 
         private string KitResultShare => KitBuilds.Select(m => m.ResultShare)
-            .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s) && !RemoteRun.IsOtherOperatorShare(s, Environment.MachineName, Paths.RunningExe)) ?? "";
+            .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)
+                                 && !RemoteRun.IsOtherOperatorShare(s, Environment.MachineName, Paths.RunningExe)
+                                 && !RemoteFlow.IsDeadLocalShare(s)) ?? "";
 
         /// <summary>"Win10" or "Win11" when exactly one build sits beside the tool: the device is most likely meant for it.</summary>
         private string KitTarget => KitBuilds.Count == 1 ? Targets.FromStored(KitBuilds[0].Target).ToString() : null;

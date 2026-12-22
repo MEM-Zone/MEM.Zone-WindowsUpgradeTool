@@ -65,8 +65,19 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 35)] public bool NoRemoteClearBadPassword { get; set; }
         /// <summary>Last viewed Settings pane: "General", "UpdatesUpgrades", "Remote", or "Branding".</summary>
         [DataMember(Order = 36)] public string SettingsPane { get; set; }
+        /// <summary>Updates target month ("YYYY-MM") when not Latest and not <see cref="EsuBuildOnly"/>; empty/null means Latest.</summary>
+        [DataMember(Order = 37)] public string EsuUpdateMonth { get; set; }
+        /// <summary>Build ISO target month ("YYYY-MM") for Windows 10 22H2 builds; empty/null means Latest.</summary>
+        [DataMember(Order = 38)] public string BuildUpdateMonth { get; set; }
 
         public int EffectivePilotCount => RemotePilotCount >= 1 && RemotePilotCount <= 50 ? RemotePilotCount : 3;
+
+        public string EffectiveEsuRelease => EsuBuildOnly
+            ? UpdatePicker.ReleaseIsoOnly
+            : (UpdatePicker.TryParseMonth(EsuUpdateMonth, out _) ? EsuUpdateMonth : UpdatePicker.ReleaseLatest);
+
+        public string EffectiveBuildRelease =>
+            UpdatePicker.TryParseMonth(BuildUpdateMonth, out _) ? BuildUpdateMonth : UpdatePicker.ReleaseLatest;
 
         public static WindowSettings Load()
         {

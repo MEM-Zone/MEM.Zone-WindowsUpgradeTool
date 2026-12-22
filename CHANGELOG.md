@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.48.0] - 2026-12-22
+
+### Added
+
+- Added a **Target release** selector on **Updates** (both **This Device** and **Another Device**), **Build ISO** (Windows 10 22H2), and **Settings › Updates & Upgrades** to choose **Latest available (Microsoft Update)**, **ISO updates only (offline)**, or pin a specific monthly Cumulative Update down to `2025-10` (October 2025 Baseline `19045.6456`).
+- Added `/UpdateMonth YYYY-MM` support to `esu`, `patch-iso`, and `update-iso` (and remote `esu` runs via `RemoteRun.DeviceArgs`).
+- Added a **Clear** button beside **Choose Build ISO…** on **Updates › This Device** to reset a custom Build ISO selection.
+- Added unit tests for `UpdatePicker` target release parsing/formatting, `/UpdateMonth` CLI validation, remote `/UpdateMonth` forwarding, and `RemoteRun.IsShareOnThisComputer`.
+
+### Changed
+
+- Replaced the 2-way **Selected Build Only** / **Latest from Microsoft** toggle with the **Target release** dropdown across **Updates** and **Settings**, and persisted `EsuUpdateMonth` and `BuildUpdateMonth` in `WindowSettings`.
+- Clarified the Build ISO row label as **Build ISO (keys & offline)** across **Updates › This Device**, **Updates › Another Device**, and Help content, with explicit mode badges (`Online · Latest`, `Online · YYYY-MM`, `Offline · ISO Only`) and clear status messages when a device is already newer than a pinned month or no update exists for a month.
+
+### Fixed
+
+- Ignored deleted local `\\<THIS-PC>\WindowsUpgradeTool$` shares recorded in older ISO manifests when resolving `KitResultShare` on **Results** and `RemoteShare()` on **Another Device**, falling back cleanly to local results.
+
 ## [3.47.2] - 2026-12-22
 
 ### Changed

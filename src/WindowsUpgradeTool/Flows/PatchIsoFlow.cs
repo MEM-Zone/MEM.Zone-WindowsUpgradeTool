@@ -939,7 +939,16 @@ namespace WindowsUpgradeTool.Flows
             AddByKb(index, catalog, PackageRoles.BaseLcu, Thresholds.BaseLcuKb, arch, updates, log);
             AddByKb(index, catalog, PackageRoles.EsuPrep, Thresholds.EsuPrepKb, arch, updates, log);
 
-            AddLatestLcu(index, catalog, arch, updates, log);
+            bool hasPinned = UpdatePicker.TryParseMonth(o.UpdateMonth, out var pinned);
+            if (hasPinned)
+            {
+                log.Info("Restricting Windows 10 updates to " + UpdatePicker.FormatReleaseShort(o.UpdateMonth));
+                AddPinnedLcu(index, catalog, arch, pinned, o.UpdateMonth, updates, log);
+            }
+            else
+            {
+                AddLatestLcu(index, catalog, arch, updates, log);
+            }
 
             if (!o.NoDotNet)
             {
@@ -949,7 +958,8 @@ namespace WindowsUpgradeTool.Flows
                 var dotNet = UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
                 else log.Warn("No public .NET Framework cumulative update (September or October 2025) in the catalog; the image keeps its own.");
-                AddLatestDotNet(index, catalog, arch, dotNet?.Kb, updates, log);
+                if (hasPinned) AddPinnedDotNet(index, catalog, arch, pinned, dotNet?.Kb, updates, log);
+                else AddLatestDotNet(index, catalog, arch, dotNet?.Kb, updates, log);
             }
 
             var dynamicRows = catalog.Search(UpdatePicker.DynamicUpdateQuery(arch));
@@ -985,6 +995,63 @@ namespace WindowsUpgradeTool.Flows
             var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
             var rows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
             return UpdatePicker.LatestDotNet(rows, arch);
+        }
+
+        /// <summary>Windows 10's cumulative update for a specific month; null for the 2025-10 baseline or when none is found.</summary>
+        internal static CatalogEntry LcuForMonth(CatalogClient catalog, string arch, DateTime month)
+        {
+            if (month <= UpdatePicker.EsuBaselineMonth) return null;
+            var key = month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            var rows = catalog.Search(UpdatePicker.LcuQuery(month, arch))
+                .Where(e => string.Equals(UpdatePicker.TitleMonth(e), key, StringComparison.Ordinal));
+            var entry = UpdatePicker.LatestLcu(rows, arch);
+            return entry == null || entry.Kb == Thresholds.BaseLcuKb ? null : entry;
+        }
+
+        /// <summary>Windows 10's .NET Framework update for <paramref name="month"/> or up to two months prior (never newer, never before 2025-10).</summary>
+        internal static CatalogEntry DotNetForMonth(CatalogClient catalog, string arch, DateTime month)
+        {
+            for (int offset = 0; offset <= 2; offset++)
+            {
+                var m = month.AddMonths(-offset);
+                if (m < UpdatePicker.EsuBaselineMonth) break;
+                var key = m.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+                var rows = catalog.Search(UpdatePicker.DotNetQuery(m, arch))
+                    .Where(e => string.Equals(UpdatePicker.TitleMonth(e), key, StringComparison.Ordinal));
+                var entry = UpdatePicker.LatestDotNet(rows, arch);
+                if (entry != null) return entry;
+            }
+            return null;
+        }
+
+        /// <summary>Windows 10's cumulative update for <paramref name="month"/> (skipped for 2025-10 baseline; throws if missing).</summary>
+        internal static void AddPinnedLcu(PackageIndex index, CatalogClient catalog, string arch, DateTime month, string updateMonth, string updates, Logger log)
+        {
+            if (month <= UpdatePicker.EsuBaselineMonth) return;
+            var latest = LcuForMonth(catalog, arch, month);
+            if (latest == null)
+                throw new ToolException($"No Windows 10 22H2 cumulative update was found in the Microsoft Update Catalog for {updateMonth}. Pick an earlier month or Latest.");
+            Add(index, catalog, PackageRoles.LatestLcu, latest, updates, log);
+            int ubr = catalog.OsBuild(latest.Kb);
+            foreach (var entry in index.FindAll(PackageRoles.LatestLcu)) entry.Ubr = ubr;
+            log.Detail($"KB{latest.Kb} brings 19045.{(ubr > 0 ? ubr.ToString(CultureInfo.InvariantCulture) : "?")}");
+        }
+
+        /// <summary>Windows 10's .NET Framework update for <paramref name="month"/> (or up to 2 months prior), unless it's the image's (<paramref name="imageKb"/>).</summary>
+        internal static void AddPinnedDotNet(PackageIndex index, CatalogClient catalog, string arch, DateTime month, string imageKb, string updates, Logger log)
+        {
+            var newest = DotNetForMonth(catalog, arch, month);
+            if (newest != null && newest.Kb != imageKb) Add(index, catalog, PackageRoles.LatestDotNet, newest, updates, log);
+        }
+
+        /// <summary>Adds an already-resolved Catalog entry and optionally stamps its UBR on matching role entries.</summary>
+        internal static void AddEntry(PackageIndex index, CatalogClient catalog, string role, CatalogEntry entry, string updates, Logger log, int ubr = 0)
+        {
+            Add(index, catalog, role, entry, updates, log);
+            if (ubr > 0)
+            {
+                foreach (var p in index.FindAll(role)) p.Ubr = ubr;
+            }
         }
 
         /// <summary>Windows 10's newest cumulative update, of this month or the last: an ESU update, which devices install once ESU is activated.</summary>

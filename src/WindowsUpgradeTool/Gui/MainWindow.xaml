@@ -204,12 +204,13 @@
                 <RadioButton x:Name="SegWin11" Style="{StaticResource Segment}" GroupName="Target" Content="Windows 11" Checked="Target_Checked"/>
               </StackPanel>
             </Border>
-            <Border x:Name="BoxEsuMode" Background="#E3E3E8" CornerRadius="7" Padding="2" VerticalAlignment="Center" Visibility="Collapsed">
-              <StackPanel Orientation="Horizontal" AutomationProperties.Name="Update mode">
-                <RadioButton x:Name="SegEsuBuildOnly" Style="{StaticResource Segment}" GroupName="EsuMode" Content="Selected Build Only" Checked="EsuMode_Checked"/>
-                <RadioButton x:Name="SegEsuLatest" Style="{StaticResource Segment}" GroupName="EsuMode" Content="Latest from Microsoft" Checked="EsuMode_Checked"/>
-              </StackPanel>
-            </Border>
+            <StackPanel x:Name="BoxEsuMode" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+              <TextBlock Text="Target release" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <ComboBox x:Name="CmbEsuRelease" Width="280" VerticalContentAlignment="Center"
+                        DisplayMemberPath="Value" SelectedValuePath="Key"
+                        SelectionChanged="CmbEsuRelease_SelectionChanged"
+                        AutomationProperties.Name="Target release"/>
+            </StackPanel>
             <Border x:Name="BoxSettingsPane" Background="#E3E3E8" CornerRadius="7" Padding="2" VerticalAlignment="Center" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal" AutomationProperties.Name="Settings section">
                 <RadioButton x:Name="SegSetGeneral" Style="{StaticResource Segment}" GroupName="SettingsPane" Content="General" IsChecked="True" Checked="SettingsPane_Checked"/>
@@ -650,7 +651,7 @@
               </StackPanel>
             </DockPanel>
 
-            <!-- Hero card with inline Update Source -->
+            <!-- Hero card with inline Build ISO source -->
             <Border Style="{StaticResource Group}" Padding="22">
               <StackPanel>
                 <DockPanel>
@@ -672,7 +673,7 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Update Source" Style="{StaticResource Sub}" VerticalAlignment="Top" Margin="0,2,18,0"/>
+                    <TextBlock Text="Build ISO (keys &amp; offline)" Style="{StaticResource Sub}" VerticalAlignment="Top" Margin="0,2,18,0"/>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="TxtEsuSource" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -682,8 +683,12 @@
                       </StackPanel>
                       <TextBlock x:Name="TxtEsuSourceSub" Style="{StaticResource Sub}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <Button x:Name="BtnEsuSource" Grid.Column="2" Style="{StaticResource Btn}" Content="Choose Build ISO…" VerticalAlignment="Center" Margin="14,0,0,0"
-                            Click="BtnEsuSource_Click" AutomationProperties.Name="Choose a Windows 10 build ISO"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                      <Button x:Name="BtnEsuSourceClear" Style="{StaticResource BtnLink}" Content="Clear" Click="BtnEsuSourceClear_Click"
+                              Visibility="Collapsed" Margin="0,0,8,0" AutomationProperties.Name="Clear selected Build ISO"/>
+                      <Button x:Name="BtnEsuSource" Style="{StaticResource Btn}" Content="Choose Build ISO…"
+                              Click="BtnEsuSource_Click" AutomationProperties.Name="Choose a Windows 10 build ISO"/>
+                    </StackPanel>
                   </Grid>
                 </Border>
               </StackPanel>
@@ -1510,6 +1515,18 @@
                         <StackPanel VerticalAlignment="Center">
                           <TextBlock Text="Microsoft Update Catalog"/>
                           <TextBlock x:Name="TxtUpdatesSummary" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border x:Name="RowBuildRelease" Style="{StaticResource Row}">
+                      <DockPanel>
+                        <ComboBox x:Name="CmbBuildRelease" DockPanel.Dock="Right" Width="260" VerticalContentAlignment="Center" Margin="12,0,0,0"
+                                  DisplayMemberPath="Value" SelectedValuePath="Key"
+                                  SelectionChanged="CmbBuildRelease_SelectionChanged"
+                                  AutomationProperties.Name="Build target release"/>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="Target release"/>
+                          <TextBlock Text="Choose Latest or pin a specific monthly Cumulative Update (e.g. 2026-03)." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -2358,13 +2375,14 @@
                 <StackPanel>
                   <Border Style="{StaticResource FirstRow}" MinHeight="48">
                     <DockPanel>
-                      <Border DockPanel.Dock="Right" Background="#E3E3E8" CornerRadius="7" Padding="2" VerticalAlignment="Center" Margin="12,0,0,0">
-                        <StackPanel Orientation="Horizontal">
-                          <RadioButton x:Name="SegSetEsuBuildOnly" Style="{StaticResource Segment}" GroupName="SetEsuMode" Content="Selected Build Only" Checked="SettingsUpdates_Changed"/>
-                          <RadioButton x:Name="SegSetEsuLatest" Style="{StaticResource Segment}" GroupName="SetEsuMode" Content="Latest from Microsoft" Checked="SettingsUpdates_Changed"/>
-                        </StackPanel>
-                      </Border>
-                      <TextBlock Text="Default update mode" VerticalAlignment="Center"/>
+                      <ComboBox x:Name="CmbSetEsuRelease" DockPanel.Dock="Right" Width="280" VerticalContentAlignment="Center" Margin="12,0,0,0"
+                                DisplayMemberPath="Value" SelectedValuePath="Key"
+                                SelectionChanged="CmbSetEsuRelease_SelectionChanged"
+                                AutomationProperties.Name="Default target release"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Default target release"/>
+                        <TextBlock Text="Choose Latest, ISO updates only (offline), or a specific monthly Cumulative Update." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                      </StackPanel>
                     </DockPanel>
                   </Border>
                   <Border Style="{StaticResource Row}" MinHeight="48">
@@ -2421,6 +2439,18 @@
                     <DockPanel>
                       <CheckBox x:Name="ChkSetCatalog" DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="12,0,0,0" Click="SettingsUpdates_Clicked"/>
                       <TextBlock Text="Download updates from Microsoft Update Catalog" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </Border>
+                  <Border Style="{StaticResource Row}" MinHeight="48">
+                    <DockPanel>
+                      <ComboBox x:Name="CmbSetBuildRelease" DockPanel.Dock="Right" Width="260" VerticalContentAlignment="Center" Margin="12,0,0,0"
+                                DisplayMemberPath="Value" SelectedValuePath="Key"
+                                SelectionChanged="CmbSetBuildRelease_SelectionChanged"
+                                AutomationProperties.Name="Default build target release"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Default Windows 10 target release"/>
+                        <TextBlock Text="Monthly Cumulative Update integrated into new Windows 10 22H2 ISOs." Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+                      </StackPanel>
                     </DockPanel>
                   </Border>
                   <Border Style="{StaticResource Row}" MinHeight="48">
