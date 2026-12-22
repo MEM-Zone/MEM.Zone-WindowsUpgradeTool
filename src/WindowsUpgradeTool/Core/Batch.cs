@@ -33,6 +33,10 @@ namespace WindowsUpgradeTool.Core
         internal string Error { get; set; }
         /// <summary>NeedsRestart: the device goes on by itself after it.</summary>
         public bool Resumes { get; set; }
+        /// <summary>NeedsRestart: automatic restart was suppressed (/NoRestart).</summary>
+        public bool NoRestart { get; set; }
+        /// <summary>True when running the Windows 10 22H2 update/ESU lane rather than an upgrade.</summary>
+        public bool IsUpdate { get; set; }
         /// <summary>Offline: when it's tried again.</summary>
         public DateTime RetryUtc { get; set; }
 
@@ -47,12 +51,19 @@ namespace WindowsUpgradeTool.Core
                     case BatchState.Waiting: return "Waiting to start";
                     case BatchState.Copying:
                     case BatchState.Upgrading: return (Detail.Length > 0 ? Detail : "Starting") + (Percent is int percent ? $", {percent}%" : "");
-                    case BatchState.Ready: return Detail.Length > 0 ? Detail : "Setup is ready; restarts to continue the upgrade";
+                    case BatchState.Ready: return Detail.Length > 0 ? Detail : (IsUpdate ? "Updates are ready; restarts to continue" : "Setup is ready; restarts to continue the upgrade");
                     case BatchState.Done: return "Finished";
                     case BatchState.Offline: return $"{(Detail.Length > 0 ? Detail : "Offline")}. Tried again every {Batch.RetryEvery.TotalMinutes:0} minutes.";
-                    case BatchState.NeedsRestart: return Resumes ? "Restarts for its repairs when no user is signed in, then goes on" : "Needs a restart before the upgrade. Restart it, then start its upgrade again.";
-                    case BatchState.Stopped: return "Stopped before the upgrade started";
-                    default: return Detail.Length > 0 ? Detail : State == BatchState.Blocked ? "Can't upgrade yet" : "Failed";
+                    case BatchState.NeedsRestart:
+                        if (Resumes)
+                            return NoRestart
+                                ? "Waiting for a restart before continuing"
+                                : "Restarts for its repairs when no user is signed in, then goes on";
+                        return IsUpdate
+                            ? "Needs a restart before the update. Restart it, then start its update again."
+                            : "Needs a restart before the upgrade. Restart it, then start its upgrade again.";
+                    case BatchState.Stopped: return IsUpdate ? "Stopped before the update started" : "Stopped before the upgrade started";
+                    default: return Detail.Length > 0 ? Detail : State == BatchState.Blocked ? (IsUpdate ? "Can't update yet" : "Can't upgrade yet") : "Failed";
                 }
             }
         }
@@ -67,6 +78,7 @@ namespace WindowsUpgradeTool.Core
         public const int MaxDevices = 50;
         /// <summary>The first devices: the others start once these are ready.</summary>
         public const int TestDevices = 3;
+        public const int DefaultPilotCount = TestDevices;
         public const int MaxFailures = 3;
         /// <summary>An ISO on this computer goes out over its one network connection; from a share, each device fetches its own.</summary>
         public const int CopiesFromHere = 5, CopiesFromShare = 20;
@@ -76,19 +88,57 @@ namespace WindowsUpgradeTool.Core
         private int _failuresAllowed = MaxFailures;
         private int _wave;
 
-        public Batch(IEnumerable<string> computers, bool testFirst, bool isoOnShare, int batchSize = MaxDevices)
+        public Batch(IEnumerable<string> computers, bool testFirst, bool isoOnShare, int batchSize = MaxDevices,
+            int pilotCount = DefaultPilotCount, IEnumerable<string> manualPilot = null, bool isUpdate = false, bool noRestart = false)
         {
             if (batchSize < 1) throw new ArgumentOutOfRangeException(nameof(batchSize), batchSize, "Batch size must be at least 1.");
             BatchSize = batchSize;
-            Devices = computers.Select(c => new BatchDevice { Computer = c }).ToList();
-            TestFirst = testFirst && Devices.Count > TestDevices;
+            IsUpdate = isUpdate;
+            NoRestart = noRestart;
+            int clampedPilot = Math.Max(1, Math.Min(MaxDevices, pilotCount));
+            var all = computers.Select(c => new BatchDevice { Computer = c, IsUpdate = isUpdate, NoRestart = noRestart }).ToList();
+            var pilotSet = new HashSet<string>(
+                (manualPilot ?? Enumerable.Empty<string>())
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .Select(c => c.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+            if (pilotSet.Count > 0)
+            {
+                var pilot = all.Where(d => pilotSet.Contains(d.Computer)).ToList();
+                var rest = all.Where(d => !pilotSet.Contains(d.Computer)).ToList();
+                if (pilot.Count > 0)
+                {
+                    Devices = pilot.Concat(rest).ToList();
+                    IsManualPilot = true;
+                    PilotCount = pilot.Count;
+                    TestFirst = rest.Count > 0;
+                    _copies = isoOnShare ? CopiesFromShare : CopiesFromHere;
+                    return;
+                }
+            }
+            Devices = all;
+            PilotCount = clampedPilot;
+            TestFirst = testFirst && Devices.Count > PilotCount;
             _copies = isoOnShare ? CopiesFromShare : CopiesFromHere;
         }
 
         public List<BatchDevice> Devices { get; }
         public bool TestFirst { get; }
+        public bool IsManualPilot { get; }
+        public int PilotCount { get; }
+        public bool IsUpdate { get; }
+        public bool NoRestart { get; }
         public int BatchSize { get; }
-        public int BatchCount => Devices.Count == 0 ? 0 : (Devices.Count + BatchSize - 1) / BatchSize;
+        public int BatchCount
+        {
+            get
+            {
+                if (Devices.Count == 0) return 0;
+                if (IsManualPilot && TestFirst)
+                    return 1 + (Devices.Count - PilotCount + BatchSize - 1) / BatchSize;
+                return (Devices.Count + BatchSize - 1) / BatchSize;
+            }
+        }
         public int CurrentBatch => BatchCount == 0 ? 0 : _wave + 1;
 
         /// <summary>Too many failed: the others aren't started until someone says so (<see cref="Continue"/>).</summary>
@@ -109,8 +159,8 @@ namespace WindowsUpgradeTool.Core
             AdvanceWave();
             int free = _copies - Count(BatchState.Copying);
             int ready = Count(BatchState.Ready) + Count(BatchState.Done);
-            // One that's blocked, offline or fails doesn't test anything: the next one takes its place.
-            if (TestFirst && ready < TestDevices) free = Math.Min(free, TestDevices - ready - Devices.Count(d => d.Active));
+            // One that's blocked, offline or fails doesn't test anything: the next one takes its place (unless the operator picked the exact pilot devices).
+            if (TestFirst && !IsManualPilot && ready < PilotCount) free = Math.Min(free, PilotCount - ready - Devices.Count(d => d.Active));
             var scope = Devices.Take(WaveEnd(_wave));
             return scope.Where(d => d.State == BatchState.Waiting)
                 .Concat(scope.Where(d => d.State == BatchState.Offline && d.RetryUtc <= nowUtc))
@@ -173,7 +223,7 @@ namespace WindowsUpgradeTool.Core
                     break;
                 case ExitCode.Cancelled:
                     device.State = underway ? BatchState.Ready : BatchState.Stopped;
-                    if (underway) device.Detail = "The upgrade continues on the device";
+                    if (underway) device.Detail = device.IsUpdate ? "The update continues on the device" : "The upgrade continues on the device";
                     break;
                 default:
                     device.State = BatchState.Failed;
@@ -187,7 +237,7 @@ namespace WindowsUpgradeTool.Core
         {
             var parts = new[]
             {
-                Part(BatchState.Copying, "copying"), Part(BatchState.Upgrading, "upgrading"), Part(BatchState.Waiting, "waiting"), Part(BatchState.Ready, "ready"), Part(BatchState.Done, "finished"),
+                Part(BatchState.Copying, "copying"), Part(BatchState.Upgrading, IsUpdate ? "updating" : "upgrading"), Part(BatchState.Waiting, "waiting"), Part(BatchState.Ready, "ready"), Part(BatchState.Done, "finished"),
                 Part(BatchState.Offline, "offline"), Part(BatchState.NeedsRestart, "to restart"), Part(BatchState.Blocked, "blocked"), Part(BatchState.Failed, "failed"),
                 Part(BatchState.Stopped, "stopped"),
             };
@@ -195,7 +245,12 @@ namespace WindowsUpgradeTool.Core
             return head + string.Join(", ", parts.Where(p => p != null));
         }
 
-        private int WaveEnd(int wave) => Math.Min((wave + 1) * BatchSize, Devices.Count);
+        private int WaveEnd(int wave)
+        {
+            if (IsManualPilot && TestFirst)
+                return wave == 0 ? PilotCount : Math.Min(PilotCount + wave * BatchSize, Devices.Count);
+            return Math.Min((wave + 1) * BatchSize, Devices.Count);
+        }
 
         // Offline devices in an earlier wave don't stall the next wave; they still retry when due.
         private bool WaveComplete(int wave) => !Devices.Take(WaveEnd(wave)).Any(d => d.State == BatchState.Waiting || d.Active);

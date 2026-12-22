@@ -3,10 +3,14 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using WindowsUpgradeTool.Core;
 using WindowsUpgradeTool.Flows;
 using WindowsUpgradeTool.Platform;
@@ -37,9 +41,71 @@ namespace WindowsUpgradeTool.Gui
         }
     }
 
-    /// <summary>Upgrade, Another Device: a remote run (RemoteFlow) with the target and media of This Device, and the ones in progress.</summary>
+    internal sealed class RemoteTargetRow : INotifyPropertyChanged
+    {
+        private bool _isPilot;
+        private bool _canPilot = true;
+        private Visibility _showPilotColumn = Visibility.Collapsed;
+        private ImageSource _statusGlyph;
+        private string _osAndStatus;
+        private string _detail;
+        private Brush _detailBrush;
+
+        public string Computer { get; set; }
+        public RemoteProbeResult Probe { get; set; }
+
+        public bool IsPilot
+        {
+            get => _isPilot;
+            set { if (_isPilot == value) return; _isPilot = value; Changed(nameof(IsPilot)); }
+        }
+
+        public bool CanPilot
+        {
+            get => _canPilot;
+            set { if (_canPilot == value) return; _canPilot = value; Changed(nameof(CanPilot)); }
+        }
+
+        public Visibility ShowPilotColumn
+        {
+            get => _showPilotColumn;
+            set { if (_showPilotColumn == value) return; _showPilotColumn = value; Changed(nameof(ShowPilotColumn)); }
+        }
+
+        public ImageSource StatusGlyph
+        {
+            get => _statusGlyph;
+            set { if (_statusGlyph == value) return; _statusGlyph = value; Changed(nameof(StatusGlyph)); }
+        }
+
+        public string OsAndStatus
+        {
+            get => _osAndStatus;
+            set { if (_osAndStatus == value) return; _osAndStatus = value; Changed(nameof(OsAndStatus)); }
+        }
+
+        public string Detail
+        {
+            get => _detail;
+            set { if (_detail == value) return; _detail = value; Changed(nameof(Detail)); }
+        }
+
+        public Brush DetailBrush
+        {
+            get => _detailBrush;
+            set { if (_detailBrush == value) return; _detailBrush = value; Changed(nameof(DetailBrush)); }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+        private void Changed(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    /// <summary>Another Device (shared by Upgrade and Updates): remote target table, probes, pilot waves, and runs in progress.</summary>
     internal partial class MainWindow
     {
+        private enum RemoteAction { Upgrade, Follow, Restart }
+
+        private bool _remoteForUpdates;
         /// <summary>The running command only follows a remote run: closing the window doesn't stop anything.</summary>
         private bool _runWatching;
         /// <summary>The running command works on another device: its progress is on Another Device.</summary>
@@ -51,6 +117,16 @@ namespace WindowsUpgradeTool.Gui
         private bool _remoteRestartForRepairs, _remoteRestartResumes;
         /// <summary>Stop was chosen while following this device's remote run: it isn't shown again until the window reopens.</summary>
         private bool _watchHereStopped;
+        /// <summary>Timestamp of the failed remote run whose bad cached password was already cleared once.</summary>
+        private DateTime _clearedAccessDeniedForRun;
+
+        private readonly List<RemoteTargetRow> _remoteTargets = new List<RemoteTargetRow>();
+        private readonly HashSet<string> _manualPilots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private DateTime? _remoteProbeUtc;
+        private bool _remoteProbing;
+        private int _remoteProbeGen;
+        private bool? _lastNoRemotePilot;
+        private string _lastRemoteDefaultAuth;
 
         /// <summary>Several devices at once, beside whatever else the window does; null before the first, or once cleared.</summary>
         private BatchRun _batch;
@@ -65,21 +141,204 @@ namespace WindowsUpgradeTool.Gui
             _batchTimer.Tick += (s, e) => BatchTick();
             LstRemoteSteps.ItemsSource = _steps;
             KeyFields.Attach(PwdRemoteKey);
+            TxtCurrentAccount.Text = CurrentAccountName();
+            SizeChanged += (s, e) => ApplyRemoteListHeights();
+            SyncRemoteSettingsDefaults();
             RefreshRemote();
         }
 
-        private void Where_Checked(object sender, RoutedEventArgs e)
+        private static string CurrentAccountName() =>
+            string.IsNullOrEmpty(Environment.UserDomainName)
+                ? Environment.UserName
+                : Environment.UserDomainName + "\\" + Environment.UserName;
+
+        private void OpenRemote(bool forUpdates)
         {
-            if (!IsLoaded) return;
-            ShowPage(SegThere.IsChecked == true ? Page.Remote : Page.Device);
+            _remoteForUpdates = forUpdates;
+            PrepareRemote();
+            SegThere.IsChecked = true;
+            ShowPage(Page.Remote);
         }
 
-        private enum RemoteAction { Upgrade, Follow, Restart }
+        private void PrepareRemote()
+        {
+            if (TxtRemoteTitle == null) return;
+            TxtCurrentAccount.Text = CurrentAccountName();
+            SyncRemoteSettingsDefaults();
+            SyncResultsPathDisplays();
+            RefreshRemote();
+            ShowRemoteRuns();
+        }
+
+        private void SyncRemoteSettingsDefaults()
+        {
+            if (TxtRemotePilotSub == null) return;
+            if (_lastNoRemotePilot != _settings.NoRemotePilot)
+            {
+                _lastNoRemotePilot = _settings.NoRemotePilot;
+                ChkRemoteTest.IsChecked = !_settings.NoRemotePilot;
+            }
+            string desiredAuth = string.Equals(_settings.RemoteDefaultAuth, "Alternate", StringComparison.OrdinalIgnoreCase)
+                ? "Alternate" : "Current";
+            if (!string.Equals(_lastRemoteDefaultAuth, desiredAuth, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastRemoteDefaultAuth = desiredAuth;
+                if (desiredAuth == "Alternate") SegRemoteAuthAlt.IsChecked = true;
+                else SegRemoteAuthCurrent.IsChecked = true;
+                SyncRemoteAuthPanels();
+            }
+            BtnResetPilot.Content = $"Use default ({_settings.EffectivePilotCount})";
+            ApplyRemoteListHeights();
+            RefreshRemoteTargetsView();
+        }
+
+        private int ConfiguredRemoteListRows()
+        {
+            switch ((_settings.RemoteListRows ?? "Auto").Trim())
+            {
+                case "5": return 5;
+                case "10": return 10;
+                case "15": return 15;
+                case "20": return 20;
+                default: return ActualHeight > 0 && ActualHeight <= 680 ? 5 : 10;
+            }
+        }
+
+        private void ApplyRemoteListHeights()
+        {
+            int rows = ConfiguredRemoteListRows();
+            if (ScrollRemoteTargets != null)
+                ScrollRemoteTargets.MaxHeight = _remoteTargets.Count <= 1 ? 46 : rows * 38 + 6;
+            if (ScrollBulkTargets != null)
+                ScrollBulkTargets.MaxHeight = _bulkTargets.Count <= 1 ? 46 : rows * 38 + 6;
+        }
+
+        private string EffectiveRemoteUser() =>
+            SegRemoteAuthAlt?.IsChecked == true ? Optional(TxtRemoteUser?.Text) : null;
+
+        private void SyncRemoteAuthPanels()
+        {
+            if (PnlRemoteAuthCurrent == null || PnlRemoteAuthAlt == null) return;
+            bool alt = SegRemoteAuthAlt.IsChecked == true;
+            PnlRemoteAuthCurrent.Visibility = Show(!alt);
+            PnlRemoteAuthAlt.Visibility = Show(alt);
+        }
+
+        private void RemoteAuth_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            SyncRemoteAuthPanels();
+            RefreshRemote();
+        }
+
+        /// <summary>Replaces the remote target list from Results (Retry / Upgrade Remotely / Update Remotely).</summary>
+        private void LoadRemoteTargets(IEnumerable<string> computers, bool forUpdates)
+        {
+            _remoteForUpdates = forUpdates;
+            _remoteTargets.Clear();
+            _manualPilots.Clear();
+            _remoteProbeUtc = null;
+            TxtRemoteName.Clear();
+            AddRemoteComputers(computers, out _);
+            RefreshRemoteTargetsView();
+            RefreshRemote();
+        }
+
+        private int AddRemoteComputers(IEnumerable<string> rawNames, out int skippedInvalid)
+        {
+            skippedInvalid = 0;
+            int added = 0;
+            foreach (var raw in rawNames ?? Enumerable.Empty<string>())
+            {
+                var clean = RemoteRun.Computer(raw);
+                if (clean == null)
+                {
+                    if (!string.IsNullOrWhiteSpace(raw)) skippedInvalid++;
+                    continue;
+                }
+                if (_remoteTargets.Any(r => Same(r.Computer, clean))) continue;
+                _remoteTargets.Add(CreateUnprobedRemoteRow(clean));
+                added++;
+            }
+            return added;
+        }
+
+        private RemoteTargetRow CreateUnprobedRemoteRow(string computer) => new RemoteTargetRow
+        {
+            Computer = computer,
+            CanPilot = true,
+            IsPilot = _manualPilots.Contains(computer),
+            ShowPilotColumn = Show(_remoteTargets.Count > 1),
+            StatusGlyph = Glyph("GlyphWaiting"),
+            OsAndStatus = "Not checked yet",
+            Detail = "",
+            DetailBrush = (Brush)FindResource("Secondary"),
+        };
+
+        private void ApplyRemoteProbe(RemoteTargetRow row, RemoteProbeResult probe)
+        {
+            row.Probe = probe;
+            if (probe == null)
+            {
+                row.CanPilot = true;
+                row.StatusGlyph = Glyph("GlyphWaiting");
+                row.OsAndStatus = "Not checked yet";
+                row.Detail = "";
+                row.DetailBrush = (Brush)FindResource("Secondary");
+                return;
+            }
+            if (!probe.Reachable)
+            {
+                row.CanPilot = false;
+                row.IsPilot = false;
+                _manualPilots.Remove(row.Computer);
+                row.StatusGlyph = Glyph(probe.PendingRestart ? "GlyphWarning" : "GlyphProblem");
+                row.OsAndStatus = probe.AccessDenied ? "Access denied"
+                    : probe.PendingRestart ? "Restarting / unreachable"
+                    : probe.Offline ? "Offline / unreachable" : "Unreachable";
+                row.Detail = string.IsNullOrEmpty(probe.Detail) ? (probe.Error ?? "Unreachable") : probe.Detail;
+                row.DetailBrush = (Brush)FindResource(probe.PendingRestart ? "WarningText" : "Destructive");
+                return;
+            }
+            row.CanPilot = true;
+            row.StatusGlyph = Glyph(probe.PendingRestart || probe.ActiveRun ? "GlyphWarning" : "GlyphPassed");
+            var os = string.IsNullOrWhiteSpace(probe.OsDescription) ? "Reachable" : probe.OsDescription;
+            var space = probe.FreeSpaceGb > 0 ? $" · {probe.FreeSpaceGb:0.#} GB free" : "";
+            row.OsAndStatus = os + space;
+            row.Detail = string.IsNullOrEmpty(probe.Detail) ? "Ready" : probe.Detail;
+            row.DetailBrush = (Brush)FindResource(probe.PendingRestart || probe.ActiveRun ? "WarningText" : "PassedText");
+        }
+
+        private List<string> ActiveRemoteComputers()
+        {
+            if (_remoteTargets.Count > 0) return _remoteTargets.Select(r => r.Computer).ToList();
+            return RemoteRun.Computers(TxtRemoteName?.Text)
+                .Where(c => RemoteRun.Computer(c) != null)
+                .ToList();
+        }
+
+        private string EsuRemoteSource()
+        {
+            if (!string.IsNullOrWhiteSpace(_settings.EsuSource) && File.Exists(_settings.EsuSource)) return _settings.EsuSource;
+            return EsuFlow.KitIso();
+        }
 
         private void ClearRemoteRestart()
         {
             _remoteRestartComputer = _remoteRestartAccount = null;
             _remoteRestartForRepairs = _remoteRestartResumes = false;
+        }
+
+        private void ClearBadCachedPasswordOnce()
+        {
+            if (_busy || _runCommand != Command.Remote || ExitCode != Core.ExitCode.DeviceAccessDenied) return;
+            if (_settings.NoRemoteClearBadPassword || _clearedAccessDeniedForRun == _runStarted) return;
+            var account = _runOptions?.RemoteUser;
+            if (!string.IsNullOrEmpty(account))
+            {
+                _passwords.TryRemove(account, out _);
+                _clearedAccessDeniedForRun = _runStarted;
+            }
         }
 
         private RemoteAction RemoteActionFor(List<string> computers)
@@ -94,21 +353,66 @@ namespace WindowsUpgradeTool.Gui
             return RemoteAction.Upgrade;
         }
 
-        /// <summary>What an upgrade started now would use, in words.</summary>
+        /// <summary>What a remote run started now would use, in words, plus target counts, filters, and pilot state.</summary>
         private void RefreshRemote()
         {
-            if (TxtRemoteOptions == null) return;
-            var computers = RemoteRun.Computers(TxtRemoteName.Text);
-            bool multi = computers.Count > 1 || TxtRemoteName.Text.IndexOfAny(new[] { '\r', '\n', ',', ';' }) >= 0;
-            TxtRemoteName.MinHeight = multi ? 88 : 30;
-            int batches = RemoteRun.BatchCount(computers.Count);
-            bool multiBatch = computers.Count > Batch.MaxDevices;
-            TxtRemoteCount.Text = computers.Count <= 1 ? ""
-                : !multiBatch ? $"{computers.Count} devices"
-                : $"{computers.Count} devices · {batches} batches of {Batch.MaxDevices}";
+            if (TxtRemoteTitle == null || TxtRemoteMedia == null) return;
+            ClearBadCachedPasswordOnce();
+
+            var computers = ActiveRemoteComputers();
+            int count = computers.Count;
+            int totalRows = _remoteTargets.Count;
+            int batches = RemoteRun.BatchCount(count);
+            bool multi = count > 1;
+            bool multiBatch = count > Batch.MaxDevices;
+            int defaultPilot = _settings.EffectivePilotCount;
+            bool pilotEnabled = ChkRemoteTest.IsChecked == true;
+            int manualCount = _manualPilots.Count(p => computers.Any(c => Same(c, p)));
+            int activePilotCount = manualCount > 0 ? manualCount : Math.Min(defaultPilot, count);
+            bool showPilot = multi && pilotEnabled && (manualCount > 0 || count > defaultPilot);
+
+            PillRemoteCount.Visibility = Show(totalRows > 0);
+            TxtRemoteCount.Text = totalRows == 1 ? "1 device"
+                : !multiBatch ? $"{totalRows} devices"
+                : $"{totalRows} devices · {batches} batches";
+            TxtRemoteProbeAge.Text = _remoteProbing ? "Checking connectivity…"
+                : _remoteProbeUtc.HasValue ? "Checked " + Ago(_remoteProbeUtc) : "";
+            BtnRemoteClear.IsEnabled = totalRows > 0 && !_remoteProbing;
+            BtnRemoteCheckConn.IsEnabled = totalRows > 0 && !_remoteProbing;
+
             BoxRemoteBatchWarn.Visibility = Show(multiBatch);
             if (multiBatch)
-                TxtRemoteBatchWarn.Text = $"{computers.Count} devices entered (limit is {Batch.MaxDevices} per batch). The rest will proceed automatically in {batches} batches of up to {Batch.MaxDevices}.";
+                TxtRemoteBatchWarn.Text = $"{count} devices queued (limit is {Batch.MaxDevices} per batch). The rest proceed automatically in {batches} batches of up to {Batch.MaxDevices}.";
+
+            // Pilot indicators & override subtext
+            PillManualPilot.Visibility = Show(manualCount > 0 && multi);
+            TxtManualPilot.Text = $"Pilot: {manualCount} manual";
+            BtnResetPilot.Visibility = Show(manualCount > 0 && multi);
+            BtnResetPilot.Content = $"Use default ({defaultPilot})";
+            TxtRemotePilotSub.Text = !pilotEnabled ? "All devices start without a pilot wave"
+                : manualCount > 0 ? $"Using {manualCount} manually selected pilot device{(manualCount == 1 ? "" : "s")}"
+                : $"Test on {defaultPilot} device{(defaultPilot == 1 ? "" : "s")} first";
+
+            // Update vs Upgrade labels
+            RowRemoteProKey.Visibility = Show(!_remoteForUpdates);
+            ChkRemoteSkip.IsEnabled = !_remoteForUpdates;
+            ChkRemoteIgnore.IsEnabled = !_remoteForUpdates;
+            TxtRemoteMediaLabel.Text = _remoteForUpdates ? "Update Source" : "Installation media";
+            if (_remoteForUpdates)
+            {
+                var esuSrc = EsuRemoteSource();
+                BtnRemoteMedia.Content = "Choose Build…";
+                TxtRemoteMedia.Text = esuSrc != null
+                    ? (_settings.EsuBuildOnly ? $"Selected Build Only: {esuSrc}" : $"Latest from Microsoft (fallback: {Path.GetFileName(esuSrc)})")
+                    : (_settings.EsuBuildOnly ? "No Windows 10 build selected" : "Latest from Microsoft Update Catalog");
+            }
+            else
+            {
+                BtnRemoteMedia.Content = "Choose ISO…";
+                TxtRemoteMedia.Text = _media ?? "None selected";
+            }
+
+            string targetLabel = _win11 ? "Windows 11" : "Windows 10";
             var action = RemoteActionFor(computers);
             if (action == RemoteAction.Restart)
             {
@@ -116,52 +420,96 @@ namespace WindowsUpgradeTool.Gui
                 System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Restart this device now");
                 TxtRemoteTitle.Text = $"{computers[0]} needs a restart";
                 TxtRemoteSubtitle.Text = _remoteRestartForRepairs && !_remoteRestartResumes
-                    ? "Its repairs need a restart before the upgrade can run again."
-                    : "Signed-in users get 2 minutes to save their work. The upgrade continues automatically after the restart.";
+                    ? "Its repairs need a restart before the tool can continue."
+                    : "Signed-in users get 2 minutes to save their work. The run continues automatically after the restart.";
                 BtnRemote.IsEnabled = !_busy;
             }
             else if (action == RemoteAction.Follow)
             {
-                BtnRemote.Content = "Follow Upgrade";
-                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Follow this device's upgrade");
-                TxtRemoteTitle.Text = $"Follow {computers[0]}'s upgrade";
-                TxtRemoteSubtitle.Text = "An upgrade is already running on this device. Follow its progress here.";
+                BtnRemote.Content = _remoteForUpdates ? "Follow Update" : "Follow Upgrade";
+                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Follow this device's remote run");
+                TxtRemoteTitle.Text = _remoteForUpdates ? $"Follow {computers[0]}'s update" : $"Follow {computers[0]}'s upgrade";
+                TxtRemoteSubtitle.Text = "A run is already active on this device. Follow its progress here.";
                 BtnRemote.IsEnabled = !_busy;
+            }
+            else if (_remoteForUpdates)
+            {
+                string modeWords = _settings.EsuBuildOnly ? "Update from Build" : "Update to Latest";
+                TxtRemoteTitle.Text = multi ? $"Update {count} devices (Windows 10 22H2)" : "Update another device";
+                TxtRemoteSubtitle.Text = multi
+                    ? $"{modeWords} runs unattended. {(showPilot ? $"Starts with {activePilotCount} pilot device{(activePilotCount == 1 ? "" : "s")}." : "You can follow progress here.")}"
+                    : $"{modeWords} on a Windows 10 22H2 device, activating ESU if needed.";
+                BtnRemote.Content = showPilot ? $"Start Pilot ({activePilotCount})…"
+                    : multi ? $"Update {count} Devices…"
+                    : _settings.EsuBuildOnly ? "Update from Build…" : "Update to Latest…";
+                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Update remote devices");
+                BtnRemote.IsEnabled = !_busy && count > 0;
             }
             else
             {
-                BtnRemote.Content = "Upgrade Now…";
-                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Upgrade another device from here");
-                TxtRemoteTitle.Text = computers.Count > 1 ? $"Upgrade {computers.Count} devices to Windows {TargetName}" : $"Upgrade another device to Windows {TargetName}";
-                TxtRemoteSubtitle.Text = computers.Count > 1
-                    ? "The upgrade runs unattended. You can follow its progress here."
-                    : "Connects to upgrade the device, or follows an upgrade already running there.";
-                BtnRemote.IsEnabled = !_busy && computers.Count > 0;
+                TxtRemoteTitle.Text = multi ? $"Upgrade {count} devices to {targetLabel}" : $"Upgrade another device to {targetLabel}";
+                TxtRemoteSubtitle.Text = multi
+                    ? $"Unattended upgrade to {targetLabel}. {(showPilot ? $"Starts with {activePilotCount} pilot device{(activePilotCount == 1 ? "" : "s")}." : "You can follow progress here.")}"
+                    : $"Connects to upgrade the device to {targetLabel}, or follows a run already active there.";
+                BtnRemote.Content = showPilot ? $"Start Pilot ({activePilotCount})…"
+                    : multi ? $"Upgrade {count} Devices…"
+                    : "Upgrade Now…";
+                System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Upgrade remote devices");
+                BtnRemote.IsEnabled = !_busy && count > 0;
             }
-            ChkRemoteTest.Visibility = Show(computers.Count > Batch.TestDevices);
-            TxtRemoteMedia.Text = _media ?? "None selected";
-            var share = RemoteShare();
-            TxtRemoteLogs.Text = share != null ? $"Reported to {share}"
-                : ResultsKind == KindFolder ? $"Collected in {ResultsRoot} when the device has finished" : "Collected on this computer when the device has finished";
-            bool other = TxtRemoteUser.Text.Trim().Length > 0;
-            RowRemotePassword.Visibility = Show(other);
-            TxtRemoteOptions.Text = string.Join(" · ", new[]
+
+            ChkRemoteTest.Visibility = Show(multi);
+            RefreshRemoteTargetsView();
+        }
+
+        private void RefreshRemoteTargetsView()
+        {
+            if (LstRemoteTargets == null || BarRemoteFilters == null) return;
+            int total = _remoteTargets.Count;
+            int reachable = _remoteTargets.Count(r => r.Probe?.Reachable == true);
+            int restart = _remoteTargets.Count(r => r.Probe?.PendingRestart == true);
+            int unreachable = _remoteTargets.Count(r => r.Probe != null && !r.Probe.Reachable);
+
+            BtnFilterAll.Content = $"All ({total})";
+            BtnFilterReachable.Content = $"Reachable ({reachable})";
+            BtnFilterRestart.Content = $"Restart Needed ({restart})";
+            BtnFilterUnreachable.Content = $"Unreachable ({unreachable})";
+
+            BarRemoteFilters.Visibility = Show(total > 0);
+            PnlRemoteTable.Visibility = Show(total > 0);
+            BtnRemoveUnreachable.Visibility = Show(unreachable > 0 && !_remoteProbing);
+            BtnViewFullList.Visibility = Show(total > Math.Min(5, ConfiguredRemoteListRows()));
+
+            bool showPilotCol = total > 1;
+            TxtColPilot.Visibility = showPilotCol ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var row in _remoteTargets)
             {
-                other ? "Connect as " + TxtRemoteUser.Text.Trim() : "Your account",
-                ChkRemoteSkip.IsChecked == true ? "checks skipped" : ChkRemoteIgnore.IsChecked == true ? "some failed checks ignored" : "all checks",
-                ChkRemoteNoRestart.IsChecked == true ? "no restart" : computers.Count > 1 ? "restart when no user is signed in" : "restart when ready",
-            });
+                row.ShowPilotColumn = Show(showPilotCol);
+                row.IsPilot = _manualPilots.Contains(row.Computer);
+            }
+
+            var filtered = _remoteTargets.Where(r =>
+            {
+                if (BtnFilterReachable.IsChecked == true) return r.Probe?.Reachable == true;
+                if (BtnFilterRestart.IsChecked == true) return r.Probe?.PendingRestart == true;
+                if (BtnFilterUnreachable.IsChecked == true) return r.Probe != null && !r.Probe.Reachable;
+                return true;
+            }).ToList();
+
+            LstRemoteTargets.ItemsSource = filtered;
+            ApplyRemoteListHeights();
         }
 
         /// <summary>The share the device reports to itself: the one Results reads, else the one its build names; null when its results are collected here.</summary>
         private string RemoteShare()
         {
             if (ResultsKind == KindShare) return ResultsRoot;
-            if (!string.IsNullOrEmpty(_settings.ResultsFolder) || _media == null) return null;
-            if (_namedShareFor != _media)
+            var media = _remoteForUpdates ? EsuRemoteSource() : _media;
+            if (!string.IsNullOrEmpty(_settings.ResultsFolder) || media == null) return null;
+            if (_namedShareFor != media)
             {
-                _namedShareFor = _media;
-                var named = ReadShared<MediaManifest>(MediaAccess.Beside(_media, PackageIndex.ManifestSuffix))?.ResultShare;
+                _namedShareFor = media;
+                var named = ReadShared<MediaManifest>(MediaAccess.Beside(media, PackageIndex.ManifestSuffix))?.ResultShare;
                 _namedShare = RemoteRun.IsShare(named) && !RemoteRun.IsOtherOperatorShare(named, Environment.MachineName, Paths.RunningExe) ? named : null;
             }
             return _namedShare;
@@ -172,20 +520,320 @@ namespace WindowsUpgradeTool.Gui
 
         private void TxtRemoteName_TextChanged(object sender, TextChangedEventArgs e) => RefreshRemote();
 
+        private void TxtRemoteName_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            BtnRemoteAdd_Click(null, null);
+            e.Handled = true;
+        }
+
         private void RemoteOptions_Changed(object sender, TextChangedEventArgs e) => RefreshRemote();
 
         private void RemoteOptions_Clicked(object sender, RoutedEventArgs e) => RefreshRemote();
 
-        private void TglRemoteOptions_Changed(object sender, RoutedEventArgs e)
+        private void BtnRemoteAdd_Click(object sender, RoutedEventArgs e)
         {
-            bool open = TglRemoteOptions.IsChecked == true;
-            PnlRemoteOptions.Visibility = Show(open);
-            TglRemoteOptions.Content = open ? "Hide" : "Edit";
+            var raw = TxtRemoteName.Text;
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            var parsed = RemoteRun.Computers(raw);
+            int added = AddRemoteComputers(parsed, out int skipped);
+            TxtRemoteName.Clear();
+            RefreshRemote();
+            if (added == 0 && skipped > 0)
+                Problem("No valid computer names added", "Enter a valid hostname, FQDN, IPv4 address, or comma/newline-separated list.");
+        }
+
+        private async void BtnRemoteImportCsv_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Import Computers",
+                Filter = "CSV and text files (*.csv;*.txt)|*.csv;*.txt|All files (*.*)|*.*",
+                CheckFileExists = true,
+                InitialDirectory = ExeDir,
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            List<string> computers;
+            try
+            {
+                computers = ParseCsvComputers(dialog.FileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Problem("Couldn't read the file", ex.Message);
+                return;
+            }
+            int added = AddRemoteComputers(computers, out _);
+            RefreshRemote();
+            if (added == 0)
+            {
+                Problem("No new computers found", "The file didn't contain any new valid hostnames.");
+                return;
+            }
+            if (!_settings.NoRemoteAutoCheckCsv)
+                await RunRemoteConnectivityCheckAsync();
+        }
+
+        internal static List<string> ParseCsvComputers(string path)
+        {
+            var lines = File.ReadAllLines(path)
+                .Select(l => l.Trim())
+                .Where(l => l.Length > 0 && !l.StartsWith("#", StringComparison.Ordinal))
+                .ToList();
+            if (lines.Count == 0) return new List<string>();
+
+            var headerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "computer", "hostname", "computername", "device", "devicename", "name", "fqdn", "machine", "server", "host",
+            };
+            var firstFields = SplitCsvLine(lines[0]);
+            int col = -1;
+            for (int i = 0; i < firstFields.Count; i++)
+            {
+                if (headerNames.Contains(firstFields[i].Trim()))
+                {
+                    col = i;
+                    break;
+                }
+            }
+            var found = new List<string>();
+            if (col >= 0)
+            {
+                foreach (var line in lines.Skip(1))
+                {
+                    var fields = SplitCsvLine(line);
+                    if (col < fields.Count)
+                    {
+                        var clean = RemoteRun.Computer(fields[col]);
+                        if (clean != null) found.Add(clean);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var line in lines)
+                {
+                    foreach (var item in RemoteRun.Computers(line))
+                    {
+                        var clean = RemoteRun.Computer(item);
+                        if (clean != null) found.Add(clean);
+                    }
+                }
+            }
+            return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static List<string> SplitCsvLine(string line)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrEmpty(line)) return result;
+            var current = new System.Text.StringBuilder();
+            bool inQuotes = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (c == '"')
+                {
+                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                    {
+                        current.Append('"');
+                        i++;
+                    }
+                    else inQuotes = !inQuotes;
+                }
+                else if (!inQuotes && (c == ',' || c == ';' || c == '\t'))
+                {
+                    result.Add(current.ToString().Trim());
+                    current.Clear();
+                }
+                else current.Append(c);
+            }
+            result.Add(current.ToString().Trim());
+            return result;
+        }
+
+        private async void BtnRemoteCheckConn_Click(object sender, RoutedEventArgs e) =>
+            await RunRemoteConnectivityCheckAsync();
+
+        private async Task RunRemoteConnectivityCheckAsync()
+        {
+            if (_remoteProbing || _remoteTargets.Count == 0) return;
+            var user = EffectiveRemoteUser();
+            var password = user != null ? PwdRemote.Password : null;
+            if (user != null && string.IsNullOrEmpty(password))
+            {
+                Problem("Enter the password", $"Enter the password for {user} under Credentials before checking connectivity.");
+                PwdRemote.Focus();
+                return;
+            }
+            int gen = ++_remoteProbeGen;
+            _remoteProbing = true;
+            var snapshot = _remoteTargets.ToList();
+            foreach (var row in snapshot)
+            {
+                row.StatusGlyph = Glyph("GlyphRunning");
+                row.OsAndStatus = "Checking…";
+                row.Detail = "";
+                row.DetailBrush = (Brush)FindResource("Secondary");
+            }
+            RefreshRemote();
+
+            bool sawAccessDenied = false;
+            var log = QuietLog();
+            try
+            {
+                using (var gate = new SemaphoreSlim(8))
+                {
+                    var tasks = snapshot.Select(row => Task.Run(async () =>
+                    {
+                        await gate.WaitAsync();
+                        try
+                        {
+                            var probe = RemoteFlow.ProbeDevice(row.Computer, user, password, log);
+                            if (probe.AccessDenied) sawAccessDenied = true;
+                            await Dispatcher.BeginInvoke((Action)(() =>
+                            {
+                                if (gen != _remoteProbeGen) return;
+                                ApplyRemoteProbe(row, probe);
+                                RefreshRemoteTargetsView();
+                            }));
+                        }
+                        finally
+                        {
+                            gate.Release();
+                        }
+                    })).ToList();
+                    await Task.WhenAll(tasks);
+                }
+            }
+            finally
+            {
+                if (gen == _remoteProbeGen)
+                {
+                    _remoteProbing = false;
+                    _remoteProbeUtc = DateTime.UtcNow;
+                    if (sawAccessDenied && user != null && !_settings.NoRemoteClearBadPassword)
+                        _passwords.TryRemove(user, out _);
+                    RefreshRemote();
+                }
+            }
+        }
+
+        private void BtnRemoteClear_Click(object sender, RoutedEventArgs e)
+        {
+            _remoteProbeGen++;
+            _remoteProbing = false;
+            _remoteTargets.Clear();
+            _manualPilots.Clear();
+            _remoteProbeUtc = null;
+            BtnFilterAll.IsChecked = true;
+            RefreshRemote();
+        }
+
+        private void BtnRemoteRemoveRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.Tag is string computer)) return;
+            _remoteTargets.RemoveAll(r => Same(r.Computer, computer));
+            _manualPilots.Remove(computer);
+            RefreshRemote();
+        }
+
+        private void BtnRemoveUnreachable_Click(object sender, RoutedEventArgs e)
+        {
+            var removed = _remoteTargets.Where(r => r.Probe != null && !r.Probe.Reachable).Select(r => r.Computer).ToList();
+            _remoteTargets.RemoveAll(r => r.Probe != null && !r.Probe.Reachable);
+            foreach (var pc in removed) _manualPilots.Remove(pc);
+            if (BtnFilterUnreachable.IsChecked == true) BtnFilterAll.IsChecked = true;
+            RefreshRemote();
+        }
+
+        private void RemoteFilter_Checked(object sender, RoutedEventArgs e)
+        {
+            if (IsLoaded) RefreshRemoteTargetsView();
+        }
+
+        private void ChkRemotePilot_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is CheckBox cb) || !(cb.DataContext is RemoteTargetRow row)) return;
+            bool checkedNow = cb.IsChecked == true;
+            row.IsPilot = checkedNow;
+            if (checkedNow)
+            {
+                _manualPilots.Add(row.Computer);
+                if (ChkRemoteTest.IsChecked != true) ChkRemoteTest.IsChecked = true;
+            }
+            else _manualPilots.Remove(row.Computer);
+            RefreshRemote();
+        }
+
+        private void BtnResetPilot_Click(object sender, RoutedEventArgs e)
+        {
+            _manualPilots.Clear();
+            RefreshRemote();
+        }
+
+        private void BtnViewFullList_Click(object sender, RoutedEventArgs e)
+        {
+            int reachable = _remoteTargets.Count(r => r.Probe?.Reachable == true);
+            int restart = _remoteTargets.Count(r => r.Probe?.PendingRestart == true);
+            int unreachable = _remoteTargets.Count(r => r.Probe != null && !r.Probe.Reachable);
+            int uncheckedCount = _remoteTargets.Count(r => r.Probe == null);
+            var summary = string.Join(" · ", new[]
+            {
+                $"{_remoteTargets.Count} total",
+                reachable > 0 ? $"{reachable} reachable" : null,
+                restart > 0 ? $"{restart} restart needed" : null,
+                unreachable > 0 ? $"{unreachable} unreachable" : null,
+                uncheckedCount > 0 ? $"{uncheckedCount} not checked" : null,
+            }.Where(s => s != null));
+
+            var body = BuildFullTargetListBody(_remoteTargets.Select(r =>
+                new KeyValuePair<string, string>(r.Computer, string.IsNullOrEmpty(r.Detail) ? r.OsAndStatus : $"{r.OsAndStatus} · {r.Detail}")));
+            bool remove = unreachable > 0
+                ? SheetWindow.Ask(this, $"Target List ({_remoteTargets.Count} devices)", summary,
+                    $"Remove {unreachable} Unreachable", SheetRole.Destructive, body: body, cancel: "Close")
+                : !SheetWindow.Ask(this, $"Target List ({_remoteTargets.Count} devices)", summary,
+                    "Close", body: body, cancel: null);
+            if (unreachable > 0 && remove) BtnRemoveUnreachable_Click(null, null);
+        }
+
+        private UIElement BuildFullTargetListBody(IEnumerable<KeyValuePair<string, string>> rows)
+        {
+            var stack = new StackPanel();
+            int index = 0;
+            foreach (var item in rows)
+            {
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+                grid.Children.Add(new TextBlock { Text = item.Key, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                var status = new TextBlock { Text = item.Value, Style = StyleOf("Sub"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 0, 0) };
+                Grid.SetColumn(status, 1);
+                grid.Children.Add(status);
+                stack.Children.Add(SheetWindow.Row(grid, index++ == 0));
+            }
+            return new ScrollViewer
+            {
+                MaxHeight = 420,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = SheetWindow.Group(stack),
+            };
         }
 
         private void BtnRemote_Click(object sender, RoutedEventArgs e)
         {
-            var computers = RemoteRun.Computers(TxtRemoteName.Text);
+            if (_remoteTargets.Count == 0 && !string.IsNullOrWhiteSpace(TxtRemoteName.Text))
+            {
+                AddRemoteComputers(RemoteRun.Computers(TxtRemoteName.Text), out _);
+                TxtRemoteName.Clear();
+                RefreshRemote();
+            }
+            var computers = ActiveRemoteComputers();
+            if (computers.Count == 0)
+            {
+                Problem("Add a computer first", "Type a hostname or import a CSV of computers.");
+                return;
+            }
             var action = RemoteActionFor(computers);
             if (action == RemoteAction.Restart)
             {
@@ -197,67 +845,135 @@ namespace WindowsUpgradeTool.Gui
                 Follow(computers[0]);
                 return;
             }
-            var user = Optional(TxtRemoteUser.Text);
-            var share = RemoteShare();
-            var run = new Options
+            var user = EffectiveRemoteUser();
+            var password = user != null ? PwdRemote.Password : null;
+            if (user != null && string.IsNullOrEmpty(password))
             {
-                Command = Command.Upgrade,
-                Computer = string.Join(",", computers),
-                AllAtOnce = computers.Count > 1 && !(computers.Count > Batch.TestDevices && ChkRemoteTest.IsChecked == true),
-                Iso = _media,
-                Target = _win11 ? Target.Win11 : Target.Win10,
-                ProKey = Optional(PwdRemoteKey.Password),
-                SkipChecks = ChkRemoteSkip.IsChecked == true,
-                IgnoreFailedChecks = ChkRemoteIgnore.IsChecked == true,
-                NoRestart = ChkRemoteNoRestart.IsChecked == true,
-                ResultShare = share ?? ResultsRoot,
-                // A build beside the tool may name a share other than the one this device's build names.
-                ResultsCopyTo = share != null && ResultsKind != KindShare ? ResultsRoot : null,
-                RemoteUser = user,
-                RemotePassword = user != null ? PwdRemote.Password : null,
-                // Not /Yes: the device runs unattended anyway (DeviceArgs), and here the operator is asked about its restart.
-            };
-            var problem = _media == null ? "Select the installation media first."
-                : user != null && PwdRemote.Password.Length == 0 ? $"Enter the password for {user} under Options." : CommandLine.Validate(run);
+                Problem("Enter the password", $"Enter the password for {user} under Credentials.");
+                PwdRemote.Focus();
+                return;
+            }
+            var share = RemoteShare();
+            bool several = computers.Count > 1;
+            bool usePilot = several && ChkRemoteTest.IsChecked == true;
+            var manualPilot = usePilot && _manualPilots.Count > 0
+                ? _manualPilots.Where(p => computers.Any(c => Same(c, p))).ToList()
+                : null;
+            int pilotCount = usePilot ? _settings.EffectivePilotCount : 0;
+
+            Options run;
+            if (_remoteForUpdates)
+            {
+                var esuSource = EsuRemoteSource();
+                if (_settings.EsuBuildOnly && esuSource == null)
+                {
+                    Problem("Choose a Windows 10 build first", "Switch to Latest from Microsoft on the Updates page, or choose a Windows 10 build ISO.");
+                    return;
+                }
+                run = new Options
+                {
+                    Command = Command.Esu,
+                    Computer = string.Join(",", computers),
+                    AllAtOnce = several && !usePilot,
+                    Iso = esuSource,
+                    NoCatalog = _settings.EsuBuildOnly,
+                    NoDotNet = _settings.EsuNoDotNet,
+                    NoRestart = ChkRemoteNoRestart.IsChecked == true,
+                    ResultShare = share ?? ResultsRoot,
+                    ResultsCopyTo = share != null && ResultsKind != KindShare ? ResultsRoot : null,
+                    RemoteUser = user,
+                    RemotePassword = password,
+                };
+            }
+            else
+            {
+                if (_media == null)
+                {
+                    Problem("The upgrade can't start yet", "Select the installation media first.");
+                    return;
+                }
+                run = new Options
+                {
+                    Command = Command.Upgrade,
+                    Computer = string.Join(",", computers),
+                    AllAtOnce = several && !usePilot,
+                    Iso = _media,
+                    Target = _win11 ? Target.Win11 : Target.Win10,
+                    ProKey = Optional(PwdRemoteKey.Password),
+                    SkipChecks = ChkRemoteSkip.IsChecked == true,
+                    IgnoreFailedChecks = ChkRemoteIgnore.IsChecked == true,
+                    NoRestart = ChkRemoteNoRestart.IsChecked == true,
+                    ResultShare = share ?? ResultsRoot,
+                    ResultsCopyTo = share != null && ResultsKind != KindShare ? ResultsRoot : null,
+                    RemoteUser = user,
+                    RemotePassword = password,
+                };
+            }
+
+            var problem = CommandLine.Validate(run);
             if (problem != null)
             {
-                Problem("The upgrade can't start yet", problem);
+                Problem(_remoteForUpdates ? "The update can't start yet" : "The upgrade can't start yet", problem);
                 return;
             }
-            bool several = computers.Count > 1;
-            int batches = RemoteRun.BatchCount(computers.Count);
             if (several && _batch?.Read(b => !b.Ended) == true)
             {
-                Problem("Devices are still being upgraded", "Wait until the upgrades below have started, or stop them first.");
+                Problem("A batch is already running", "Wait until the runs below have started, or stop them first.");
                 return;
             }
-            if (!SheetWindow.Ask(this, several ? $"Upgrade {computers.Count} devices to Windows {TargetName}?" : $"Upgrade {computers[0]} to Windows {TargetName}?",
-                    "Apps, files and settings are kept. " + RestartWords.UpgradeTakes, "Upgrade",
+
+            int batches = RemoteRun.BatchCount(computers.Count);
+            string targetLabel = _win11 ? "Windows 11" : "Windows 10";
+            string title = _remoteForUpdates
+                ? (several ? $"Update {computers.Count} devices?" : $"Update {computers[0]}?")
+                : (several ? $"Upgrade {computers.Count} devices to {targetLabel}?" : $"Upgrade {computers[0]} to {targetLabel}?");
+            string message = _remoteForUpdates
+                ? "Installs ESU (if needed) and updates unattended."
+                : "Apps, files and settings are kept. " + RestartWords.UpgradeTakes;
+            string orderText = !several ? null
+                : manualPilot != null && manualPilot.Count > 0 ? $"Manual pilot: {manualPilot.Count} device{(manualPilot.Count == 1 ? "" : "s")} first ({string.Join(", ", manualPilot.Take(5))}{(manualPilot.Count > 5 ? "…" : "")})."
+                : usePilot && computers.Count > pilotCount ? $"Pilot wave: {pilotCount} device{(pilotCount == 1 ? "" : "s")} first, then the rest."
+                : $"All, up to {(!RemoteFlow.NeedsIso(run) || RemoteRun.IsShare(run.Iso) ? Batch.CopiesFromShare : Batch.CopiesFromHere)} at a time.";
+
+            string optionsSummary = string.Join(" · ", new[]
+            {
+                user != null ? "Connect as " + user : "Current account",
+                _remoteForUpdates ? null : (ChkRemoteSkip.IsChecked == true ? "checks skipped" : ChkRemoteIgnore.IsChecked == true ? "some failed checks ignored" : "all checks"),
+                ChkRemoteNoRestart.IsChecked == true ? "no restart" : several ? "restart when no user is signed in" : "restart when ready",
+            }.Where(s => s != null));
+
+            if (!SheetWindow.Ask(this, title, message, _remoteForUpdates ? "Update" : "Upgrade",
                     body: SheetWindow.Facts(new[]
                     {
                         new KeyValuePair<string, string>("Devices", !several ? null : string.Join(", ", computers.Take(10)) + (computers.Count > 10 ? $" and {computers.Count - 10} more" : "")),
                         new KeyValuePair<string, string>("Batches", computers.Count <= Batch.MaxDevices ? null
-                            : $"{batches} batches of up to {Batch.MaxDevices} ({computers.Count} devices total); each batch starts automatically after the previous one"),
-                        new KeyValuePair<string, string>("Order", !several ? null : run.AllAtOnce
-                            ? $"All, up to {(RemoteRun.IsShare(_media) ? Batch.CopiesFromShare : Batch.CopiesFromHere)} copying at a time"
-                            : $"{Batch.TestDevices} devices first, the others when these are ready. After {Batch.MaxFailures} failures, no more are started."),
-                        new KeyValuePair<string, string>("Installation media", _media),
-                        new KeyValuePair<string, string>("Options", TxtRemoteOptions.Text),
+                            : $"{batches} batches of up to {Batch.MaxDevices} ({computers.Count} devices total)"),
+                        new KeyValuePair<string, string>("Order", orderText),
+                        new KeyValuePair<string, string>(_remoteForUpdates ? "Update Source" : "Installation media", TxtRemoteMedia.Text),
+                        new KeyValuePair<string, string>("Options", optionsSummary),
                         new KeyValuePair<string, string>("Results and logs", TxtRemoteLogs.Text),
                     }.Where(f => f.Value != null))))
                 return;
-            if (user != null) _passwords[user] = PwdRemote.Password;
-            if (several) StartBatch(run);
+
+            if (user != null) _passwords[user] = password;
+            if (several) StartBatchRun(run, pilotCount, manualPilot, clearRemoteList: true);
             else Start(run);
         }
 
-        private void StartBatch(Options run)
+        private void StartBatchRun(Options run, int pilotCount, ICollection<string> manualPilot, bool clearRemoteList)
         {
             _batch?.Dispose();
             Fs.EnsureSecureDir(Paths.WorkDir);
-            _batch = new BatchRun(run, new Logger(Path.Combine(Paths.WorkDir, RemoteRun.Folder, "batch.log"), echo: false));
+            _batch = new BatchRun(run, new Logger(Path.Combine(Paths.WorkDir, RemoteRun.Folder, "batch.log"), echo: false), pilotCount, manualPilot);
             _batchSettled = false;
-            TxtRemoteName.Clear();
+            if (clearRemoteList)
+            {
+                _remoteTargets.Clear();
+                _manualPilots.Clear();
+                _remoteProbeUtc = null;
+                TxtRemoteName.Clear();
+                RefreshRemote();
+            }
             _batchTimer.Start();
             BatchTick();
         }
@@ -267,6 +983,7 @@ namespace WindowsUpgradeTool.Gui
         {
             if (_batch == null) return;
             ShowRemoteRuns();
+            SyncBulkBatchProgress();
             bool settled = _batch.Read(b => b.Settled);
             if (settled && !_batchSettled) LoadResults();
             _batchSettled = settled;
@@ -311,8 +1028,8 @@ namespace WindowsUpgradeTool.Gui
 
         /// <summary>What stopping does to each device is said first; true when there's nothing to lose.</summary>
         private bool MayStopBatch(string button) =>
-            _batch == null || _batch.Read(b => b.Ended) || SheetWindow.Ask(this, "Stop the upgrades that haven't started?",
-                "Devices that are waiting, offline or copying the ISO aren't upgraded. Upgrades already running on a device continue there, and their results are collected later.",
+            _batch == null || _batch.Read(b => b.Ended) || SheetWindow.Ask(this, "Stop the runs that haven't started?",
+                "Devices that are waiting, offline or copying the ISO won't start. Runs already executing on a device continue there, and their results are collected later.",
                 button, SheetRole.Destructive, Glyph("GlyphWarning"));
 
         private static string BatchGlyph(BatchState state)
@@ -325,11 +1042,12 @@ namespace WindowsUpgradeTool.Gui
                 case BatchState.Stopped:
                 case BatchState.Blocked: return "GlyphWarning";
                 case BatchState.Failed: return "GlyphProblem";
+                case BatchState.Done: return "GlyphPassed";
                 default: return "GlyphRunning";
             }
         }
 
-        /// <summary>Remote upgrades not finished yet: started from this computer, or reported as in progress by any other.</summary>
+        /// <summary>Remote runs not finished yet: started from this computer, or reported as in progress by any other.</summary>
         private void ShowRemoteRuns()
         {
             var pending = Pending.Read();
@@ -341,21 +1059,18 @@ namespace WindowsUpgradeTool.Gui
                 }).ToList();
             foreach (var device in pending.Devices.Where(d => !rows.Any(r => Same(r.Computer, d.Name ?? d.Computer.Split('.')[0]))))
             {
-                // Upgraded, and only its activation or an update is tried again: it isn't stuck when it's off.
                 var upgraded = _devices.FirstOrDefault(d => d.Status == "Partial" && Same(d.Computer, device.Name ?? device.Computer.Split('.')[0]));
                 bool lost = upgraded == null && pending.Overdue(device.Computer, DateTime.UtcNow);
                 rows.Add(new RemoteRunRow
                 {
                     Computer = device.Computer, Glyph = Glyph(upgraded != null || lost ? "GlyphWarning" : "GlyphRunning"),
-                    Doing = upgraded != null ? "Upgraded. " + upgraded.Detail
+                    Doing = upgraded != null ? StatusText.Label(upgraded.Status, upgraded.Lane) + ". " + upgraded.Detail
                         : lost ? NoContact(device)
                         : device.Account == null || _passwords.ContainsKey(device.Account) ? "Started " + Ago(Utc(device.StartedUtc))
                         : $"Started {Ago(Utc(device.StartedUtc))} as {device.Account}. Follow it to collect its results.",
                 });
             }
-            // A batch's own rows say more than its devices' last reports, until their upgrade only waits for the restart.
             var batch = _batch?.Read(b => b.Devices.Where(d => d.State != BatchState.Ready && d.State != BatchState.Done
-                                                           // Gone on after its restart, and collected since.
                                                            && !(d.Resumes && pending.Find(d.Computer) == null)).Select(d => new RemoteRunRow
             {
                 Computer = d.Computer, Doing = d.Words, Glyph = Glyph(BatchGlyph(d.State)),
@@ -385,7 +1100,7 @@ namespace WindowsUpgradeTool.Gui
             else
             {
                 var log = Path.Combine(Paths.WorkDir, RemoteRun.Folder, row.Computer, "launcher.log");
-                LogWindow.Open(this, "Logs · " + row.Computer, new[] { new KeyValuePair<string, string>("Remote upgrade", log) }, log);
+                LogWindow.Open(this, "Logs · " + row.Computer, new[] { new KeyValuePair<string, string>("Remote run", log) }, log);
             }
         }
 
@@ -398,7 +1113,7 @@ namespace WindowsUpgradeTool.Gui
         private void BtnRemoteWatch_Click(object sender, RoutedEventArgs e)
         {
             var computer = new TextBox { Style = StyleOf("Field"), Width = 260, Text = TxtRemoteName.Text.Trim() };
-            if (!SheetWindow.Ask(this, "Follow a remote upgrade", "Shows the progress from the beginning, including after restarts.", "Follow",
+            if (!SheetWindow.Ask(this, "Follow a remote run", "Shows the progress from the beginning, including after restarts.", "Follow",
                     body: SheetWindow.Group(SheetWindow.Field("Computer", computer, true)),
                     validate: () => RemoteRun.Computer(computer.Text) == null ? "Enter a computer name." : null))
                 return;
@@ -418,13 +1133,13 @@ namespace WindowsUpgradeTool.Gui
             bool forRepairs = tracked && _remoteRestartForRepairs;
             bool resumes = tracked && _remoteRestartResumes;
             var message = forRepairs && !resumes
-                ? "Signed-in users get 2 minutes to save their work. Run the upgrade again after the restart."
+                ? "Signed-in users get 2 minutes to save their work. Run the tool again after the restart."
                 : forRepairs
-                    ? "Signed-in users get 2 minutes to save their work. Its repairs and the upgrade continue automatically after the restart."
-                    : "Signed-in users get 2 minutes to save their work. The upgrade continues automatically after the restart.";
+                    ? "Signed-in users get 2 minutes to save their work. Its repairs and the run continue automatically after the restart."
+                    : "Signed-in users get 2 minutes to save their work. The run continues automatically after the restart.";
             if (!SheetWindow.Ask(this, $"Restart {computer} now?", message, "Restart", glyph: Glyph("GlyphWarning"), cancel: "Not Now"))
                 return;
-            var typed = Optional(TxtRemoteUser.Text);
+            var typed = EffectiveRemoteUser();
             var account = typed ?? (tracked ? _remoteRestartAccount : null) ?? Pending.Read().Find(computer)?.Account;
             var reason = Same(account, typed)
                 ? $"Enter the password for {account}, switch to another account, or use your Windows credentials."
@@ -446,7 +1161,7 @@ namespace WindowsUpgradeTool.Gui
         {
             password = null;
             if (account == null) return true;
-            var typed = Optional(TxtRemoteUser.Text);
+            var typed = EffectiveRemoteUser();
             if (Same(account, typed) && PwdRemote.Password.Length > 0)
             {
                 password = PwdRemote.Password;
@@ -458,9 +1173,7 @@ namespace WindowsUpgradeTool.Gui
                 password = known;
                 return true;
             }
-            var currentUser = string.IsNullOrEmpty(Environment.UserDomainName)
-                ? Environment.UserName
-                : Environment.UserDomainName + "\\" + Environment.UserName;
+            var currentUser = CurrentAccountName();
             var rbWindows = new RadioButton
             {
                 GroupName = "RemoteAuth",
@@ -482,7 +1195,7 @@ namespace WindowsUpgradeTool.Gui
                 Margin = new Thickness(0, 2, 0, 2),
             };
             var userBox = new TextBox { Style = StyleOf("Field"), Width = 260, Text = account };
-            var pwdBox = new PasswordBox { Width = 260 };
+            var pwdBox = new PasswordBox { Style = TryFindResource("SecretField") as Style, Width = 260 };
             void SyncEnabled()
             {
                 bool other = rbOther.IsChecked == true;
@@ -528,14 +1241,14 @@ namespace WindowsUpgradeTool.Gui
         private void Follow(string computer)
         {
             if (_busy) return;
-            var typed = Optional(TxtRemoteUser.Text);
+            var typed = EffectiveRemoteUser();
             var account = typed ?? Pending.Read().Find(computer)?.Account;
             var reason = Same(account, typed)
                 ? $"Enter the password for {account}, switch to another account, or use your Windows credentials."
                 : $"The last connection used {account}. Enter its password, switch to another account, or use your Windows credentials.";
             if (!TryGetRemoteCredentials(computer, ref account, reason, out var password))
                 return;
-            if (string.IsNullOrWhiteSpace(TxtRemoteName.Text)) TxtRemoteName.Text = computer;
+            if (_remoteTargets.Count == 0 && string.IsNullOrWhiteSpace(TxtRemoteName.Text)) TxtRemoteName.Text = computer;
             Start(new Options
             {
                 Command = Command.Remote, WatchRemote = true, Computer = computer, ResultShare = ResultsRoot,

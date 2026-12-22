@@ -13,6 +13,7 @@ namespace WindowsUpgradeTool.Platform
         public static string Rollback => Path.Combine(WorkDir, "Rollback");
         public static string Packages => Path.Combine(WorkDir, "Packages");
         public static string MediaCache => Path.Combine(WorkDir, "Media");
+        public static string EsuDownload => Path.Combine(WorkDir, "EsuDownload");
         public static string State => Path.Combine(WorkDir, "state.json");
         /// <summary>The run a restart interrupted (ResumePlan).</summary>
         public static string Resume => Path.Combine(WorkDir, "resume.json");

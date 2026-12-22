@@ -55,6 +55,7 @@ namespace WindowsUpgradeTool.Gui
             _mediaWin10 = IsoFor(ExeDir, win11: false, builtOnly: true) ?? Existing(_settings.Media) ?? IsoFor(ExeDir, win11: false);
             _mediaWin11 = IsoFor(ExeDir, win11: true, builtOnly: true) ?? Existing(_settings.MediaWin11) ?? IsoFor(ExeDir, win11: true);
             ((KitTarget ?? _settings.Target) == "Win11" ? SegWin11 : SegWin10).IsChecked = true;
+            _restartWhenReady = !_settings.NoRestartWhenReady;
             PwdProKey.PasswordChanged += (s, e) => Inputs_Changed();
             _restartTimer.Tick += RestartTick;
             SetDrivers(null);
@@ -101,6 +102,7 @@ namespace WindowsUpgradeTool.Gui
                 var version = string.IsNullOrWhiteSpace(release) ? "" : " " + release;
                 _deviceWindows = $"{windows} {EditionName(edition)}{version} (OS build {_deviceBuild}.{ubr})";
                 TxtDeviceOs.Text = $"{_deviceWindows} · {arch} · {language.DisplayName}";
+                TxtSysInfoOs.Text = _deviceWindows;
                 TxtFree.Text = " · " + Text.Gb(new DriveInfo(Paths.SystemDriveRoot).AvailableFreeSpace) + " free on C:";
                 // Home always takes the ISO lane, as Pro.
                 _needsProKey = Routing.Classify(edition) == Family.Home;
@@ -291,10 +293,8 @@ namespace WindowsUpgradeTool.Gui
             else
             {
                 title = _win11 ? "Windows 11" : esu ? "Windows 10 22H2 with Extended Security Updates" : "Windows 10 22H2";
-                text = (_win11 ? "Apps, files and settings stay; Windows is activated and gets its newest update afterwards."
-                           : esu ? "Apps, files and settings stay; ESU is activated and the newest updates install afterwards."
-                           : "Apps, files and settings stay; the newest public updates install afterwards.")
-                       + (skip ? " Upgrade Now skips the tool’s checks." : known && _checks.Count > 0 ? " Checked: ready to upgrade." : " Upgrade Now reuses a current passing check or runs a new one.");
+                text = "Repair or In-Place Upgrade preserving apps, files, and settings."
+                       + (skip ? " Upgrade Now skips the tool’s checks." : known && _checks.Count > 0 ? " Checked: ready to upgrade." : "");
             }
             TxtHeroTitle.Text = title;
             TxtHeroText.Text = text;
@@ -312,6 +312,7 @@ namespace WindowsUpgradeTool.Gui
             bool before = !restart && !_restarting && !AlreadyThere;
             BtnOpenEsu.Visibility = Show(!restart && !_restarting && AlreadyThere && !_win11);
             BtnChooseMedia.Visibility = Show(before && _media == null);
+            BtnUpgrade.Content = $"Upgrade to Windows {TargetName}…";
             BtnUpgrade.Visibility = Show(before && _media != null && (other.Count > 0 || firmware == PrereqFix.None));
             BtnUpgrade.IsEnabled = !_busy && other.Count == 0;
             BtnPrepare.Visibility = Show(before && _media != null && other.Count == 0 && firmware != PrereqFix.None);
@@ -363,9 +364,11 @@ namespace WindowsUpgradeTool.Gui
         private void BtnPrepare_Click(object sender, RoutedEventArgs e) =>
             PrepareWin11(Win11Fixes((_checks ?? new List<CheckResult>()).Where(c => c.Severity == Severity.Stop)));
 
+        private static bool IsLocalDeviceCommand(Command c) =>
+            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.Repair || c == Command.PrepareWin11;
+
         private static bool IsDeviceCommand(Command c) =>
-            c == Command.Check || c == Command.Scan || c == Command.Upgrade || c == Command.Cleanup || c == Command.Repair || c == Command.PrepareWin11
-            || c == Command.Remote;
+            IsLocalDeviceCommand(c) || c == Command.Remote || c == Command.RemoteRestart;
 
         /// <summary>
         /// The main card returns. A check, scan, upgrade or firmware change that ended as expected says so there and in
@@ -375,7 +378,7 @@ namespace WindowsUpgradeTool.Gui
         {
             HeroDevice.Visibility = PnlRemote.Visibility = Visibility.Visible;
             PnlDeviceSteps.Visibility = PnlRemoteSteps.Visibility = Visibility.Collapsed;
-            if (command == Command.Remote)
+            if (command == Command.Remote || command == Command.RemoteRestart)
             {
                 if (Flows.RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(Flows.RemoteFlow.Computer))
                 {
@@ -419,7 +422,7 @@ namespace WindowsUpgradeTool.Gui
                             || ((exitCode == Core.ExitCode.Ok || exitCode == Core.ExitCode.RestartRequired) && _lastProblem == null && upgradeShown);
             // The countdown keeps the card: it says when the device restarts.
             // A run on another device keeps its card: nothing on this page says how it went.
-            if (expected && command != Command.Cleanup && command != Command.Remote && !_restartTimer.IsEnabled) SetRunCard(false);
+            if (expected && command != Command.Cleanup && command != Command.Remote && command != Command.RemoteRestart && !_restartTimer.IsEnabled) SetRunCard(false);
             RenderHero();
         }
 
@@ -539,7 +542,7 @@ namespace WindowsUpgradeTool.Gui
             _checkedUtc = DateTime.UtcNow;
             _checksStale = false;
             var all = _checks ?? new List<CheckResult>();
-            LstIssues.ItemsSource = all.Where(c => c.Severity == Severity.Stop).Concat(all.Where(c => c.Severity == Severity.Warn))
+            var issues = all.Where(c => c.Severity == Severity.Stop).Concat(all.Where(c => c.Severity == Severity.Warn))
                 .Select(c => CheckWords.For(c)).Select(c => new IssueRow
                 {
                     Glyph = Glyph(c.Severity == Severity.Stop ? "GlyphProblem" : "GlyphWarning"),
@@ -548,17 +551,35 @@ namespace WindowsUpgradeTool.Gui
                     Detail = c.Detail,
                     Fix = CheckFixes.For(c),
                 }).ToList();
-            var passed = all.Where(c => c.Severity == Severity.Pass || c.Severity == Severity.Info).ToList();
-            LstPassed.ItemsSource = passed.Select(c => CheckWords.For(c)).Select(c => new IssueRow
+            LstIssues.ItemsSource = issues;
+            var infoNotes = all.Where(c => c.Severity == Severity.Info).Select(c => CheckWords.For(c)).Select(c => new IssueRow
             {
-                Glyph = Glyph(c.Severity == Severity.Info ? "GlyphInfo" : "GlyphPassed"),
-                GlyphName = c.Severity == Severity.Info ? "Information" : "Passed",
+                Glyph = Glyph("GlyphInfo"),
+                GlyphName = "Information",
                 Title = c.Title,
                 Detail = c.Detail,
             }).ToList();
-            TxtPassed.Text = $"{passed.Count} check{(passed.Count == 1 ? "" : "s")} passed";
+            LstInfoNotes.ItemsSource = infoNotes;
+            LstInfoNotes.Visibility = Show(infoNotes.Count > 0);
+            var passed = all.Where(c => c.Severity == Severity.Pass).Select(c => CheckWords.For(c)).Select(c => new IssueRow
+            {
+                Glyph = Glyph("GlyphPassed"),
+                GlyphName = "Passed",
+                Title = c.Title,
+                Detail = c.Detail,
+            }).ToList();
+            LstPassed.ItemsSource = passed;
+            TxtPassedHeader.Text = $"Passed Checks ({passed.Count})";
+            TxtPassed.Text = "Hardware and Compatibility checks passed";
             RowPassed.Visibility = Show(passed.Count > 0);
+            TxtActionRequiredHeader.Text = issues.Count > 0 ? $"Action Required ({issues.Count})" : "Action Required";
             RowDrivers.Visibility = Show(all.Any(c => c.Id == "encryption") || _reflectDrivers != null);
+            bool showAction = _checks == null || issues.Count > 0
+                || RowDrivers.Visibility == Visibility.Visible
+                || RowScan.Visibility == Visibility.Visible
+                || RowWarningsScan.Visibility == Visibility.Visible;
+            SecActionRequired.Visibility = Show(showAction);
+            SyncResultsPathDisplays();
             RenderSummary();
         }
 
@@ -570,13 +591,16 @@ namespace WindowsUpgradeTool.Gui
                 TxtSummary.Text = "Not checked yet";
                 TxtSummarySub.Text = "Check Device runs the readiness checks now. A successful result can be reused for the upgrade.";
                 BtnCheckOnly.Content = "Check Device";
+                BtnCheckPassed.Content = "Check Device";
+                SecActionRequired.Visibility = Visibility.Visible;
+                TxtActionRequiredHeader.Text = "Action Required";
                 UpdateGate();
                 return;
             }
             int stops = _checks.Count(c => c.Severity == Severity.Stop);
             int warns = _checks.Count(c => c.Severity == Severity.Warn);
-            int passed = _checks.Count - stops - warns;
-            SetGlyph(ImgSummary, stops > 0 ? "GlyphAction" : "GlyphPassed");
+            int passed = _checks.Count(c => c.Severity == Severity.Pass);
+            SetGlyph(ImgSummary, stops > 0 ? "GlyphAction" : warns > 0 ? "GlyphWarning" : "GlyphPassed");
             TxtSummary.Text = _checksStale ? "Previous readiness check" : stops > 0 ? $"Fix {stops} problem{(stops == 1 ? "" : "s")} before upgrading"
                 : warns > 0 ? $"Ready to upgrade, with {warns} warning{(warns == 1 ? "" : "s")}" : "Ready to upgrade";
             TxtSummarySub.Text = string.Join(" · ", new[]
@@ -586,7 +610,15 @@ namespace WindowsUpgradeTool.Gui
                 $"{passed} check{(passed == 1 ? "" : "s")} passed",
                 "checked " + Ago(_checkedUtc),
             }.Where(p => p != null));
-            BtnCheckOnly.Content = FailedChecks() != null ? "Check Failed Again" : "Check Again";
+            BtnCheckOnly.Content = FailedChecks() != null ? "Check Failed Again" : "Re-run Checks";
+            BtnCheckPassed.Content = "Re-run Checks";
+            int issueCount = stops + warns;
+            TxtActionRequiredHeader.Text = issueCount > 0 ? $"Action Required ({issueCount})" : "Action Required";
+            bool showAction = issueCount > 0
+                || RowDrivers.Visibility == Visibility.Visible
+                || RowScan.Visibility == Visibility.Visible
+                || RowWarningsScan.Visibility == Visibility.Visible;
+            SecActionRequired.Visibility = Show(showAction);
             UpdateGate();
         }
 
@@ -636,9 +668,11 @@ namespace WindowsUpgradeTool.Gui
                 : scan == null ? "Not run yet · takes about 20 minutes and changes nothing"
                 : $"{scan.Replace("Passed: ", "").Replace("Failed: ", "")} · last run {Ago(Utc(readiness.ScanUtc))} · takes about 20 minutes";
             BtnScan.IsEnabled = hasScan && setupLane;
-            RowWarningsScan.Visibility = Show(hasScan && setupLane && scan != null && !scan.StartsWith("Passed", StringComparison.Ordinal) && StoppedByWarnings(scan));
+            bool statusWarnShown = PnlStatus.Visibility == Visibility.Visible && RowWarningsStatus.Visibility == Visibility.Visible;
+            RowWarningsScan.Visibility = Show(hasScan && setupLane && scan != null && !scan.StartsWith("Passed", StringComparison.Ordinal) && StoppedByWarnings(scan) && !statusWarnShown);
             // Only where a scan applies: Windows 10 to Windows 11.
             RowScan.Visibility = Show(hasScan);
+            RenderSummary();
         }
 
         private void RefreshReadiness(Command command, int exitCode)
@@ -804,7 +838,8 @@ namespace WindowsUpgradeTool.Gui
                 Resumed = launch?.Resumed == true,
                 Confirmed = launch?.Confirmed == true,
                 HoldRestart = launch?.HoldRestart == true,
-                ResultShare = launch?.Resumed == true ? launch.ResultShare : null,
+                ResultShare = launch?.ResultShare,
+                NoResultShare = launch?.NoResultShare ?? false,
             });
         }
 
@@ -970,10 +1005,10 @@ namespace WindowsUpgradeTool.Gui
             disclosure.Checked += (s, e) => technical.Visibility = Visibility.Visible;
             disclosure.Unchecked += (s, e) => technical.Visibility = Visibility.Collapsed;
 
-            var restart = new CheckBox { Content = "Restart automatically when Setup is ready", IsChecked = _restartWhenReady, Margin = new Thickness(2, 14, 0, 0) };
+            var restart = new CheckBox { Content = "Restart automatically when Setup is ready", IsChecked = !_settings.NoRestartWhenReady, Margin = new Thickness(2, 14, 0, 0) };
             var warning = SheetWindow.Note("Save open work: the device restarts automatically.");
             warning.Margin = new Thickness(22, 4, 0, 0);
-            warning.Visibility = Show(_restartWhenReady);
+            warning.Visibility = Show(restart.IsChecked == true);
             restart.Checked += (s, e) => warning.Visibility = Visibility.Visible;
             restart.Unchecked += (s, e) => warning.Visibility = Visibility.Collapsed;
 

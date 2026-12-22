@@ -14,7 +14,7 @@ using WindowsUpgradeTool.Platform;
 
 namespace WindowsUpgradeTool.Gui
 {
-    /// <summary>Settings (branding, with a preview; the update check) and About (always MEM.Zone's; the tool's own update).</summary>
+    /// <summary>Settings (General, Updates & Upgrades, Remote, Branding) and About (always MEM.Zone's; the tool's own update).</summary>
     internal partial class MainWindow
     {
         private static readonly string[][] Swatches =
@@ -25,7 +25,10 @@ namespace WindowsUpgradeTool.Gui
 
         private string _brandLogo, _brandIcon;
         private bool _fillingBrand;
+        private bool _fillingSettings;
         private UpdateManifest _release;
+        private string _updateGlyph = "GlyphInfo", _updateTitle = "Not checked yet", _updateDetail;
+        private bool _updateChecking, _updateUnavailable;
 
         private void InitSettings()
         {
@@ -38,16 +41,55 @@ namespace WindowsUpgradeTool.Gui
                 PnlSwatches.Children.Add(button);
             }
             TxtAboutVersion.Text = $"by MEM.Zone · version {Program.Version}";
-            ChkAutoUpdate.IsChecked = !_settings.NoUpdateCheck;
+            TxtSetUpdateVer.Text = "v" + Program.Version;
+            _fillingSettings = true;
+            SelectSettingsPane(_settings.SettingsPane);
+            _fillingSettings = false;
             ShowChanges();
             ApplyBranding();
-            ShowUpdate("GlyphInfo", "Not checked yet", $"Installed version: {Program.Version}");
             var refusal = Updater.Refusal();
             if (refusal != null)
             {
+                _updateUnavailable = true;
                 ShowUpdate("GlyphInfo", "Updates aren't available here", refusal);
-                BtnUpdateCheck.Visibility = Visibility.Collapsed;
             }
+            else
+            {
+                ShowUpdate("GlyphInfo", "Not checked yet", $"Installed version: {Program.Version}");
+            }
+        }
+
+        private void SelectSettingsPane(string pane)
+        {
+            switch (pane)
+            {
+                case "UpdatesUpgrades": SegSetUpdates.IsChecked = true; break;
+                case "Remote": SegSetRemote.IsChecked = true; break;
+                case "Branding": SegSetBranding.IsChecked = true; break;
+                default: SegSetGeneral.IsChecked = true; break;
+            }
+            ApplySettingsPaneVisibility();
+        }
+
+        private void SettingsPane_Checked(object sender, RoutedEventArgs e)
+        {
+            if (PnlSettingsGeneral == null) return;
+            ApplySettingsPaneVisibility();
+            if (_fillingSettings || !IsLoaded) return;
+            _settings.SettingsPane = SegSetUpdates.IsChecked == true ? "UpdatesUpgrades"
+                : SegSetRemote.IsChecked == true ? "Remote"
+                : SegSetBranding.IsChecked == true ? "Branding"
+                : "General";
+            _settings.Save();
+        }
+
+        private void ApplySettingsPaneVisibility()
+        {
+            if (PnlSettingsGeneral == null) return;
+            PnlSettingsGeneral.Visibility = Show(SegSetGeneral.IsChecked == true);
+            PnlSettingsUpdates.Visibility = Show(SegSetUpdates.IsChecked == true);
+            PnlSettingsRemote.Visibility = Show(SegSetRemote.IsChecked == true);
+            PnlSettingsBranding.Visibility = Show(SegSetBranding.IsChecked == true);
         }
 
         #region Branding
@@ -80,6 +122,39 @@ namespace WindowsUpgradeTool.Gui
 
         private void PrepareSettings()
         {
+            _fillingSettings = true;
+            // General
+            ChkAutoUpdate.IsChecked = !_settings.NoUpdateCheck;
+            ChkLogReminder.IsChecked = !_settings.NoLogReminder;
+            SyncUpdateUi();
+            SyncResultsPathDisplays();
+
+            // Updates & Upgrades
+            (_settings.EsuBuildOnly ? SegSetEsuBuildOnly : SegSetEsuLatest).IsChecked = true;
+            ChkSetEsuDotNet.IsChecked = !_settings.EsuNoDotNet;
+            UpdateSetEsuSourceText();
+            (_settings.Target == "Win11" ? SegSetTargetWin11 : SegSetTargetWin10).IsChecked = true;
+            ChkSetAutoRestart.IsChecked = !_settings.NoRestartWhenReady;
+            ChkSetCatalog.IsChecked = !_settings.MsuFolderOnly;
+            ChkSetBuildDotNet.IsChecked = !_settings.NoDotNet;
+            TxtSetMsuFolder.Text = !string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder ? _settings.MsuFolder : "None (online catalog only)";
+            BtnSetMsuClear.Visibility = Show(!string.IsNullOrEmpty(_settings.MsuFolder) && _settings.UseMsuFolder);
+            ChkSetBootImage.IsChecked = _settings.BootImage;
+            SelectComboTag(CmbSetRestarts, _settings.Restarts, RestartPolicy.WhenSignedOut);
+            TxtSetOutFolder.Text = !string.IsNullOrEmpty(_settings.Out) ? _settings.Out : ExeDir;
+
+            // Remote
+            ChkSetRemotePilot.IsChecked = !_settings.NoRemotePilot;
+            UpdatePilotStepperUi();
+            ChkSetAutoCheckCsv.IsChecked = !_settings.NoRemoteAutoCheckCsv;
+            SelectComboTag(CmbSetListRows, _settings.RemoteListRows, "Auto");
+            (string.Equals(_settings.RemoteDefaultAuth, "Alternate", StringComparison.OrdinalIgnoreCase) ? SegSetAuthAlt : SegSetAuthCurrent).IsChecked = true;
+            ChkSetClearBadPwd.IsChecked = !_settings.NoRemoteClearBadPassword;
+
+            SelectSettingsPane(_settings.SettingsPane);
+            _fillingSettings = false;
+
+            // Branding
             _fillingBrand = true;
             var b = Branding.Current;
             TxtBrandCompany.Text = b.Company ?? "";
@@ -95,6 +170,207 @@ namespace WindowsUpgradeTool.Gui
             _fillingBrand = false;
             PreviewBranding();
             if (Program.BrandingProblem != null) ShowBrandProblem($"{Branding.FileName} next to the tool isn't used: {Program.BrandingProblem}");
+        }
+
+        private void SyncSettingsUpdatesFromEsu()
+        {
+            if (SegSetEsuBuildOnly == null) return;
+            _fillingSettings = true;
+            (_settings.EsuBuildOnly ? SegSetEsuBuildOnly : SegSetEsuLatest).IsChecked = true;
+            UpdateSetEsuSourceText();
+            _fillingSettings = false;
+        }
+
+        private void UpdateSetEsuSourceText()
+        {
+            TxtSetEsuSource.Text = !string.IsNullOrEmpty(_settings.EsuSource) ? _settings.EsuSource : "Auto-detect beside WindowsUpgradeTool.exe";
+            BtnSetEsuSourceReset.Visibility = Show(!string.IsNullOrEmpty(_settings.EsuSource));
+        }
+
+        private static void SelectComboTag(ComboBox combo, string tag, string fallback)
+        {
+            var desired = string.IsNullOrEmpty(tag) ? fallback : tag;
+            combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => string.Equals(i.Tag as string, desired, StringComparison.OrdinalIgnoreCase))
+                                 ?? combo.Items[0];
+        }
+
+        private void UpdatePilotStepperUi()
+        {
+            int count = _settings.EffectivePilotCount;
+            TxtSetPilotCount.Text = count.ToString();
+            BtnPilotDec.IsEnabled = count > 1;
+            BtnPilotInc.IsEnabled = count < 50;
+        }
+
+        private void ChkLogReminder_Click(object sender, RoutedEventArgs e)
+        {
+            if (_fillingSettings) return;
+            _settings.NoLogReminder = ChkLogReminder.IsChecked != true;
+            _settings.Save();
+        }
+
+        private void SettingsUpdates_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_fillingSettings || !IsLoaded) return;
+            if (sender == SegSetEsuBuildOnly || sender == SegSetEsuLatest)
+            {
+                bool buildOnly = SegSetEsuBuildOnly.IsChecked == true;
+                if (_settings.EsuBuildOnly == buildOnly) return;
+                _settings.EsuBuildOnly = buildOnly;
+                _settings.Save();
+                _syncingEsuMode = true;
+                (buildOnly ? SegEsuBuildOnly : SegEsuLatest).IsChecked = true;
+                _syncingEsuMode = false;
+                RefreshEsuPage();
+            }
+            else if (sender == SegSetTargetWin10 || sender == SegSetTargetWin11)
+            {
+                string target = SegSetTargetWin11.IsChecked == true ? "Win11" : "Win10";
+                if (_settings.Target == target) return;
+                _settings.Target = target;
+                _settings.Save();
+                if (!_busy) (target == "Win11" ? SegWin11 : SegWin10).IsChecked = true;
+            }
+        }
+
+        private void SettingsUpdates_Clicked(object sender, RoutedEventArgs e)
+        {
+            if (_fillingSettings) return;
+            if (sender == ChkSetEsuDotNet)
+            {
+                _settings.EsuNoDotNet = ChkSetEsuDotNet.IsChecked != true;
+                _settings.Save();
+                RefreshEsuPage();
+            }
+            else if (sender == ChkSetAutoRestart)
+            {
+                _settings.NoRestartWhenReady = ChkSetAutoRestart.IsChecked != true;
+                _restartWhenReady = !_settings.NoRestartWhenReady;
+                _settings.Save();
+            }
+            else if (sender == ChkSetCatalog)
+            {
+                _settings.MsuFolderOnly = ChkSetCatalog.IsChecked != true;
+                _settings.Save();
+                SyncBuildFromSettings();
+            }
+            else if (sender == ChkSetBuildDotNet)
+            {
+                _settings.NoDotNet = ChkSetBuildDotNet.IsChecked != true;
+                _settings.Save();
+                SyncBuildFromSettings();
+            }
+            else if (sender == ChkSetBootImage)
+            {
+                _settings.BootImage = ChkSetBootImage.IsChecked == true;
+                _settings.Save();
+                SyncBuildFromSettings();
+            }
+        }
+
+        private void BtnSetEsuSourceChoose_Click(object sender, RoutedEventArgs e)
+        {
+            var iso = PickIso(EsuSource() ?? ExeDir, "Windows 10 build (an ISO made with Build ISO)");
+            if (iso == null) return;
+            var manifest = ReadShared<MediaManifest>(iso + PackageIndex.ManifestSuffix);
+            if (manifest == null || Targets.FromStored(manifest.Target) != Target.Win10)
+            {
+                Problem("Choose a Windows 10 build", Path.GetFileName(iso) + " isn't a Windows 10 ISO made with Build ISO: its settings file is missing or it's for Windows 11.");
+                return;
+            }
+            _esuSource = iso;
+            _settings.EsuSource = iso;
+            _settings.Save();
+            UpdateSetEsuSourceText();
+            RefreshEsuPage();
+        }
+
+        private void BtnSetEsuSourceReset_Click(object sender, RoutedEventArgs e)
+        {
+            _esuSource = null;
+            _settings.EsuSource = null;
+            _settings.Save();
+            UpdateSetEsuSourceText();
+            RefreshEsuPage();
+        }
+
+        private void BtnSetMsuFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var folder = PickFolder(_settings.MsuFolder, "Folder with update packages (.msu)");
+            if (folder == null) return;
+            _settings.MsuFolder = folder;
+            _settings.UseMsuFolder = true;
+            _settings.Save();
+            TxtSetMsuFolder.Text = folder;
+            BtnSetMsuClear.Visibility = Visibility.Visible;
+            SyncBuildFromSettings();
+        }
+
+        private void BtnSetMsuClear_Click(object sender, RoutedEventArgs e)
+        {
+            _settings.MsuFolder = null;
+            _settings.UseMsuFolder = false;
+            _settings.Save();
+            TxtSetMsuFolder.Text = "None (online catalog only)";
+            BtnSetMsuClear.Visibility = Visibility.Collapsed;
+            SyncBuildFromSettings();
+        }
+
+        private void CmbSetRestarts_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_fillingSettings || !IsLoaded) return;
+            _settings.Restarts = (CmbSetRestarts.SelectedItem as ComboBoxItem)?.Tag as string ?? RestartPolicy.WhenSignedOut;
+            _settings.Save();
+            SyncBuildFromSettings();
+        }
+
+        private void BtnSetOutFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var folder = PickFolder(_settings.Out, "Default deployment kit output folder");
+            if (folder == null) return;
+            _settings.Out = folder;
+            _settings.Save();
+            TxtSetOutFolder.Text = folder;
+            SyncBuildFromSettings();
+        }
+
+        private void SettingsRemote_Clicked(object sender, RoutedEventArgs e)
+        {
+            if (_fillingSettings) return;
+            if (sender == ChkSetRemotePilot) _settings.NoRemotePilot = ChkSetRemotePilot.IsChecked != true;
+            else if (sender == ChkSetAutoCheckCsv) _settings.NoRemoteAutoCheckCsv = ChkSetAutoCheckCsv.IsChecked != true;
+            else if (sender == ChkSetClearBadPwd) _settings.NoRemoteClearBadPassword = ChkSetClearBadPwd.IsChecked != true;
+            _settings.Save();
+            SyncRemoteSettingsDefaults();
+        }
+
+        private void BtnPilotDec_Click(object sender, RoutedEventArgs e) => AdjustPilotCount(-1);
+
+        private void BtnPilotInc_Click(object sender, RoutedEventArgs e) => AdjustPilotCount(1);
+
+        private void AdjustPilotCount(int delta)
+        {
+            int next = Math.Max(1, Math.Min(50, _settings.EffectivePilotCount + delta));
+            _settings.RemotePilotCount = next;
+            _settings.Save();
+            UpdatePilotStepperUi();
+            SyncRemoteSettingsDefaults();
+        }
+
+        private void CmbSetListRows_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_fillingSettings || !IsLoaded) return;
+            _settings.RemoteListRows = (CmbSetListRows.SelectedItem as ComboBoxItem)?.Tag as string ?? "Auto";
+            _settings.Save();
+            SyncRemoteSettingsDefaults();
+        }
+
+        private void SettingsRemoteAuth_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_fillingSettings || !IsLoaded) return;
+            _settings.RemoteDefaultAuth = SegSetAuthAlt.IsChecked == true ? "Alternate" : "Current";
+            _settings.Save();
+            SyncRemoteSettingsDefaults();
         }
 
         private Branding TypedBranding() => new Branding
@@ -128,7 +404,7 @@ namespace WindowsUpgradeTool.Gui
             // With a problem the last usable preview stays: half a colour or address can't be shown.
             if (problem != null) return;
             ImgPreviewLogo.Source = BrandingLook.Icon(typed) ?? (ImageSource)FindResource("MemZoneIcon");
-            ShowBrand(typed, ImgPreviewBrand, null, PreviewMark);
+            ShowBrand(typed, ImgPreviewBrand, TxtPreviewBrand, PreviewMark);
             var palette = typed.Palette();
             PreviewBar.Background = BrandingLook.Brush(palette.Strong);
             PreviewButton.Background = BrandingLook.Brush(palette.Fill);
@@ -300,23 +576,45 @@ namespace WindowsUpgradeTool.Gui
 
         private void ShowUpdate(string glyph, string title, string detail)
         {
-            SetGlyph(ImgUpdate, glyph);
-            TxtUpdate.Text = title;
-            TxtUpdateSub.Text = detail ?? "";
+            _updateGlyph = glyph;
+            _updateTitle = title;
+            _updateDetail = detail ?? "";
+            SyncUpdateUi();
+        }
+
+        private void SyncUpdateUi()
+        {
+            SetGlyph(ImgUpdate, _updateGlyph);
+            TxtUpdate.Text = _updateTitle;
+            TxtUpdateSub.Text = _updateDetail ?? "";
+            TxtSetUpdateVer.Text = "v" + Program.Version;
+            TxtSetUpdateStatus.Text = string.IsNullOrEmpty(_updateDetail) ? _updateTitle : $"{_updateTitle} · {_updateDetail}";
+
+            bool installed = UpdateFlow.Installed != null;
+            bool available = !installed && _release != null;
+            bool showCheck = !installed && !_updateUnavailable;
+
+            BtnUpdateCheck.Visibility = BtnSetUpdateCheck.Visibility = Show(showCheck);
+            BtnUpdateCheck.IsEnabled = BtnSetUpdateCheck.IsEnabled = !_updateChecking && !_busy;
+            BtnUpdate.Visibility = BtnSetUpdateInstall.Visibility = PillUpdate.Visibility = Show(available);
+            BtnUpdate.IsEnabled = BtnSetUpdateInstall.IsEnabled = !_busy;
+            BtnUpdateRestart.Visibility = BtnSetUpdateRestart.Visibility = Show(installed);
+            BtnUpdateRestart.IsEnabled = BtnSetUpdateRestart.IsEnabled = !_busy;
+
+            NavAbout.ToolTip = available ? $"About — version {_release.Version} available" : "About";
+            AutomationProperties.SetName(NavAbout, available ? "About, update available" : "About");
         }
 
         /// <param name="asked">False at startup: no network, or no answer, isn't worth a warning then.</param>
         private async void CheckForUpdate(bool asked)
         {
             if (Updater.Refusal() != null || UpdateFlow.Installed != null) return;
-            BtnUpdateCheck.IsEnabled = false;
+            _updateChecking = true;
             if (asked) ShowUpdate("GlyphInfo", "Checking for updates…", "");
+            else SyncUpdateUi();
             try
             {
                 _release = await Task.Run(() => Updater.Check(QuietLog()));
-                BtnUpdate.Visibility = PillUpdate.Visibility = Show(_release != null);
-                NavAbout.ToolTip = _release != null ? $"About — version {_release.Version} available" : "About";
-                AutomationProperties.SetName(NavAbout, _release != null ? "About, update available" : "About");
                 if (_release != null) ShowUpdate("GlyphAction", $"Version {_release.Version} is available", $"Installed version: {Program.Version}");
                 else ShowUpdate("GlyphPassed", "The tool is up to date", $"Version {Program.Version} · checked just now");
             }
@@ -326,7 +624,8 @@ namespace WindowsUpgradeTool.Gui
             }
             finally
             {
-                BtnUpdateCheck.IsEnabled = true;
+                _updateChecking = false;
+                SyncUpdateUi();
             }
         }
 
@@ -418,10 +717,6 @@ namespace WindowsUpgradeTool.Gui
         {
             if (UpdateFlow.Installed == null) return;
             _release = null;
-            BtnUpdate.Visibility = PillUpdate.Visibility = BtnUpdateCheck.Visibility = Visibility.Collapsed;
-            NavAbout.ToolTip = "About";
-            AutomationProperties.SetName(NavAbout, "About");
-            BtnUpdateRestart.Visibility = Visibility.Visible;
             ShowUpdate("GlyphPassed", $"Updated to version {UpdateFlow.Installed}", "Restart the tool to use it.");
         }
 

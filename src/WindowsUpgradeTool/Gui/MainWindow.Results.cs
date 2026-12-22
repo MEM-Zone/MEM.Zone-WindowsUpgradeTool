@@ -18,7 +18,7 @@ namespace WindowsUpgradeTool.Gui
     {
         public DeviceStatus Status { get; set; }
         public string Computer => Status.Computer;
-        public string Label => Status.Label;
+        public string Label => StatusText.Label(Status.Status, Status.Lane);
         public ImageSource Glyph { get; set; }
         public string Build => Status.Build;
         public string Method => Status.Method;
@@ -39,6 +39,7 @@ namespace WindowsUpgradeTool.Gui
         public const string KindHere = "Here", KindShare = "Share", KindFolder = "Folder";
         private List<DeviceStatus> _devices = new List<DeviceStatus>();
         private string _detailComputer = "";
+        private string _detailLane;
         private int _resultsGen, _detailGen, _shareTestGen;
         /// <summary>True when the configured share is unreachable and Results is showing the local copy instead.</summary>
         private bool _resultsFallback;
@@ -92,7 +93,40 @@ namespace WindowsUpgradeTool.Gui
                 e.Handled = true;
             };
             TxtSharePath.TextChanged += (s, e) => TxtShareTest.Text = "Not tested yet.";
+            SyncResultsPathDisplays();
             UpdateAttentionBadge();
+        }
+
+        private string ResultsDisplayPath() => ResultsRoot;
+
+        private IReadOnlyList<DeviceStatus> LatestResultsSnapshot() => (_devices ?? new List<DeviceStatus>()).ToList();
+
+        private void SyncResultsPathDisplays()
+        {
+            var kind = ResultsKind;
+            var path = ResultsDisplayPath();
+            var modText = kind == KindShare ? "Remote" : kind == KindFolder ? "Folder" : "Local";
+            var pillStyle = kind == KindShare ? "PillOnline" : kind == KindFolder ? "PillPilot" : "PillLocal";
+            var fgKey = kind == KindShare ? "PassedText" : kind == KindFolder ? "Label" : "Secondary";
+
+            void Apply(Border pill, TextBlock mod, TextBox box)
+            {
+                if (box != null) box.Text = path;
+                if (pill != null) pill.Style = StyleOf(pillStyle);
+                if (mod != null)
+                {
+                    mod.Text = modText;
+                    mod.SetResourceReference(TextBlock.ForegroundProperty, fgKey);
+                }
+            }
+
+            Apply(PillLocMod, TxtLocMod, TxtLocPath);
+            Apply(PillDeviceResultsMod, TxtDeviceResultsMod, TxtDeviceResultsPath);
+            Apply(PillEsuResultsMod, TxtEsuResultsMod, TxtEsuResultsPath);
+            Apply(PillRemoteLogsMod, TxtRemoteLogsMod, TxtRemoteLogs);
+            Apply(PillBuildResultsMod, TxtBuildResultsMod, TxtBuildResults);
+            Apply(PillMaintResultsMod, TxtMaintResultsMod, TxtMaintResultsPath);
+            Apply(PillSetResultsMod, TxtSetResultsMod, TxtSetResultsPath);
         }
 
         private void PrepareResultsSetup()
@@ -185,6 +219,7 @@ namespace WindowsUpgradeTool.Gui
             _settings.ResultsKind = kind;
             _settings.ResultsFolder = folder;
             _settings.Save();
+            SyncResultsPathDisplays();
             if (note != null) Note(note);
             if (_page == Page.ResultsSetup) ShowPage(Page.Results);
             else if (_page == Page.Results) LoadResults();
@@ -338,6 +373,7 @@ namespace WindowsUpgradeTool.Gui
                 _settings.ResultsFolder = Results.DefaultFolder;
                 if (string.Equals(_settings.DeployShareName, _removedShare, StringComparison.OrdinalIgnoreCase)) _settings.DeployShareName = _settings.DeployShareFolder = null;
                 _settings.Save();
+                SyncResultsPathDisplays();
             }
             _removedShare = null;
         }
@@ -364,7 +400,7 @@ namespace WindowsUpgradeTool.Gui
         {
             var folder = new TextBox { Style = (Style)FindResource("Field"), Width = 300, Text = DeployFlow.DefaultShareFolder };
             var name = new TextBox { Style = (Style)FindResource("Field"), Width = 300, Text = DeployFlow.DefaultShareName };
-            var unc = new TextBlock { FontFamily = new FontFamily("Consolas") };
+            var unc = new TextBlock { FontFamily = TryFindResource("MonoFont") as FontFamily ?? new FontFamily("Consolas") };
             void Preview() => unc.Text = $@"\\{Environment.MachineName}\{name.Text.Trim()}";
             name.TextChanged += (s, a) => Preview();
             Preview();
@@ -428,7 +464,7 @@ namespace WindowsUpgradeTool.Gui
             _resultsRead = DateTime.UtcNow;
             var root = ResultsRoot;
             var kind = ResultsKind;
-            TxtLocPath.Text = kind == KindHere ? "Kept on this computer" : "Kept in " + root;
+            SyncResultsPathDisplays();
             BtnRemoveShare.Visibility = Show(OwnShare() != null);
             BtnAddResults.IsEnabled = !ResultsFromKit;
             TxtLocAccess.Text = "Refreshing…";
@@ -516,8 +552,8 @@ namespace WindowsUpgradeTool.Gui
             SegAll.Content = $"All {_devices.Count}";
             SegAttention.Content = $"Needs Attention {_devices.Count(d => d.Group == StatusGroup.Attention)}";
             SegReady.Content = $"Ready {_devices.Count(d => d.Group == StatusGroup.Ready)}";
-            SegUpgrading.Content = $"Upgrading {_devices.Count(d => d.Status == "InProgress")}";
-            SegUpgraded.Content = $"Upgraded {_devices.Count(d => d.Group == StatusGroup.Upgraded)}";
+            SegUpgrading.Content = $"In Progress {_devices.Count(d => d.Status == "InProgress")}";
+            SegUpgraded.Content = $"Completed {_devices.Count(d => d.Group == StatusGroup.Upgraded)}";
             var search = TxtSearch.Text.Trim();
             var shown = _devices
                 .Where(d => SegAll.IsChecked == true || (SegAttention.IsChecked == true && d.Group == StatusGroup.Attention)
@@ -533,23 +569,25 @@ namespace WindowsUpgradeTool.Gui
                 ? "No results yet. Every device you upgrade is listed here, whether remotely, from a share or from a USB stick."
                 : shown.Count == 0 ? "No device matches." : "";
             TxtNoDevices.Visibility = Show(shown.Count == 0);
-            bool ready = SegReady.IsChecked == true && shown.Count > 0;
-            bool attention = SegAttention.IsChecked == true && shown.Count > 0;
-            BtnUpgradeReady.Visibility = Show(ready || attention);
-            if (ready) BtnUpgradeReady.Content = "Upgrade These…";
-            else if (attention) BtnUpgradeReady.Content = "Try These Again…";
-            TxtResultsHint.Text = shown.Count > 0 && !ready && !attention ? "Select a device to see what happened" : "";
+            bool hasRetry = shown.Any(r => r.Status.Group == StatusGroup.Attention);
+            bool showRetry = hasRetry && (SegAll.IsChecked == true || SegAttention.IsChecked == true);
+            BtnUpgradeReady.Visibility = Show(showRetry);
+            BtnUpgradeReady.Content = "Try Failed Again…";
+            TxtResultsHint.Text = shown.Count > 0 && !showRetry ? "Select a device to see what happened" : "";
             // Selecting opens the device; nothing selected clears the pane.
             if (shown.Count > 0) LstDevices.SelectedIndex = Math.Max(0, shown.FindIndex(d => d.Computer == selected));
             else ShowSelected();
         }
 
-        /// <summary>The devices listed as ready, into Another Device: the media and options are chosen there.</summary>
+        /// <summary>The failed/attention devices listed, loaded into Another Device.</summary>
         private void BtnUpgradeReady_Click(object sender, RoutedEventArgs e)
         {
-            TxtRemoteName.Text = string.Join(Environment.NewLine, ((IEnumerable<DeviceRow>)LstDevices.ItemsSource).Select(d => d.Computer));
-            SegThere.IsChecked = true;
-            ShowPage(Page.Remote);
+            if (!(LstDevices.ItemsSource is IEnumerable<DeviceRow> current)) return;
+            var rows = current.Where(r => r.Status.Group == StatusGroup.Attention).ToList();
+            if (rows.Count == 0) return;
+            bool allUpdate = rows.All(r => StatusText.IsUpdateLane(r.Status.Lane));
+            LoadRemoteTargets(rows.Select(r => r.Computer), allUpdate);
+            OpenRemote(allUpdate);
         }
 
         private static string StatusGlyph(string status)
@@ -620,9 +658,9 @@ namespace WindowsUpgradeTool.Gui
         private void BtnDeviceRetry_Click(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_detailComputer)) return;
-            TxtRemoteName.Text = _detailComputer;
-            SegThere.IsChecked = true;
-            ShowPage(Page.Remote);
+            bool forUpdates = StatusText.IsUpdateLane(_detailLane);
+            LoadRemoteTargets(new[] { _detailComputer }, forUpdates);
+            OpenRemote(forUpdates);
         }
 
         private async void OpenDevice(string computer)
@@ -643,7 +681,8 @@ namespace WindowsUpgradeTool.Gui
             // Another device was opened meanwhile.
             if (gen != _detailGen || _detailComputer != computer) return;
             var status = FleetResults.Of(computer, result, readiness, progress, Pending.Read().Overdue(computer, DateTime.UtcNow));
-            // While it upgrades, its story is the one it writes as it goes.
+            _detailLane = status.Lane;
+            // While it runs, its story is the one it writes as it goes.
             bool upgrading = status.Status == "InProgress" || status.Status == StatusText.NoContact;
             if (progress != null && status.UpdatedUtc == Utc(progress.FinishedUtc)) result = progress;
 
@@ -651,14 +690,16 @@ namespace WindowsUpgradeTool.Gui
             BtnDeviceRetry.Visibility = Show(!upgrading);
             if (!upgrading)
             {
-                bool ready = status.Status == "Ready";
+                bool retry = status.Status == "Failed" || status.Status == "Partial" || status.Status == "Blocked"
+                    || status.Status == "RolledBack" || status.Status == "WentBack";
                 bool success = status.Status == "Success";
-                BtnDeviceRetry.Content = ready || success ? "Upgrade Remotely…" : "Try Again…";
+                BtnDeviceRetry.Content = retry ? "Retry"
+                    : StatusText.IsUpdateLane(status.Lane) ? "Update Remotely…" : "Upgrade Remotely…";
                 BtnDeviceRetry.Style = StyleOf(success ? "Btn" : "BtnDefault");
             }
             ImgDetail.Source = Glyph(StatusGlyph(status.Status));
             TxtDetailComputer.Text = computer;
-            TxtDetailTitle.Text = DetailTitle(status.Status);
+            TxtDetailTitle.Text = StatusText.DetailTitle(status.Status, status.Lane);
             TxtDetailSub.Text = string.Join(" · ", new[]
             {
                 result?.FinalBuild != null ? $"{computer} is on {result.FinalBuild}" : readiness?.SourceBuild != null ? $"{computer} is on {readiness.SourceBuild}" : null,
@@ -673,7 +714,9 @@ namespace WindowsUpgradeTool.Gui
             {
                 if (!string.IsNullOrWhiteSpace(value)) facts.Add(new KeyValuePair<string, string>(key, value));
             }
-            Add("Status", status.Label);
+            Add("Status", StatusText.Label(status.Status, status.Lane));
+            Add("Action", StatusText.ActionName(status.Lane));
+            Add(StatusText.FromLabel(status.Lane), result?.SourceBuild);
             Add(failed ? "Error" : "Setup result", result?.SetupExitCode);
             // A blocked device's detail is its stops' titles, written for the command line; the window says them in its own words.
             var stops = readiness != null && status.Status == "Blocked"
@@ -712,23 +755,6 @@ namespace WindowsUpgradeTool.Gui
             if (CmbDetailLogs.Items.Count == 0) TxtDetailLog.Text = "This device hasn't copied any logs here.";
             PnlDeviceDetail.Visibility = Visibility.Visible;
             PnlDeviceDetail.ScrollToTop();
-        }
-
-        private static string DetailTitle(string status)
-        {
-            switch (status)
-            {
-                case "RolledBack": return "The upgrade failed and Windows rolled back";
-                case "Failed": return "The upgrade failed";
-                case "Success": return "Upgraded";
-                case "Partial": return "Upgraded, not finished";
-                case "InProgress": return "Upgrading";
-                case StatusText.NoContact: return "No contact for over an hour";
-                case "WentBack": return "Went back to the previous Windows";
-                case "Ready": return "Ready to upgrade";
-                case "Blocked": return "Can't upgrade yet";
-                default: return "No readable result";
-            }
         }
 
         /// <summary>Files from the share are other devices' output: a bad one is skipped, not trusted.</summary>

@@ -29,7 +29,7 @@ namespace WindowsUpgradeTool.Flows
             if (!File.Exists(manifestPath))
                 throw new ToolException($"{Path.GetFileName(iso)} has no {Path.GetFileName(manifestPath)} beside it: update-boot takes an ISO this tool built.");
             var manifest = Json.ReadFile<MediaManifest>(manifestPath);
-            var target = Enum.TryParse(manifest.Target, out Target t) ? t : Target.Win10;
+            var target = Targets.FromStored(manifest.Target);
 
             var outDir = Path.GetDirectoryName(iso);
             // The build's lock: a build into this folder and this update would share its work folder.

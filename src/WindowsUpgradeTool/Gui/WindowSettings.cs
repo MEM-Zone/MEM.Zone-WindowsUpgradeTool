@@ -15,7 +15,6 @@ namespace WindowsUpgradeTool.Gui
 
         [DataMember(Order = 1)] public string Page { get; set; }
         [DataMember(Order = 2)] public string Media { get; set; }
-        [DataMember(Order = 3)] public bool IgnoreWarnings { get; set; }
         [DataMember(Order = 4)] public string SourceIso { get; set; }
         [DataMember(Order = 5)] public string Out { get; set; }
         /// <summary>Editions patch-iso strips; empty keeps Pro and Enterprise.</summary>
@@ -25,7 +24,6 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 9)] public string MsuFolder { get; set; }
         [DataMember(Order = 10)] public bool NoDotNet { get; set; }
         [DataMember(Order = 11)] public bool Esu { get; set; }
-        [DataMember(Order = 12)] public string ResultShare { get; set; }
         [DataMember(Order = 13)] public string Restarts { get; set; }
         /// <summary>Where Results reads and builds point devices: a share, or a folder such as a stick's. Empty: this computer's own.</summary>
         [DataMember(Order = 14)] public string ResultsFolder { get; set; }
@@ -47,6 +45,28 @@ namespace WindowsUpgradeTool.Gui
         [DataMember(Order = 25)] public bool NoLogReminder { get; set; }
         /// <summary>ESU and Updates' "Download newer updates from Microsoft", the other way round: only the build's are used.</summary>
         [DataMember(Order = 26)] public bool EsuBuildOnly { get; set; }
+        /// <summary>Custom Windows 10 build ISO chosen for the Updates page; null auto-detects.</summary>
+        [DataMember(Order = 27)] public string EsuSource { get; set; }
+        /// <summary>Whether to skip .NET Framework ESU updates on the Updates page.</summary>
+        [DataMember(Order = 28)] public bool EsuNoDotNet { get; set; }
+        /// <summary>Settings' "Restart automatically when Setup is ready (local)", inverted so absent defaults to on.</summary>
+        [DataMember(Order = 29)] public bool NoRestartWhenReady { get; set; }
+        /// <summary>Settings' "Start multi-device runs with a pilot wave", inverted so absent defaults to on.</summary>
+        [DataMember(Order = 30)] public bool NoRemotePilot { get; set; }
+        /// <summary>Default pilot wave device count (1-50; 0/out-of-range means 3 via <see cref="EffectivePilotCount"/>).</summary>
+        [DataMember(Order = 31)] public int RemotePilotCount { get; set; }
+        /// <summary>Settings' "Check connectivity automatically after importing a CSV", inverted so absent defaults to on.</summary>
+        [DataMember(Order = 32)] public bool NoRemoteAutoCheckCsv { get; set; }
+        /// <summary>Default target list rows on Another Device: "Auto", "5", "10", "15", or "20".</summary>
+        [DataMember(Order = 33)] public string RemoteListRows { get; set; }
+        /// <summary>Default connection method on Another Device: "Current" or "Alternate".</summary>
+        [DataMember(Order = 34)] public string RemoteDefaultAuth { get; set; }
+        /// <summary>Settings' "Clear cached password immediately on access denied", inverted so absent defaults to on.</summary>
+        [DataMember(Order = 35)] public bool NoRemoteClearBadPassword { get; set; }
+        /// <summary>Last viewed Settings pane: "General", "UpdatesUpgrades", "Remote", or "Branding".</summary>
+        [DataMember(Order = 36)] public string SettingsPane { get; set; }
+
+        public int EffectivePilotCount => RemotePilotCount >= 1 && RemotePilotCount <= 50 ? RemotePilotCount : 3;
 
         public static WindowSettings Load()
         {

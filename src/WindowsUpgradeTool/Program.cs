@@ -25,7 +25,7 @@ namespace WindowsUpgradeTool
             BrandingProblem = BrandingFile.Load();
             // Started by the SCM for a remote run: no window, no log of its own (the tool it starts writes both).
             if (args.Length == 1 && args[0] == RemoteRun.ServiceVerb) return RemoteService.Run();
-            if (args.Length >= 2 && args[0] == RemoteRun.RestartVerb) return RemoteHost.RestartLocal(args);
+            if (args.Length >= 2 && args[0] == RemoteRun.RestartVerb && int.TryParse(args[1], out _)) return RemoteHost.RestartLocal(args);
             // The tool the remote service started: its window is the launcher's, which reads these events.
             if (Environment.GetEnvironmentVariable(RemoteEvents.Variable) == "1") Ui.Sink = new EventSink();
             var o = CommandLine.Parse(args);
@@ -141,7 +141,7 @@ namespace WindowsUpgradeTool
                     case Command.Rollback:
                         return RollbackFlow.Run(log);
                     case Command.Cleanup:
-                        return CleanupFlow.Run(log);
+                        return CleanupFlow.Run(o, log);
                     case Command.Repair:
                         return RepairFlow.Run(o, log);
                     case Command.Esu:
@@ -177,6 +177,8 @@ namespace WindowsUpgradeTool
                         return ExitCode.Ok;
                     case Command.PrepareWin11:
                         return PrereqFlow.Run(o, log);
+                    case Command.RemoteRestart:
+                        return RemoteFlow.Restart(o, log);
                     default:
                         return ExitCode.Usage;
                 }

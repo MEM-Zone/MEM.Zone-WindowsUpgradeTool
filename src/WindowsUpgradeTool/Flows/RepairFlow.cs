@@ -64,7 +64,6 @@ namespace WindowsUpgradeTool.Flows
                     return ExitCode.Blocked;
                 }
                 NewRun();
-                if (!o.Resumed) Resume.Clear(log);
                 try { return RunLocked(o, log); }
                 finally { mutex.ReleaseMutex(); }
             }
@@ -91,6 +90,7 @@ namespace WindowsUpgradeTool.Flows
                 log.Error("Windows Setup is running. Wait for it to finish or restart the device first.");
                 return ExitCode.Blocked;
             }
+            if (!o.Resumed) Resume.Clear(log);
             log.Plan(new[] { "Check the device" }.Concat(Steps).ToList());
             log.Step("Check the device");
             var device = SystemProbe.Collect(log);
