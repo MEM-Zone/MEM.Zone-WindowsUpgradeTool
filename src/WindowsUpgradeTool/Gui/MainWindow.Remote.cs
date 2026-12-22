@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -389,22 +390,31 @@ namespace WindowsUpgradeTool.Gui
             TxtManualPilot.Text = $"Pilot: {manualCount} manual";
             BtnResetPilot.Visibility = Show(manualCount > 0 && multi);
             BtnResetPilot.Content = $"Use default ({defaultPilot})";
-            TxtRemotePilotSub.Text = !pilotEnabled ? "All devices start without a pilot wave"
+            TxtRemotePilotSub.Text = !multi ? "Applies when targeting multiple devices"
+                : !pilotEnabled ? "All devices start without a pilot wave"
                 : manualCount > 0 ? $"Using {manualCount} manually selected pilot device{(manualCount == 1 ? "" : "s")}"
                 : $"Test on {defaultPilot} device{(defaultPilot == 1 ? "" : "s")} first";
 
-            // Update vs Upgrade labels
+            // Update vs Upgrade labels & hero icon
+            if (IconRemoteHero != null && TryFindResource(_remoteForUpdates ? "IconShield" : "IconDevice") is Geometry heroIcon)
+                IconRemoteHero.Data = heroIcon;
             RowRemoteProKey.Visibility = Show(!_remoteForUpdates);
             ChkRemoteSkip.IsEnabled = !_remoteForUpdates;
             ChkRemoteIgnore.IsEnabled = !_remoteForUpdates;
             TxtRemoteMediaLabel.Text = _remoteForUpdates ? "Update Source" : "Installation media";
+            string esuBuildTarget = null;
             if (_remoteForUpdates)
             {
                 var esuSrc = EsuRemoteSource();
-                BtnRemoteMedia.Content = "Choose Build…";
+                BtnRemoteMedia.Content = "Choose Build ISO…";
                 TxtRemoteMedia.Text = esuSrc != null
                     ? (_settings.EsuBuildOnly ? $"Selected Build Only: {esuSrc}" : $"Latest from Microsoft (fallback: {Path.GetFileName(esuSrc)})")
                     : (_settings.EsuBuildOnly ? "No Windows 10 build selected" : "Latest from Microsoft Update Catalog");
+                if (_settings.EsuBuildOnly && esuSrc != null)
+                {
+                    var newest = EsuStatus.NewestIn(ReadShared<MediaManifest>(esuSrc + PackageIndex.ManifestSuffix));
+                    if (newest != null && newest.Ubr > 0) esuBuildTarget = $"{Thresholds.TargetBuild}.{newest.Ubr}";
+                }
             }
             else
             {
@@ -435,7 +445,8 @@ namespace WindowsUpgradeTool.Gui
             else if (_remoteForUpdates)
             {
                 string modeWords = _settings.EsuBuildOnly ? "Update from Build" : "Update to Latest";
-                TxtRemoteTitle.Text = multi ? $"Update {count} devices (Windows 10 22H2)" : "Update another device";
+                string targetSuffix = esuBuildTarget != null ? $" to {esuBuildTarget} (Selected Build)" : " (Windows 10 22H2)";
+                TxtRemoteTitle.Text = multi ? $"Update {count} devices{targetSuffix}" : esuBuildTarget != null ? $"Update another device to {esuBuildTarget} (Selected Build)" : "Update another device";
                 TxtRemoteSubtitle.Text = multi
                     ? $"{modeWords} runs unattended. {(showPilot ? $"Starts with {activePilotCount} pilot device{(activePilotCount == 1 ? "" : "s")}." : "You can follow progress here.")}"
                     : $"{modeWords} on a Windows 10 22H2 device, activating ESU if needed.";
@@ -458,7 +469,7 @@ namespace WindowsUpgradeTool.Gui
                 BtnRemote.IsEnabled = !_busy && count > 0;
             }
 
-            ChkRemoteTest.Visibility = Show(multi);
+            ChkRemoteTest.IsEnabled = multi;
             RefreshRemoteTargetsView();
         }
 
@@ -475,7 +486,7 @@ namespace WindowsUpgradeTool.Gui
             BtnFilterRestart.Content = $"Restart Needed ({restart})";
             BtnFilterUnreachable.Content = $"Unreachable ({unreachable})";
 
-            BarRemoteFilters.Visibility = Show(total > 0);
+            BarRemoteFilters.Visibility = Show(total > 1 || _remoteProbeUtc.HasValue);
             PnlRemoteTable.Visibility = Show(total > 0);
             BtnRemoveUnreachable.Visibility = Show(unreachable > 0 && !_remoteProbing);
             BtnViewFullList.Visibility = Show(total > Math.Min(5, ConfiguredRemoteListRows()));
@@ -804,13 +815,38 @@ namespace WindowsUpgradeTool.Gui
             foreach (var item in rows)
             {
                 var grid = new Grid();
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(194) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition());
-                grid.Children.Add(new TextBlock { Text = item.Key, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-                var status = new TextBlock { Text = item.Value, Style = StyleOf("Sub"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 0, 0) };
+                var nameDock = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left, LastChildFill = true };
+                var copyBtn = new Button
+                {
+                    Style = StyleOf("BtnCopySmall"),
+                    Tag = item.Key,
+                    ToolTip = "Copy device name",
+                    Margin = new Thickness(2, 0, 0, 0),
+                };
+                AutomationProperties.SetName(copyBtn, "Copy device name");
+                copyBtn.Click += BtnCopyPath_Click;
+                DockPanel.SetDock(copyBtn, Dock.Right);
+                nameDock.Children.Add(copyBtn);
+                nameDock.Children.Add(new TextBox
+                {
+                    Style = StyleOf("CopyNameBox"),
+                    Text = item.Key,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                grid.Children.Add(nameDock);
+                var status = new TextBlock { Text = item.Value, Style = StyleOf("Sub"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(status, 1);
                 grid.Children.Add(status);
-                stack.Children.Add(SheetWindow.Row(grid, index++ == 0));
+                var row = SheetWindow.Row(grid, index++ == 0);
+                row.Background = Brushes.Transparent;
+                var menuItem = new MenuItem { Header = "Copy Device Name", Tag = item.Key };
+                menuItem.Click += BtnCopyPath_Click;
+                row.ContextMenu = new ContextMenu { Items = { menuItem } };
+                stack.Children.Add(row);
             }
             return new ScrollViewer
             {

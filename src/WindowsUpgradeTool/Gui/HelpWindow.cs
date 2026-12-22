@@ -60,6 +60,11 @@ namespace WindowsUpgradeTool.Gui
             Background = (Brush)FindResource("Content");
             FontFamily = new FontFamily("Segoe UI");
             FontSize = 13;
+            UseLayoutRounding = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+            TextOptions.SetTextHintingMode(this, TextHintingMode.Fixed);
+            RenderOptions.SetClearTypeHint(this, ClearTypeHint.Enabled);
             FocusCues.Track(this);
             SwitchRows.Track(this);
 
