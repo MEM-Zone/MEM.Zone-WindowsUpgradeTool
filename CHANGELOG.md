@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.47.1] - 2026-12-22
+
+### Fixed
+
+- Fixed a startup crash (`System.ArgumentException: Illegal characters in path`) in `UpdateOutPreview` when rendering the `<ubr>` output filename placeholder on .NET Framework 4.6.
+- Guarded UI language, architecture, output folder drive lookup, kit ISO discovery, and `Windows.old` uninstall window registry reads against unexpected runtime exceptions during window startup.
+
 ## [3.47.0] - 2026-12-22
 
 ### Added

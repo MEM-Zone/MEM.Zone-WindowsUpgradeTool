@@ -155,9 +155,15 @@ namespace WindowsUpgradeTool.Gui
         private static DateTime PreviousWindowsEnds(DateTime created)
         {
             int days = 10;
-            using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var setup = hklm.OpenSubKey(@"SYSTEM\Setup"))
-                if (setup?.GetValue("UninstallWindow") is int configured && configured > 0) days = configured;
+            try
+            {
+                using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var setup = hklm.OpenSubKey(@"SYSTEM\Setup"))
+                    if (setup?.GetValue("UninstallWindow") is int configured && configured > 0) days = configured;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is IOException)
+            {
+            }
             return created.AddDays(days);
         }
 
