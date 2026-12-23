@@ -27,6 +27,57 @@ namespace WindowsUpgradeTool.Core
         public string Error;
     }
 
+    /// <summary>Tracks what a remote run created or left on the target device so cancel/failure messages tell the operator what to clean up.</summary>
+    public sealed class RemoteLeftovers
+    {
+        public string Computer { get; set; }
+        public string DeviceWork { get; set; }
+        public bool WorkDirCreated { get; set; }
+        public string IsoPartialPath { get; set; }
+        public string IsoCopiedPath { get; set; }
+        public bool ToolCopied { get; set; }
+        public bool ServiceStarted { get; set; }
+        public bool ServiceMayBeRegistered { get; set; }
+        public bool WasFollowingExisting { get; set; }
+        public bool CancelledWhileConnecting { get; set; }
+
+        public List<string> Items()
+        {
+            var items = new List<string>();
+            if (ServiceMayBeRegistered) items.Add($"Windows service {RemoteRun.ServiceName}");
+            if (!string.IsNullOrWhiteSpace(IsoPartialPath)) items.Add($"incomplete ISO {IsoPartialPath}");
+            if (!string.IsNullOrWhiteSpace(IsoCopiedPath)) items.Add($"copied ISO {IsoCopiedPath}");
+            if (ToolCopied && !string.IsNullOrWhiteSpace(DeviceWork)) items.Add($@"{DeviceWork}\{RemoteRun.Folder}\WindowsUpgradeTool.exe");
+            else if (WorkDirCreated && !string.IsNullOrWhiteSpace(DeviceWork)) items.Add($@"{DeviceWork}\{RemoteRun.Folder}");
+            return items;
+        }
+
+        public string Summary()
+        {
+            var pc = string.IsNullOrWhiteSpace(Computer) ? "the device" : Computer;
+            var items = Items();
+            if (WasFollowingExisting)
+            {
+                if (items.Count > 0)
+                    return $"Stopped following {pc}. The run continues on the device. Left to clean up on {pc} afterwards: {string.Join("; ", items)}.";
+                if (!string.IsNullOrWhiteSpace(DeviceWork))
+                    return $"Stopped following {pc}. The run continues on the device; its files stay in {DeviceWork} until it finishes.";
+                return $"Cancelled while connecting to {pc}. Nothing was copied or started; nothing to clean up on the device.";
+            }
+            if (ServiceStarted)
+            {
+                if (items.Count > 0)
+                    return $"Stopped following {pc} (the run may still continue on the device). Left to clean up on {pc}: {string.Join("; ", items)}.";
+                return $"Stopped following {pc}. The run continues on the device; its files stay in {DeviceWork ?? @"ProgramData\WindowsUpgradeTool"} until it finishes.";
+            }
+            if (items.Count > 0)
+                return $"Stopped before the run started on {pc}. Left to clean up on the device: {string.Join("; ", items)}.";
+            if (CancelledWhileConnecting)
+                return $"Cancelled while connecting to {pc}. Nothing was copied or started; nothing to clean up on the device.";
+            return $"Nothing was copied or started on {pc}; nothing to clean up on the device.";
+        }
+    }
+
     public enum RemoteRestartKind { None, NotRebootedYet, RebootedWaitingToResume, RebootedAndResumed, RestartLoop }
 
     public sealed class RemoteRestartAssessment

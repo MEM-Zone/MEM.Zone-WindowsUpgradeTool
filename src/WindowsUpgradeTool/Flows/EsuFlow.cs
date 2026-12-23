@@ -139,12 +139,20 @@ namespace WindowsUpgradeTool.Flows
                     else if (CatalogIsNewer(media, d, o, log, out var pinnedTarget))
                     {
                         var build = media;
-                        media = Download(o, d, log, pinnedTarget);
-                        media.Manifest = build.Manifest;
-                        media.EsuPath = build.EsuPath;
-                        media.Facts.EsuKeyOnMedia = build.Facts.EsuKeyOnMedia;
-                        media.Facts.EsuYears = build.Facts.EsuYears;
-                        build.Dispose();
+                        try
+                        {
+                            media = Download(o, d, log, pinnedTarget);
+                            media.Manifest = build.Manifest;
+                            media.EsuPath = build.EsuPath;
+                            media.Facts.EsuKeyOnMedia = build.Facts.EsuKeyOnMedia;
+                            media.Facts.EsuYears = build.Facts.EsuYears;
+                            build.Dispose();
+                        }
+                        catch (Exception ex) when (pinnedTarget == null && (ex is WebException || ex is ToolException))
+                        {
+                            log.Warn($"Couldn't download newer updates from Microsoft ({ex.Message}); continuing with the media's own updates.");
+                            media = build;
+                        }
                     }
                 }
                 else
@@ -587,11 +595,23 @@ namespace WindowsUpgradeTool.Flows
         private static bool Confirm(Options o, DeviceFacts d, MediaSession media, List<PackageEntry> plan, Logger log)
         {
             bool keys = media.Facts.EsuKeyOnMedia;
+            string esuSummary = "ESU: already active";
+            if (keys)
+            {
+                try
+                {
+                    esuSummary = "ESU keys: " + string.Join(", ", ReadKeys(File.ReadAllText(media.EsuPath)).OrderBy(k => k.Year).Select(k => $"Year {k.Year} {Keys.Mask(k.Mak)}"));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException
+                                           || ex is CryptographicException || ex is System.Runtime.Serialization.SerializationException)
+                {
+                    throw new ToolException($"The ESU keys file ({Path.GetFileName(media.EsuPath)}) can't be read: {ex.Message}", ex);
+                }
+            }
             var lines = new List<string>
             {
                 $"Device: {d.ComputerName}, {d.EditionId} {d.Build}.{d.Ubr}",
-                keys ? "ESU keys: " + string.Join(", ", ReadKeys(File.ReadAllText(media.EsuPath)).OrderBy(k => k.Year).Select(k => $"Year {k.Year} {Keys.Mask(k.Mak)}"))
-                    : "ESU: already active",
+                esuSummary,
                 "Updates: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "none needed"),
                 "Restarts: as the updates need them; it continues automatically after each",
             };

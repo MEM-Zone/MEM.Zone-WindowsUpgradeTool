@@ -90,8 +90,7 @@ namespace WindowsUpgradeTool.Platform
                 case ProbeGroup.Security:
                     d.BitLockerOn = BitLockerOn(log);
                     d.ThirdPartyAntivirus = SecurityProducts.ThirdPartyAntivirus(AntivirusNames(log));
-                    d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(
-                        ServiceController.GetServices().Concat(ServiceController.GetDevices()).Select(s => s.ServiceName).ToList());
+                    d.ThirdPartyEncryption = SecurityProducts.EncryptionProduct(ServiceAndDeviceNames());
                     break;
                 case ProbeGroup.Win11:
                     d.Win11 = Win11(log, new DriveInfo(Paths.SystemDriveRoot).TotalSize, Environment.Is64BitOperatingSystem);
@@ -99,6 +98,21 @@ namespace WindowsUpgradeTool.Platform
                 case ProbeGroup.Health:
                     HealthProbe.Fill(d, log);
                     break;
+            }
+        }
+
+        private static List<string> ServiceAndDeviceNames()
+        {
+            var controllers = new List<ServiceController>();
+            try
+            {
+                controllers.AddRange(ServiceController.GetServices());
+                controllers.AddRange(ServiceController.GetDevices());
+                return controllers.Select(s => s.ServiceName).ToList();
+            }
+            finally
+            {
+                foreach (var controller in controllers) controller.Dispose();
             }
         }
 
@@ -273,9 +287,10 @@ namespace WindowsUpgradeTool.Platform
             {
                 // Every property, so the instance carries the path IsReady is invoked on.
                 using (var searcher = new ManagementObjectSearcher(@"root\CIMV2\Security\MicrosoftTpm", "SELECT * FROM Win32_Tpm"))
+                using (var results = searcher.Get())
                 {
                     f.TpmFound = false;
-                    foreach (ManagementObject mo in searcher.Get())
+                    foreach (ManagementObject mo in results)
                     {
                         using (mo)
                         {
@@ -319,8 +334,9 @@ namespace WindowsUpgradeTool.Platform
                 foreach (var filter in new[] { "IsSystem = TRUE", "IsBoot = TRUE" })
                 {
                     using (var searcher = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT Number, PartitionStyle FROM MSFT_Disk WHERE " + filter))
+                    using (var results = searcher.Get())
                     {
-                        foreach (ManagementObject mo in searcher.Get())
+                        foreach (ManagementObject mo in results)
                         {
                             using (mo)
                             {

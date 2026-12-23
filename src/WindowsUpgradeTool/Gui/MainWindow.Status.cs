@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -243,10 +244,15 @@ namespace WindowsUpgradeTool.Gui
             return facts;
         }
 
+        private int _statusLogListGen, _statusLogReadGen;
+
         /// <summary>The logs as they come: the list follows new files on each refresh and keeps the one being read.</summary>
-        private void RefreshLogList(string tempDrive)
+        private async void RefreshLogList(string tempDrive)
         {
-            var logs = LogBundle.Viewable(new[] { Paths.Logs }.Concat(WinSetup.SetupFolders(tempDrive).Select(f => Path.Combine(f, @"Sources\Panther"))));
+            int gen = ++_statusLogListGen;
+            var logs = await Task.Run(() =>
+                LogBundle.Viewable(new[] { Paths.Logs }.Concat(WinSetup.SetupFolders(tempDrive).Select(f => Path.Combine(f, @"Sources\Panther")))));
+            if (gen != _statusLogListGen) return;
             var current = CmbLogs.ItemsSource as List<KeyValuePair<string, string>>;
             if (current != null && current.Select(l => l.Value).SequenceEqual(logs.Select(l => l.Value), StringComparer.OrdinalIgnoreCase)) return;
             var selected = CmbLogs.SelectedItem is KeyValuePair<string, string> log ? log.Value : null;
@@ -255,9 +261,14 @@ namespace WindowsUpgradeTool.Gui
             CmbLogs.SelectedIndex = index >= 0 ? index : logs.Count > 0 ? 0 : -1;
         }
 
-        private void CmbLogs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private async void CmbLogs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (CmbLogs.SelectedItem is KeyValuePair<string, string> log) TxtLog.Text = ReadLog(log.Value);
+            if (!(CmbLogs.SelectedItem is KeyValuePair<string, string> log)) return;
+            int gen = ++_statusLogReadGen;
+            var path = log.Value;
+            var text = await Task.Run(() => ReadLog(path));
+            if (gen != _statusLogReadGen) return;
+            if (CmbLogs.SelectedItem is KeyValuePair<string, string> still && still.Value == path) TxtLog.Text = text;
         }
 
         private void BtnOpenLogFile_Click(object sender, RoutedEventArgs e)

@@ -369,5 +369,113 @@ namespace WindowsUpgradeTool.Tests
             Assert.Equal(null, defaultRestored.UpdateMonth, "default UpdateMonth stays null");
             Assert.True(!defaultRestored.NoDotNet, "default NoDotNet stays false");
         }
+
+        public static void RemoteLeftoversReportsNothingWhenCancelledWhileConnecting()
+        {
+            var leftovers = new RemoteLeftovers
+            {
+                Computer = "PC-01",
+                CancelledWhileConnecting = true,
+            };
+            Assert.Equal(0, leftovers.Items().Count, "nothing left to clean up");
+            var summary = leftovers.Summary();
+            Assert.True(summary.Contains("PC-01"), "mentions computer name");
+            Assert.True(summary.Contains("Nothing was copied or started"), "says nothing was copied or started");
+            Assert.True(summary.Contains("nothing to clean up"), "says nothing to clean up");
+
+            var followingConnect = new RemoteLeftovers
+            {
+                Computer = "PC-02",
+                WasFollowingExisting = true,
+                CancelledWhileConnecting = true,
+            };
+            Assert.True(followingConnect.Summary().Contains("nothing to clean up"), "following cancelled while connecting reports nothing to clean up");
+        }
+
+        public static void RemoteLeftoversListsPartialIsoToolAndService()
+        {
+            var leftovers = new RemoteLeftovers
+            {
+                Computer = "PC-03",
+                DeviceWork = @"C:\ProgramData\WindowsUpgradeTool",
+                WorkDirCreated = true,
+                IsoPartialPath = @"C:\ProgramData\WindowsUpgradeTool\Media\win10.iso.partial",
+                ToolCopied = true,
+                ServiceMayBeRegistered = true,
+            };
+            var items = leftovers.Items();
+            Assert.Equal(3, items.Count, "lists service, partial ISO, and copied exe");
+            Assert.True(items[0].Contains(RemoteRun.ServiceName), "lists service name");
+            Assert.True(items[1].Contains("win10.iso.partial"), "lists partial ISO");
+            Assert.True(items[2].Contains(@"C:\ProgramData\WindowsUpgradeTool\Remote\WindowsUpgradeTool.exe"), "lists copied exe");
+            var summary = leftovers.Summary();
+            Assert.True(summary.Contains("Left to clean up"), "summary lists leftovers");
+            Assert.True(summary.Contains("Stopped before the run started"), "states run never started");
+
+            var dirOnly = new RemoteLeftovers
+            {
+                Computer = "PC-04",
+                DeviceWork = @"C:\ProgramData\WindowsUpgradeTool",
+                WorkDirCreated = true,
+            };
+            Assert.Equal(1, dirOnly.Items().Count, "lists created Remote dir");
+            Assert.True(dirOnly.Items()[0].EndsWith(@"\Remote"), "names Remote folder");
+
+            var copiedIso = new RemoteLeftovers
+            {
+                Computer = "PC-05",
+                DeviceWork = @"C:\ProgramData\WindowsUpgradeTool",
+                IsoCopiedPath = @"C:\ProgramData\WindowsUpgradeTool\Media\win10.iso",
+                ServiceStarted = true,
+                ServiceMayBeRegistered = true,
+            };
+            var startedSummary = copiedIso.Summary();
+            Assert.True(startedSummary.Contains("may still continue"), "notes started run may continue");
+            Assert.True(startedSummary.Contains("copied ISO"), "mentions copied ISO");
+
+            var following = new RemoteLeftovers
+            {
+                Computer = "PC-06",
+                DeviceWork = @"C:\ProgramData\WindowsUpgradeTool",
+                WasFollowingExisting = true,
+            };
+            Assert.True(following.Summary().Contains("The run continues on the device"), "following reports run continues");
+        }
+
+        public static void OptionsCloneCopiesScalarAndListFields()
+        {
+            var original = new Options
+            {
+                Command = Command.Upgrade,
+                Computer = "PC-09",
+                Iso = @"\\srv\share\w10.iso",
+                Target = Target.Win10,
+                RemoteUser = @"CORP\admin",
+                RemotePassword = "secret",
+                OnlineUpdates = true,
+                UpdateMonth = "2026-03",
+                NoDotNet = true,
+                Recheck = new List<string> { "disk" },
+                Editions = new List<string> { "Professional" },
+                EsuMaks = new List<string> { HomeKey },
+            };
+            var clone = original.Clone();
+            Assert.Equal(original.Command, clone.Command, "command");
+            Assert.Equal(original.Computer, clone.Computer, "computer");
+            Assert.Equal(original.Iso, clone.Iso, "iso");
+            Assert.Equal(original.Target, clone.Target, "target");
+            Assert.Equal(original.RemoteUser, clone.RemoteUser, "remote user");
+            Assert.Equal(original.RemotePassword, clone.RemotePassword, "remote password");
+            Assert.Equal(original.OnlineUpdates, clone.OnlineUpdates, "online updates");
+            Assert.Equal(original.UpdateMonth, clone.UpdateMonth, "update month");
+            Assert.Equal(original.NoDotNet, clone.NoDotNet, "no dotnet");
+
+            clone.Recheck.Add("tpm");
+            clone.Editions.Add("Enterprise");
+            clone.EsuMaks.Clear();
+            Assert.Equal(1, original.Recheck.Count, "Recheck list cloned independently");
+            Assert.Equal(1, original.Editions.Count, "Editions list cloned independently");
+            Assert.Equal(1, original.EsuMaks.Count, "EsuMaks list cloned independently");
+        }
     }
 }

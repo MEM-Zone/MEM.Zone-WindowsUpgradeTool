@@ -161,7 +161,7 @@ namespace WindowsUpgradeTool.Flows
                         Invalidate(work, ExportMark);
                         ClearFromWork(serviced);
                         foreach (var image in selected)
-                            Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:max /CheckIntegrity", log);
+                            Dism($"/Export-Image /SourceImageFile:\"{installImage}\" /SourceIndex:{image.Index} /DestinationImageFile:\"{serviced}\" /Compress:fast /CheckIntegrity", log);
                         Mark(work, ExportMark, exportKey);
                     }
 
@@ -583,8 +583,15 @@ namespace WindowsUpgradeTool.Flows
             {
                 foreach (var undo in done)
                 {
-                    if (undo.Key != null) File.Copy(undo.Key, undo.Value, true);
-                    else Fs.DeleteFileIfExists(undo.Value);
+                    try
+                    {
+                        if (undo.Key != null) File.Copy(undo.Key, undo.Value, true);
+                        else Fs.DeleteFileIfExists(undo.Value);
+                    }
+                    catch (Exception undoEx) when (undoEx is IOException || undoEx is UnauthorizedAccessException)
+                    {
+                        log.Warn($"  Couldn't restore {Path.GetFileName(undo.Value)}: {undoEx.Message}");
+                    }
                 }
                 warnings.Add("Boot image not updated: " + ex.Message);
                 log.Warn("  Boot image not updated, the media's own boot files kept: " + ex.Message);
@@ -893,6 +900,7 @@ namespace WindowsUpgradeTool.Flows
         public static PackageIndex Resolve(Options o, string arch, string updates, Logger log, Target target)
         {
             var index = new PackageIndex();
+            bool catalogFailed = false;
             if (!o.NoCatalog)
             {
                 try
@@ -903,11 +911,12 @@ namespace WindowsUpgradeTool.Flows
                 catch (WebException ex)
                 {
                     if (string.IsNullOrWhiteSpace(o.MsuFolder)) throw new ToolException("Microsoft Update Catalog unreachable and no /MsuFolder given: " + ex.Message);
+                    catalogFailed = true;
                     log.Warn("Microsoft Update Catalog unreachable (" + ex.Message + "); using /MsuFolder.");
                 }
             }
             if (!string.IsNullOrWhiteSpace(o.MsuFolder))
-                FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, target, arch, o.NoCatalog ? null : new CatalogClient(log), log);
+                FromFolder(index, Path.GetFullPath(o.MsuFolder), updates, o.NoDotNet, target, arch, (o.NoCatalog || catalogFailed) ? null : new CatalogClient(log), log);
 
             if (target == Target.Win11)
             {
@@ -989,11 +998,13 @@ namespace WindowsUpgradeTool.Flows
             return latest == null || latest.Kb == Thresholds.BaseLcuKb ? null : latest;
         }
 
-        /// <summary>Windows 10's newest .NET Framework update in the Catalog, of this month or the last.</summary>
+        /// <summary>Windows 10's newest .NET Framework update in the Catalog, of this month or the prior two months.</summary>
         internal static CatalogEntry NewestDotNet(CatalogClient catalog, string arch)
         {
             var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-            var rows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+            var rows = catalog.Search(UpdatePicker.DotNetQuery(thisMonth, arch))
+                .Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)))
+                .Concat(catalog.Search(UpdatePicker.DotNetQuery(thisMonth.AddMonths(-2), arch)));
             return UpdatePicker.LatestDotNet(rows, arch);
         }
 
@@ -1089,7 +1100,20 @@ namespace WindowsUpgradeTool.Flows
             {
                 var file = Path.GetFileName(new Uri(url).LocalPath);
                 var target = Path.Combine(updates, file);
-                if (File.Exists(target)) log.Detail("Already downloaded: " + file);
+                if (File.Exists(target))
+                {
+                    var expectedSha1 = UpdatePicker.Sha1FromFileName(file);
+                    if (!string.IsNullOrEmpty(expectedSha1) && !string.Equals(Fs.Sha1(target), expectedSha1, StringComparison.OrdinalIgnoreCase))
+                    {
+                        log.Warn($"Cached update {file} failed SHA-1 verification; downloading it again.");
+                        Fs.DeleteFileIfExists(target);
+                        catalog.Download(url, target);
+                    }
+                    else
+                    {
+                        log.Detail("Already downloaded: " + file);
+                    }
+                }
                 else
                 {
                     log.Info($"Downloading {title}");
@@ -1110,6 +1134,8 @@ namespace WindowsUpgradeTool.Flows
             var thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
             var lcuRows = catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth, arch)).Concat(catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), arch))).ToList();
             var latest = Win11UpdatePicker.LatestLcu(lcuRows, arch);
+            if (latest == null)
+                latest = Win11UpdatePicker.LatestLcu(catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth.AddMonths(-2), arch)), arch);
             if (latest == null) log.Warn($"No Windows 11 26H2 cumulative update for {arch} in the Catalog.");
             else
             {
@@ -1125,7 +1151,9 @@ namespace WindowsUpgradeTool.Flows
 
             if (!o.NoDotNet)
             {
-                var dotNetRows = catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth, arch)).Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)));
+                var dotNetRows = catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth, arch))
+                    .Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), arch)))
+                    .Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-2), arch)));
                 var dotNet = Win11UpdatePicker.LatestDotNet(dotNetRows, arch);
                 if (dotNet != null) Add(index, catalog, PackageRoles.DotNet, dotNet, updates, log);
                 else log.Warn($"No .NET Framework cumulative update for Windows 11 26H2 {arch} in the Catalog.");

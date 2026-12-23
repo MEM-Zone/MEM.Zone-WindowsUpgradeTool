@@ -618,7 +618,8 @@ namespace WindowsUpgradeTool.Flows
             if (report.Route.Lane == Lane.Iso) lines.Add("Backup: " + BackupReminder);
             lines.Add("Afterwards: " + (plan.Count > 0 ? string.Join(", ", plan.Where(e => e.Role != PackageRoles.Checkpoint).Select(e => "KB" + e.Kb)) : "no updates needed"));
             if (o.OnlineUpdates)
-                lines.Add("Online updates: " + (pfo.Target == Target.Win11 ? "Latest available" : UpdatePicker.FormatReleaseShort(o.UpdateMonth)));
+                lines.Add("Online updates: " + (pfo.Target == Target.Win11 ? "Latest available" : UpdatePicker.FormatReleaseShort(o.UpdateMonth))
+                    + " (newer Catalog updates are fetched if available)");
             if (Targets.HasEsu(pfo.Target))
                 lines.Add("ESU: " + (media.Facts.EsuKeyOnMedia ? $"Year 1–{media.Facts.EsuYears} keys, activated after the upgrade" : "no keys on the media"));
             var warnings = report.Checks.Count(c => c.Severity == Severity.Warn);
@@ -1069,7 +1070,7 @@ namespace WindowsUpgradeTool.Flows
                     }
                 }
             }
-            catch (WebException ex)
+            catch (Exception ex) when (ex is WebException || ex is ToolException)
             {
                 if (hasPinned)
                     throw new ToolException($"Microsoft Update Catalog couldn't be reached to check {o.UpdateMonth}: {ex.Message}", ex);
@@ -1097,6 +1098,8 @@ namespace WindowsUpgradeTool.Flows
                 var lcuRows = catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth, d.Architecture))
                     .Concat(catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth.AddMonths(-1), d.Architecture))).ToList();
                 var latest = Win11UpdatePicker.LatestLcu(lcuRows, d.Architecture);
+                if (latest == null)
+                    latest = Win11UpdatePicker.LatestLcu(catalog.Search(Win11UpdatePicker.LcuQuery(thisMonth.AddMonths(-2), d.Architecture)), d.Architecture);
                 if (latest != null && !string.IsNullOrEmpty(latest.Kb))
                 {
                     int ubr = Win11UpdatePicker.Ubr(latest, d.Architecture);
@@ -1128,7 +1131,8 @@ namespace WindowsUpgradeTool.Flows
                 else
                 {
                     var dotNetRows = catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth, d.Architecture))
-                        .Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), d.Architecture)));
+                        .Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-1), d.Architecture)))
+                        .Concat(catalog.Search(Win11UpdatePicker.DotNetQuery(thisMonth.AddMonths(-2), d.Architecture)));
                     var dotNet = Win11UpdatePicker.LatestDotNet(dotNetRows, d.Architecture);
                     if (dotNet != null && !string.IsNullOrEmpty(dotNet.Kb))
                     {
@@ -1150,7 +1154,7 @@ namespace WindowsUpgradeTool.Flows
                     }
                 }
             }
-            catch (WebException ex)
+            catch (Exception ex) when (ex is WebException || ex is ToolException)
             {
                 log.Warn($"Microsoft Update Catalog couldn't be reached ({ex.Message}); continuing with the ISO's own updates.");
             }
@@ -1185,6 +1189,7 @@ namespace WindowsUpgradeTool.Flows
             Fs.DeleteDirectoryIfExists(Paths.Packages);
             Fs.DeleteDirectoryIfExists(Paths.PostOobe);
             Fs.DeleteDirectoryIfExists(Paths.Rollback);
+            Fs.DeleteDirectoryIfExists(Paths.SetupTaskFolder);
             Fs.DeleteFileIfExists(Paths.State);
             Results.MarkNotStarted(log);
             log.Detail("Cleared staged work after the failed start.");

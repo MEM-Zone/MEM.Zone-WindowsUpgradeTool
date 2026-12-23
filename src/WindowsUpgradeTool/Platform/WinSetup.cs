@@ -351,9 +351,19 @@ namespace WindowsUpgradeTool.Platform
         /// <summary>Hard blocks from the newest CompatData_*.xml, read from the $WINDOWS.~BT Setup used (the /TempDrive drive's, or C:'s).</summary>
         public static List<CompatBlock> ReadCompatBlocks(string tempDrive, Logger log)
         {
-            var latest = PantherFolders(tempDrive).Where(Directory.Exists)
-                .SelectMany(p => new DirectoryInfo(p).GetFiles("CompatData_*.xml"))
-                .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+            var candidates = new List<FileInfo>();
+            foreach (var folder in PantherFolders(tempDrive).Where(Directory.Exists))
+            {
+                try
+                {
+                    candidates.AddRange(new DirectoryInfo(folder).GetFiles("CompatData_*.xml"));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Detail($"Couldn't list {folder}: {ex.Message}");
+                }
+            }
+            var latest = candidates.OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
             if (latest == null) return new List<CompatBlock>();
             try
             {
@@ -399,7 +409,7 @@ namespace WindowsUpgradeTool.Platform
                     var summary = Parsers.ParseSetupDiag(File.ReadAllText(Paths.SetupDiagResults));
                     if (summary != null) log.Error("SetupDiag: " + summary);
                 }
-                catch (XmlException ex)
+                catch (Exception ex) when (ex is XmlException || ex is IOException || ex is UnauthorizedAccessException)
                 {
                     log.Warn("SetupDiag results unreadable: " + ex.Message);
                 }

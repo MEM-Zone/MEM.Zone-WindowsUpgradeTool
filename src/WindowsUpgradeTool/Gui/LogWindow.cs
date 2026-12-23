@@ -109,11 +109,11 @@ namespace WindowsUpgradeTool.Gui
             VirtualizingPanel.SetIsVirtualizing(_list, true);
             VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
             ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
-            Grid.SetIsSharedSizeScope(_list, true);
             _list.HorizontalContentAlignment = HorizontalAlignment.Stretch;
 
             Content = Layout();
 
+            TextSearch.SetTextPath(_pick, "Key");
             _pick.ItemsSource = logs;
             _pick.SelectedIndex = Math.Max(0, logs.FindIndex(l => string.Equals(l.Value, select, StringComparison.OrdinalIgnoreCase)));
             _pick.SelectionChanged += (s, e) => Load(scrollToEnd: true);
@@ -263,20 +263,86 @@ namespace WindowsUpgradeTool.Gui
                 }).ToList();
         }
 
-        /// <summary>A log still being written (a run in progress) is read again when it grows; the view stays at the end if it was there.</summary>
-        private void FollowFile()
+        /// <summary>A log still being written (a run in progress) is checked off the UI thread and tailed incrementally when it only grew.</summary>
+        private async void FollowFile()
         {
             if (_path == null || _loading || !IsVisible) return;
+            var path = _path;
+            var knownLength = _length;
+            var knownWritten = _written;
+            var isXml = path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
+            int version = _loadVersion;
+            _loading = true;
             try
             {
-                var info = new FileInfo(_path);
-                if (!info.Exists || (info.Length == _length && info.LastWriteTimeUtc == _written)) return;
+                var stat = await Task.Run(() =>
+                {
+                    try
+                    {
+                        var info = new FileInfo(path);
+                        return info.Exists ? new { info.Length, info.LastWriteTimeUtc } : null;
+                    }
+                    catch (IOException)
+                    {
+                        return null;
+                    }
+                });
+                if (version != _loadVersion || _path != path || !IsVisible) return;
+                if (stat == null || (stat.Length == knownLength && stat.LastWriteTimeUtc == knownWritten)) return;
+                if (isXml || knownLength < 0 || stat.Length < knownLength || !string.IsNullOrEmpty(_note.Text))
+                {
+                    _loading = false;
+                    Load(scrollToEnd: AtEnd());
+                    return;
+                }
+                int baseLine = _entries.Count;
+                var tail = await Task.Run(() => ReadTail(path, knownLength, baseLine));
+                if (version != _loadVersion || _path != path || !IsVisible) return;
+                if (tail == null)
+                {
+                    _loading = false;
+                    Load(scrollToEnd: AtEnd());
+                    return;
+                }
+                bool atEnd = AtEnd();
+                if (tail.Entries.Count > 0) _entries.AddRange(tail.Entries);
+                _length = tail.Length;
+                _written = tail.Written;
+                Filter();
+                if (atEnd && _list.Items.Count > 0) _list.ScrollIntoView(_list.Items[_list.Items.Count - 1]);
             }
-            catch (IOException)
+            finally
             {
-                return;
+                if (version == _loadVersion) _loading = false;
             }
-            Load(scrollToEnd: AtEnd());
+        }
+
+        private static ReadResult ReadTail(string path, long fromOffset, int existingCount)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length < fromOffset) return null;
+                var lines = new List<string>();
+                long newLength = info.Length;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    stream.Seek(fromOffset, SeekOrigin.Begin);
+                    using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false))
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null) lines.Add(line);
+                    }
+                    newLength = stream.Position;
+                }
+                var parsed = LogLines.Parse(lines);
+                for (int i = 0; i < parsed.Count; i++) parsed[i].Line += existingCount;
+                return new ReadResult { Entries = parsed, Length = newLength, Written = info.LastWriteTimeUtc };
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         private bool AtEnd()
@@ -377,17 +443,29 @@ namespace WindowsUpgradeTool.Gui
             if (rows.Count == 0) rows = (_list.ItemsSource as List<Row>) ?? new List<Row>();
             var text = string.Join(Environment.NewLine, rows.Select(r =>
                 $"{r.Entry.Time:yyyy-MM-dd HH:mm:ss} [{r.Entry.Level}]{(r.Entry.Source.Length > 0 ? " " + r.Entry.Source : "")} {r.Entry.Message}"));
-            if (text.Length > 0) Clipboard.SetText(text);
+            if (text.Length == 0) return;
+            try
+            {
+                Clipboard.SetText(text);
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                // Clipboard temporarily held by another process.
+            }
         }
 
         private void ShowInFolder()
         {
-            if (_path != null && File.Exists(_path)) Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + _path + "\"") { UseShellExecute = false });
+            if (_path == null || !File.Exists(_path)) return;
+            try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + _path + "\"") { UseShellExecute = false }); }
+            catch (Exception ex) when (ex is Win32Exception || ex is IOException || ex is InvalidOperationException) { }
         }
 
         private void OpenRaw()
         {
-            if (_path != null && File.Exists(_path)) Process.Start(new ProcessStartInfo("notepad.exe", "\"" + _path + "\"") { UseShellExecute = false });
+            if (_path == null || !File.Exists(_path)) return;
+            try { Process.Start(new ProcessStartInfo("notepad.exe", "\"" + _path + "\"") { UseShellExecute = false }); }
+            catch (Exception ex) when (ex is Win32Exception || ex is IOException || ex is InvalidOperationException) { }
         }
 
         private void OnKey(object sender, KeyEventArgs e)
@@ -419,12 +497,12 @@ namespace WindowsUpgradeTool.Gui
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width='72'/>
         <ColumnDefinition Width='18'/>
-        <ColumnDefinition Width='Auto' SharedSizeGroup='Source'/>
+        <ColumnDefinition Width='110'/>
         <ColumnDefinition Width='*'/>
       </Grid.ColumnDefinitions>
       <TextBlock Text='{Binding Time}' Foreground='#6E6E73' FontFamily='{DynamicResource MonoFont}'/>
       <Ellipse Grid.Column='1' Width='8' Height='8' Fill='{Binding Dot}' VerticalAlignment='Center' HorizontalAlignment='Left'/>
-      <TextBlock Grid.Column='2' Text='{Binding Source}' Foreground='#6E6E73' Margin='0,0,10,0' MinWidth='0'/>
+      <TextBlock Grid.Column='2' Text='{Binding Source}' Foreground='#6E6E73' Margin='0,0,10,0' TextTrimming='CharacterEllipsis'/>
       <TextBlock Grid.Column='3' Text='{Binding Text}' TextTrimming='CharacterEllipsis'/>
     </Grid>
   </Border>

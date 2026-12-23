@@ -272,6 +272,7 @@
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                 <TextBlock x:Name="TxtPercent" FontSize="17" FontWeight="SemiBold" Margin="12,2,14,0"/>
                 <Button x:Name="BtnCancel" Style="{StaticResource Btn}" Content="Cancel" Click="BtnCancel_Click"/>
+                <Button x:Name="BtnRunRetry" Style="{StaticResource BtnDefault}" Content="Retry" Height="28" Padding="12,0" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnRunRetry_Click" AutomationProperties.Name="Retry this run"/>
                 <Button x:Name="BtnRemoteRestart" Style="{StaticResource BtnDefault}" Content="Restart Now" Height="28" Padding="12,0" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnRemoteRestart_Click"/>
                 <Button x:Name="BtnDismiss" Style="{StaticResource Btn}" Content="Done" Click="BtnDismiss_Click"/>
               </StackPanel>
@@ -421,7 +422,7 @@
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <ComboBox x:Name="CmbLogs" Width="190" VerticalContentAlignment="Center" SelectionChanged="CmbLogs_SelectionChanged"
-                              DisplayMemberPath="Key" AutomationProperties.Name="Log to show"/>
+                              DisplayMemberPath="Key" TextSearch.TextPath="Key" AutomationProperties.Name="Log to show"/>
                     <Button Style="{StaticResource Btn}" Content="Open Log" Margin="10,0,0,0" Click="BtnOpenLogFile_Click" AutomationProperties.Name="Open the log shown"/>
                   </StackPanel>
                   <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -1456,7 +1457,7 @@
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                       <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                       <ComboBox x:Name="CmbDetailLogs" Width="190" VerticalContentAlignment="Center" DisplayMemberPath="Key"
-                                SelectionChanged="CmbDetailLogs_SelectionChanged" AutomationProperties.Name="Log to show"/>
+                                TextSearch.TextPath="Key" SelectionChanged="CmbDetailLogs_SelectionChanged" AutomationProperties.Name="Log to show"/>
                       <Button Style="{StaticResource Btn}" Content="Open Log" Margin="10,0,0,0" Click="BtnOpenDetailLog_Click"/>
                     </StackPanel>
                     <TextBlock Text="Logs" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -2410,7 +2411,7 @@
                   <Border Style="{StaticResource FirstRow}" MinHeight="48">
                     <DockPanel>
                       <ComboBox x:Name="CmbSetTargetRelease" DockPanel.Dock="Right" Width="290" VerticalContentAlignment="Center" Margin="12,0,0,0"
-                                DisplayMemberPath="Value" SelectedValuePath="Key"
+                                DisplayMemberPath="Value" TextSearch.TextPath="Value" SelectedValuePath="Key"
                                 SelectionChanged="CmbSetTargetRelease_SelectionChanged"
                                 AutomationProperties.Name="Target release"/>
                       <StackPanel VerticalAlignment="Center">
