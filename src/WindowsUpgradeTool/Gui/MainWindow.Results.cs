@@ -765,6 +765,7 @@ namespace WindowsUpgradeTool.Gui
             if (CmbDetailLogs.Items.Count == 0) TxtDetailLog.Text = "This device hasn't copied any logs here.";
             PnlDeviceDetail.Visibility = Visibility.Visible;
             FitLogBoxes();
+            _ = Dispatcher.BeginInvoke((Action)FitLogBoxes, System.Windows.Threading.DispatcherPriority.Loaded);
             PnlDeviceDetail.ScrollToTop();
         }
 

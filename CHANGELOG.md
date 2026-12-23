@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.50.1] - 2026-12-23
+
+### Changed
+
+- Replaced the fixed-column list in the Log Viewer (`LogWindow`) with a `ListView` + `GridView` featuring column headers (**Time**, **Level**, **Source**, **Message**), drag-resizable columns, an adaptive **Source** column that hides automatically when a log has no component names, horizontal scrolling when widened, and a vertical splitter between the log list and detail pane.
+
+### Fixed
+
+- Bounded the **Results** (`TxtDetailLog`) and **This Device** (`TxtLog`) log heights to the actual displayable viewport of their scroll panes so the entire Logs section always fits on screen regardless of window or display size.
+
 ## [3.50.0] - 2026-12-23
 
 ### Added

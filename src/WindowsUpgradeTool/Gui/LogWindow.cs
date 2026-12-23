@@ -34,6 +34,7 @@ namespace WindowsUpgradeTool.Gui
             public LogEntry Entry { get; set; }
             public string Time { get; set; }
             public Brush Dot { get; set; }
+            public string Level { get; set; }
             public Brush Tint { get; set; }
             public string Source { get; set; }
             public string Text { get; set; }
@@ -49,7 +50,14 @@ namespace WindowsUpgradeTool.Gui
         private readonly TextBlock _summary = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         private readonly Button _firstError;
         private readonly TextBlock _note;
-        private readonly ListBox _list = new ListBox { BorderThickness = new Thickness(0), SelectionMode = SelectionMode.Extended };
+        private readonly ListView _list = new ListView { BorderThickness = new Thickness(0), SelectionMode = SelectionMode.Extended, Background = Brushes.Transparent };
+        private readonly GridView _gridView = new GridView { AllowsColumnReorder = false };
+        private readonly GridViewColumn _colTime;
+        private readonly GridViewColumn _colLevel;
+        private readonly GridViewColumn _colSource;
+        private readonly GridViewColumn _colMessage;
+        private bool _fittingColumns;
+        private bool _userResizedMessage;
         private readonly TextBox _detail = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Brushes.Transparent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         private readonly TextBlock _where;
         private readonly TextBlock _meaning;
@@ -105,18 +113,58 @@ namespace WindowsUpgradeTool.Gui
             _where = new TextBlock { Style = StyleOf("Sub"), Margin = new Thickness(0, 0, 0, 6) };
             _meaning = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
 
-            _list.ItemTemplate = RowTemplate();
+            _colTime = new GridViewColumn
+            {
+                Header = "Time",
+                Width = 76,
+                CellTemplate = CellTemplate("<TextBlock Text='{Binding Time}' Foreground='#6E6E73' FontFamily='{DynamicResource MonoFont}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='4,0'/>"),
+            };
+            _colLevel = new GridViewColumn
+            {
+                Header = "Level",
+                Width = 72,
+                CellTemplate = CellTemplate("<StackPanel Orientation='Horizontal' VerticalAlignment='Center' Margin='4,0'><Ellipse Width='8' Height='8' Fill='{Binding Dot}' VerticalAlignment='Center'/><TextBlock Text='{Binding Level}' Foreground='#6E6E73' Margin='6,0,0,0' TextTrimming='CharacterEllipsis' VerticalAlignment='Center'/></StackPanel>"),
+            };
+            _colSource = new GridViewColumn
+            {
+                Header = "Source",
+                Width = 110,
+                CellTemplate = CellTemplate("<TextBlock Text='{Binding Source}' Foreground='#6E6E73' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='4,0'/>"),
+            };
+            _colMessage = new GridViewColumn
+            {
+                Header = "Message",
+                Width = 720,
+                CellTemplate = CellTemplate("<TextBlock Text='{Binding Text}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='4,0'/>"),
+            };
+            _gridView.Columns.Add(_colTime);
+            _gridView.Columns.Add(_colLevel);
+            _gridView.Columns.Add(_colMessage);
+            _gridView.ColumnHeaderContainerStyle = HeaderStyle();
+            _list.View = _gridView;
+            _list.ItemContainerStyle = RowItemStyle();
             VirtualizingPanel.SetIsVirtualizing(_list, true);
             VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
-            ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+            ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Auto);
             _list.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            ((INotifyPropertyChanged)_colMessage).PropertyChanged += (s, e) =>
+            {
+                if (!_fittingColumns && e.PropertyName == nameof(GridViewColumn.Width))
+                    _userResizedMessage = true;
+            };
+            _list.Loaded += (s, e) => FitMessageColumn();
+            _list.SizeChanged += (s, e) => FitMessageColumn();
 
             Content = Layout();
 
             TextSearch.SetTextPath(_pick, "Key");
             _pick.ItemsSource = logs;
             _pick.SelectedIndex = Math.Max(0, logs.FindIndex(l => string.Equals(l.Value, select, StringComparison.OrdinalIgnoreCase)));
-            _pick.SelectionChanged += (s, e) => Load(scrollToEnd: true);
+            _pick.SelectionChanged += (s, e) =>
+            {
+                _userResizedMessage = false;
+                Load(scrollToEnd: true);
+            };
             _all.Checked += (s, e) => Filter();
             _problems.Checked += (s, e) => Filter();
             _details.Click += (s, e) => Filter();
@@ -162,15 +210,27 @@ namespace WindowsUpgradeTool.Gui
             var summaryBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 10),
                 Child = new StackPanel { Children = { summary, _note } } };
 
-            var listBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(0, 2, 0, 2), Child = _list };
-            var detailBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 10, 0, 0),
+            var listBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(0), ClipToBounds = true, Child = _list };
+            var splitter = new GridSplitter
+            {
+                Height = 8,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
+                ResizeDirection = GridResizeDirection.Rows,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.SizeNS,
+            };
+            var detailBox = new Border { Style = StyleOf("Group"), Padding = new Thickness(14, 10, 14, 10),
                 Child = new DockPanel { Children = { Docked(_where, Dock.Top), Docked(_meaning, Dock.Bottom), _detail } } };
 
             var grid = new Grid();
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(170) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 140 });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(170), MinHeight = 90 });
             grid.Children.Add(listBox);
-            Grid.SetRow(detailBox, 1);
+            Grid.SetRow(splitter, 1);
+            grid.Children.Add(splitter);
+            Grid.SetRow(detailBox, 2);
             grid.Children.Add(detailBox);
 
             var root = new DockPanel { Margin = new Thickness(20, 16, 20, 16) };
@@ -197,7 +257,9 @@ namespace WindowsUpgradeTool.Gui
                 _written = read.Written;
                 _note.Text = read.Note ?? "";
                 _note.Visibility = read.Note == null ? Visibility.Collapsed : Visibility.Visible;
+                UpdateSourceColumn();
                 Filter();
+                FitMessageColumn();
                 if (scrollToEnd && _list.Items.Count > 0) _list.ScrollIntoView(_list.Items[_list.Items.Count - 1]);
             }
             finally
@@ -308,7 +370,9 @@ namespace WindowsUpgradeTool.Gui
                 if (tail.Entries.Count > 0) _entries.AddRange(tail.Entries);
                 _length = tail.Length;
                 _written = tail.Written;
+                UpdateSourceColumn();
                 Filter();
+                FitMessageColumn();
                 if (atEnd && _list.Items.Count > 0) _list.ScrollIntoView(_list.Items[_list.Items.Count - 1]);
             }
             finally
@@ -383,10 +447,42 @@ namespace WindowsUpgradeTool.Gui
             Entry = e,
             Time = e.Time?.ToString("HH:mm:ss") ?? "",
             Dot = e.Level == LogLevel.Error ? ErrorDot : e.Level == LogLevel.Warning ? WarningDot : e.Level == LogLevel.Step ? StepDot : e.Level == LogLevel.Detail ? DetailDot : InfoDot,
+            Level = e.Level == LogLevel.Error ? "Error" : e.Level == LogLevel.Warning ? "Warn" : e.Level == LogLevel.Step ? "Step" : e.Level == LogLevel.Detail ? "Detail" : "Info",
             Tint = e.Level == LogLevel.Error ? ErrorTint : e.Level == LogLevel.Warning ? WarningTint : Brushes.Transparent,
             Source = e.Source,
             Text = e.Message.Split('\n')[0].TrimEnd('\r'),
         };
+
+        private void UpdateSourceColumn()
+        {
+            bool hasSource = _entries != null && _entries.Any(e => !string.IsNullOrEmpty(e.Source));
+            bool shown = _gridView.Columns.Contains(_colSource);
+            if (hasSource && !shown)
+            {
+                if (double.IsNaN(_colSource.Width) || _colSource.Width <= 0) _colSource.Width = 110;
+                int msgIndex = _gridView.Columns.IndexOf(_colMessage);
+                _gridView.Columns.Insert(msgIndex >= 0 ? msgIndex : _gridView.Columns.Count, _colSource);
+            }
+            else if (!hasSource && shown)
+            {
+                _gridView.Columns.Remove(_colSource);
+            }
+        }
+
+        private void FitMessageColumn()
+        {
+            if (_userResizedMessage || _list.ActualWidth <= 0) return;
+            double otherWidth = _gridView.Columns
+                .Where(c => !ReferenceEquals(c, _colMessage))
+                .Sum(c => double.IsNaN(c.Width) ? c.ActualWidth : c.Width);
+            double target = Math.Max(220, Math.Floor(_list.ActualWidth - otherWidth - 26));
+            if (double.IsNaN(_colMessage.Width) || Math.Abs(_colMessage.Width - target) >= 1)
+            {
+                _fittingColumns = true;
+                try { _colMessage.Width = target; }
+                finally { _fittingColumns = false; }
+            }
+        }
 
         private void GoToFirstError()
         {
@@ -489,24 +585,72 @@ namespace WindowsUpgradeTool.Gui
             }
         }
 
-        /// <summary>A row: time, a coloured dot for the kind of line, Setup's component, and the line's first row of text.</summary>
-        private static DataTemplate RowTemplate() => (DataTemplate)XamlReader.Parse(@"
-<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-  <Border Background='{Binding Tint}' Padding='10,3' CornerRadius='4'>
-    <Grid>
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width='72'/>
-        <ColumnDefinition Width='18'/>
-        <ColumnDefinition Width='110'/>
-        <ColumnDefinition Width='*'/>
-      </Grid.ColumnDefinitions>
-      <TextBlock Text='{Binding Time}' Foreground='#6E6E73' FontFamily='{DynamicResource MonoFont}'/>
-      <Ellipse Grid.Column='1' Width='8' Height='8' Fill='{Binding Dot}' VerticalAlignment='Center' HorizontalAlignment='Left'/>
-      <TextBlock Grid.Column='2' Text='{Binding Source}' Foreground='#6E6E73' Margin='0,0,10,0' TextTrimming='CharacterEllipsis'/>
-      <TextBlock Grid.Column='3' Text='{Binding Text}' TextTrimming='CharacterEllipsis'/>
-    </Grid>
-  </Border>
-</DataTemplate>");
+        private static DataTemplate CellTemplate(string innerXaml) => (DataTemplate)XamlReader.Parse(
+            "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" + innerXaml + "</DataTemplate>");
+
+        private static Style HeaderStyle() => (Style)XamlReader.Parse(@"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='GridViewColumnHeader'>
+  <Setter Property='HorizontalContentAlignment' Value='Left'/>
+  <Setter Property='VerticalContentAlignment' Value='Center'/>
+  <Setter Property='FontSize' Value='11'/>
+  <Setter Property='FontWeight' Value='SemiBold'/>
+  <Setter Property='Foreground' Value='#6E6E73'/>
+  <Setter Property='Padding' Value='8,6'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='GridViewColumnHeader'>
+        <Grid SnapsToDevicePixels='True'>
+          <Border x:Name='Bg' Background='#F5F5F7' BorderBrush='#E5E5EA' BorderThickness='0,0,1,1'>
+            <ContentPresenter Margin='{TemplateBinding Padding}'
+                              HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}'
+                              VerticalAlignment='{TemplateBinding VerticalContentAlignment}'
+                              RecognizesAccessKey='True'/>
+          </Border>
+          <Thumb x:Name='PART_HeaderGripper' Width='8' HorizontalAlignment='Right' Margin='0,0,-4,0' Cursor='SizeWE'>
+            <Thumb.Template>
+              <ControlTemplate TargetType='Thumb'>
+                <Border Background='Transparent'/>
+              </ControlTemplate>
+            </Thumb.Template>
+          </Thumb>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'>
+            <Setter TargetName='Bg' Property='Background' Value='#ECECF0'/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>");
+
+        private static Style RowItemStyle() => (Style)XamlReader.Parse(@"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ListViewItem'>
+  <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
+  <Setter Property='VerticalContentAlignment' Value='Center'/>
+  <Setter Property='Padding' Value='0,3'/>
+  <Setter Property='Margin' Value='0'/>
+  <Setter Property='BorderThickness' Value='0'/>
+  <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+  <Setter Property='Background' Value='{Binding Tint}'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='ListViewItem'>
+        <Border x:Name='RowBg' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+          <GridViewRowPresenter VerticalAlignment='Center'/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'>
+            <Setter TargetName='RowBg' Property='Background' Value='#F5F5F7'/>
+          </Trigger>
+          <Trigger Property='IsSelected' Value='True'>
+            <Setter TargetName='RowBg' Property='Background' Value='#EAF2FF'/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>");
 
         private Button MakeButton(string text, RoutedEventHandler click)
         {

@@ -285,12 +285,42 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>The progress card takes about half the column at most, so the page below keeps room and scrolls.</summary>
         private void FitRunCard() => RunCard.MaxHeight = Math.Max(150, MainColumn.ActualHeight * 0.55);
 
+        private void DetailLayout_SizeChanged(object sender, SizeChangedEventArgs e) => FitLogBoxes();
+
         private void FitLogBoxes()
         {
             if (MainColumn == null || MainColumn.ActualHeight <= 0) return;
-            double detailHeight = Math.Max(220, Math.Round(MainColumn.ActualHeight - 260));
-            if (TxtDetailLog != null) TxtDetailLog.Height = detailHeight;
-            if (TxtLog != null) TxtLog.Height = Math.Max(200, Math.Round(MainColumn.ActualHeight * 0.42));
+            if (TxtDetailLog != null)
+            {
+                double viewport = PnlDeviceDetail != null && PnlDeviceDetail.ActualHeight > 0
+                    ? PnlDeviceDetail.ActualHeight
+                    : Math.Max(0, MainColumn.ActualHeight - 220);
+                double headerH = SecDetailLogsHeader != null && SecDetailLogsHeader.ActualHeight > 0
+                    ? SecDetailLogsHeader.ActualHeight + 28
+                    : 54;
+                double footerH = TxtDetailLogsFooter != null && TxtDetailLogsFooter.ActualHeight > 0
+                    ? TxtDetailLogsFooter.ActualHeight + 8
+                    : 26;
+                double logsChrome = headerH + 22 + footerH + 8;
+                double maxFit = Math.Max(80, Math.Floor(viewport - logsChrome));
+                double above = PnlDetailAboveLogs != null && PnlDetailAboveLogs.ActualHeight > 0
+                    ? PnlDetailAboveLogs.ActualHeight
+                    : 0;
+                double remaining = Math.Floor(viewport - above - logsChrome);
+                double detailHeight = (above > 0 && remaining >= 180) ? remaining : maxFit;
+                if (double.IsNaN(TxtDetailLog.Height) || Math.Abs(TxtDetailLog.Height - detailHeight) >= 1)
+                    TxtDetailLog.Height = detailHeight;
+            }
+            if (TxtLog != null)
+            {
+                double statusViewport = PageDevice != null && PageDevice.ActualHeight > 0
+                    ? PageDevice.ActualHeight
+                    : MainColumn.ActualHeight;
+                double statusMaxFit = Math.Max(80, Math.Floor(statusViewport - 150));
+                double logHeight = Math.Min(statusMaxFit, Math.Max(140, Math.Round(statusViewport * 0.45)));
+                if (double.IsNaN(TxtLog.Height) || Math.Abs(TxtLog.Height - logHeight) >= 1)
+                    TxtLog.Height = logHeight;
+            }
         }
 
         /// <summary>WPF doesn't keep a window on screen: on a small display the window shrinks and its pages scroll.</summary>
