@@ -440,6 +440,7 @@ namespace WindowsUpgradeTool.Platform
         }
 
         internal const uint ScManagerConnect = 0x0001, ScManagerCreateService = 0x0002;
+        internal const uint ServiceQueryStatus = 0x0004;
         internal const uint ServiceAllAccess = 0xF01FF;
         internal const uint ServiceWin32OwnProcess = 0x10, ServiceDemandStart = 3, ServiceErrorNormal = 1, ServiceNoChange = 0xFFFFFFFF;
         internal const uint ServiceStopped = 1;
@@ -513,17 +514,32 @@ namespace WindowsUpgradeTool.Platform
         private readonly string _computer;
         private IntPtr _scm, _service;
 
-        public RemoteServiceControl(string computer)
+        private RemoteServiceControl(string computer, uint managerAccess)
         {
             _computer = computer;
-            _scm = RemoteHost.OpenManager(computer, RemoteHost.ScManagerConnect | RemoteHost.ScManagerCreateService);
+            _scm = RemoteHost.OpenManager(computer, managerAccess);
         }
 
-        /// <summary>The service of a run already going (or ended), to follow it; none registered counts as stopped.</summary>
+        public RemoteServiceControl(string computer) : this(computer, RemoteHost.ScManagerConnect | RemoteHost.ScManagerCreateService) { }
+
+        /// <summary>The service of a run already going (or ended), with full access (e.g. to remove it); none registered counts as stopped.</summary>
         public static RemoteServiceControl Attach(string computer)
         {
             var control = new RemoteServiceControl(computer);
             control._service = RemoteHost.OpenService(control._scm, RemoteRun.ServiceName, RemoteHost.ServiceAllAccess);
+            if (control._service == IntPtr.Zero && Marshal.GetLastWin32Error() is int error && error != RemoteHost.ErrorServiceDoesNotExist)
+            {
+                control.Dispose();
+                throw RemoteHost.Unreachable(computer, error);
+            }
+            return control;
+        }
+
+        /// <summary>Least-privilege SCM connection solely for checking whether the remote run service is active.</summary>
+        public static RemoteServiceControl AttachReadOnly(string computer)
+        {
+            var control = new RemoteServiceControl(computer, RemoteHost.ScManagerConnect);
+            control._service = RemoteHost.OpenService(control._scm, RemoteRun.ServiceName, RemoteHost.ServiceQueryStatus);
             if (control._service == IntPtr.Zero && Marshal.GetLastWin32Error() is int error && error != RemoteHost.ErrorServiceDoesNotExist)
             {
                 control.Dispose();
@@ -561,17 +577,41 @@ namespace WindowsUpgradeTool.Platform
 
         /// <summary>
         /// Unregisters the service: at once when it has stopped, else as soon as it stops. Only warns when the device is
-        /// gone (restarting): the next run reuses the registration.
+        /// gone (restarting): the next run reuses the registration. Returns true when removed or already marked for deletion.
         /// </summary>
-        public void TryRemove(Logger log)
+        public bool TryRemove(Logger log)
         {
-            if (_service == IntPtr.Zero) return;
+            if (_service == IntPtr.Zero) return true;
             if (!RemoteHost.DeleteService(_service))
             {
                 int error = Marshal.GetLastWin32Error();
                 // 1072: already marked for deletion.
-                if (error != 1072) log?.Warn($"The remote run's service stays registered on {_computer}: {new Win32Exception(error).Message}");
+                if (error == 1072) return true;
+                log?.Warn($"The remote run's service stays registered on {_computer}: {new Win32Exception(error).Message}");
+                return false;
             }
+            return true;
+        }
+
+        public bool TryRemoveBounded(Logger log, TimeSpan timeout)
+        {
+            if (_service == IntPtr.Zero) return true;
+            bool ok = false;
+            bool done = Cancellation.TryWithTimeout(() => ok = TryRemove(log), timeout);
+            return done && ok;
+        }
+
+        public void DisposeBounded(TimeSpan timeout)
+        {
+            var svc = _service;
+            var scm = _scm;
+            _service = _scm = IntPtr.Zero;
+            if (svc == IntPtr.Zero && scm == IntPtr.Zero) return;
+            Cancellation.TryWithTimeout(() =>
+            {
+                if (svc != IntPtr.Zero) RemoteHost.CloseServiceHandle(svc);
+                if (scm != IntPtr.Zero) RemoteHost.CloseServiceHandle(scm);
+            }, timeout);
         }
 
         public void Dispose()

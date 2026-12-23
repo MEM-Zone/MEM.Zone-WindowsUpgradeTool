@@ -248,7 +248,7 @@ namespace WindowsUpgradeTool.Gui
         /// and devices upgraded from here that have finished since. Nothing is moved or deleted; the newer report wins.
         /// Returns what to tell the operator.
         /// </summary>
-        private static List<string> BringTogether(string root, ICollection<string> busy, IDictionary<string, string> passwords, Logger log)
+        private static List<string> BringTogether(string root, ICollection<string> busy, System.Collections.Concurrent.ConcurrentDictionary<string, string> passwords, Logger log)
         {
             var notes = new List<string>();
             var sticks = StickFolders();
@@ -670,19 +670,28 @@ namespace WindowsUpgradeTool.Gui
             _detailComputer = computer;
             int gen = ++_detailGen;
             // Off the window's thread: selection follows the arrow keys, and the share can be slow.
-            var folder = await Task.Run(() => DeviceFolder(computer));
+            var snap = await Task.Run(() =>
+            {
+                var folder = DeviceFolder(computer);
+                if (folder == null) return null;
+                var result = ReadShared<UpgradeResult>(Path.Combine(folder, "result.json"));
+                var readiness = ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json"));
+                var progress = ReadShared<UpgradeResult>(Path.Combine(folder, Results.ProgressFile));
+                var overdue = Pending.Read().Overdue(computer, DateTime.UtcNow);
+                var logs = LogBundle.Viewable(new[] { folder });
+                return new { Folder = folder, Result = result, Readiness = readiness, Progress = progress, Overdue = overdue, Logs = logs };
+            });
             if (gen != _detailGen || _detailComputer != computer) return;
-            if (folder == null)
+            if (snap == null)
             {
                 PnlDeviceDetail.Visibility = Visibility.Collapsed;
                 return;
             }
-            var result = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, "result.json")));
-            var readiness = await Task.Run(() => ReadShared<ReadinessResult>(Path.Combine(folder, "readiness.json")));
-            var progress = await Task.Run(() => ReadShared<UpgradeResult>(Path.Combine(folder, Results.ProgressFile)));
-            // Another device was opened meanwhile.
-            if (gen != _detailGen || _detailComputer != computer) return;
-            var status = FleetResults.Of(computer, result, readiness, progress, Pending.Read().Overdue(computer, DateTime.UtcNow));
+            var folder = snap.Folder;
+            var result = snap.Result;
+            var readiness = snap.Readiness;
+            var progress = snap.Progress;
+            var status = FleetResults.Of(computer, result, readiness, progress, snap.Overdue);
             _detailLane = status.Lane;
             // While it runs, its story is the one it writes as it goes.
             bool upgrading = status.Status == "InProgress" || status.Status == StatusText.NoContact;
@@ -748,8 +757,7 @@ namespace WindowsUpgradeTool.Gui
 
             LstDetailTimeline.ItemsSource = Timeline(result?.Timeline);
             TxtDetailFrom.Text = "From " + folder;
-            var logs = await Task.Run(() => LogBundle.Viewable(new[] { folder }));
-            if (gen != _detailGen || _detailComputer != computer) return;
+            var logs = snap.Logs;
             CmbDetailLogs.ItemsSource = logs;
             // SetupDiag's summary names why an upgrade failed: it's the log to read first.
             int summary = logs.FindIndex(l => string.Equals(Path.GetFileName(l.Value), "SetupDiagResults.xml", StringComparison.OrdinalIgnoreCase));

@@ -39,17 +39,25 @@ namespace WindowsUpgradeTool.Flows
 
             if (kit != null)
             {
+                long needed = kit.Where(f => !Fs.SamePath(f, Path.Combine(folder, Path.GetFileName(f))))
+                    .Sum(f => new FileInfo(f).Length) + 100L * 1024 * 1024;
+                var root = Path.GetPathRoot(folder);
+                if (!string.IsNullOrEmpty(root) && !root.StartsWith(@"\\", StringComparison.Ordinal))
+                {
+                    long free = new DriveInfo(root).AvailableFreeSpace;
+                    if (free < needed)
+                        throw new ToolException($"{root} has {Text.Gb(free)} free; copying the deployment folder needs {Text.Gb(needed)}. Free up space first.");
+                }
                 log.Step("Copy the deployment folder");
                 Copy(kit, folder, log);
                 BrandingFile.CopyTo(folder);
-                RemoveOlderBuilds(folder, o.Iso, log);
                 // Devices run from the share and report to it, after restarts too.
                 var manifestPath = Path.Combine(folder, Path.GetFileName(o.Iso) + PackageIndex.ManifestSuffix);
                 var manifest = Json.ReadFile<MediaManifest>(manifestPath);
                 if (!string.IsNullOrEmpty(manifest.ResultShare) && !string.Equals(manifest.ResultShare, unc + @"\Results", StringComparison.OrdinalIgnoreCase))
                     log.Info($"Devices from this share report to {unc}\\Results, not {manifest.ResultShare} as the build said.");
                 manifest.ResultShare = unc + @"\Results";
-                Json.WriteFile(manifestPath, manifest);
+                Json.WriteFileAtomic(manifestPath, manifest);
             }
 
             log.Step("Share it");
@@ -65,6 +73,7 @@ if ($existing) {{
 }} else {{
   New-SmbShare -Name $name -Path $path -FullAccess {Proc.Ps(admins)} -ChangeAccess {Proc.Ps(users)} -FolderEnumerationMode AccessBased -CachingMode None | Out-Null
 }}", log);
+            if (kit != null) RemoveOlderBuilds(folder, o.Iso, log);
             log.Success(kit != null ? $"Shared as {unc}. Devices run {unc}\\WindowsUpgradeTool.exe and report to {unc}\\Results." : $"Shared as {unc}; devices report to {unc}\\Results.");
             return ExitCode.Ok;
         }
@@ -106,7 +115,7 @@ if ($existing) {{
                         || manifest.ResultShare.StartsWith(uncPrefix, StringComparison.OrdinalIgnoreCase))
                     {
                         manifest.ResultShare = null;
-                        Json.WriteFile(manifestPath, manifest);
+                        Json.WriteFileAtomic(manifestPath, manifest);
                         log.Detail($"Cleared ResultShare in {Path.GetFileName(manifestPath)}");
                     }
                 }
@@ -226,8 +235,15 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
 
                 log.Step("Make it bootable");
                 var bootsect = Path.Combine(mounted.Root, @"boot\bootsect.exe");
-                var boot = Proc.Run(bootsect, $"/nt60 {o.Drive}: /force /mbr", log);
-                if (boot.ExitCode != 0) log.Warn($"bootsect returned {boot.Hex}: legacy BIOS may not start the stick; UEFI does.");
+                if (!File.Exists(bootsect))
+                {
+                    log.Warn(@"boot\bootsect.exe was not found on the ISO; legacy BIOS may not start the stick; UEFI does.");
+                }
+                else
+                {
+                    var boot = Proc.Run(bootsect, $"/nt60 {o.Drive}: /force /mbr", log);
+                    if (boot.ExitCode != 0) log.Warn($"bootsect returned {boot.Hex}: legacy BIOS may not start the stick; UEFI does.");
+                }
                 if (o.BootEx) AddBootManager2023(root, o.Drive, log);
             }
             log.Success($"Bootable stick ready on {o.Drive}:. For emergencies: a clean install doesn't keep apps, files or settings.");
@@ -290,10 +306,29 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
             log.Step("Add the 2023-signed boot manager");
             var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             var bcd = Path.Combine(root, @"EFI\Microsoft\Boot\BCD");
+            var backup = bcd + ".BAK";
             if (!File.Exists(bcd)) throw new ToolException(@"The stick has no EFI\Microsoft\Boot\BCD to keep: the copy isn't complete.");
-            File.Copy(bcd, bcd + ".BAK", true);
-            var r = Proc.Run(Path.Combine(Paths.System32, "bcdboot.exe"), $"\"{windows}\" /f UEFI /s {drive}: /bootex", log);
-            File.Copy(bcd + ".BAK", bcd, true);
+            File.Copy(bcd, backup, true);
+            ProcResult r;
+            try
+            {
+                r = Proc.Run(Path.Combine(Paths.System32, "bcdboot.exe"), $"\"{windows}\" /f UEFI /s {drive}: /bootex", log);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(backup))
+                    {
+                        File.Copy(backup, bcd, true);
+                        Fs.DeleteFileIfExists(backup);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Warn("Couldn't restore/remove BCD.BAK: " + ex.Message);
+                }
+            }
             if (r.ExitCode != 0) throw new ToolException($"bcdboot couldn't add the boot manager ({r.Hex}): {r.Tail()}");
             log.Info("  boot manager signed with Windows UEFI CA 2023 added; devices without that certificate won't start this stick");
         }
@@ -336,16 +371,25 @@ Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel 'WINDOWS' -Con
         {
             var skip = new[] { image, Path.Combine(source, Paths.MediaToolFolder) };
             var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories)
-                .Where(f => !skip.Any(s => f.StartsWith(s, StringComparison.OrdinalIgnoreCase))).ToList();
-            long total = files.Sum(f => new FileInfo(f).Length), done = 0;
+                .Where(f => !skip.Any(s => f.StartsWith(s, StringComparison.OrdinalIgnoreCase)))
+                .Select(f => new FileInfo(f)).ToList();
+            long total = files.Sum(f => f.Length), done = 0;
+            const long cancellableThreshold = 16L * 1024 * 1024;
             foreach (var file in files)
             {
                 Cancellation.ThrowIfRequested();
-                var to = Path.Combine(target, file.Substring(source.Length).TrimStart('\\'));
+                var to = Path.Combine(target, file.FullName.Substring(source.Length).TrimStart('\\'));
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
-                File.Copy(file, to, true);
+                if (file.Length >= cancellableThreshold)
+                {
+                    Fs.CopyFile(file.FullName, to, null);
+                }
+                else
+                {
+                    File.Copy(file.FullName, to, true);
+                }
                 File.SetAttributes(to, File.GetAttributes(to) & ~FileAttributes.ReadOnly);
-                done += new FileInfo(file).Length;
+                done += file.Length;
                 Ui.Progress("  Windows files", (int)(done * 100 / Math.Max(1, total)));
             }
             Ui.EndProgress();

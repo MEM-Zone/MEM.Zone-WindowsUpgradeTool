@@ -142,6 +142,15 @@ namespace WindowsUpgradeTool.Core
         /// </summary>
         public List<string> EsuMaks { get; set; }
         public string Error { get; set; }
+
+        public Options Clone()
+        {
+            var copy = (Options)MemberwiseClone();
+            if (Recheck != null) copy.Recheck = new List<string>(Recheck);
+            if (Editions != null) copy.Editions = new List<string>(Editions);
+            if (EsuMaks != null) copy.EsuMaks = new List<string>(EsuMaks);
+            return copy;
+        }
     }
 
     public static class CommandLine

@@ -602,9 +602,12 @@ namespace WindowsUpgradeTool.Gui
             RefreshEsuPage();
         }
 
+        private bool _checkingEsuInstall;
+
         /// <summary>The keys come from the build when it has them; otherwise only missing active years are prompted here.</summary>
-        private void BtnEsuInstall_Click(object sender, RoutedEventArgs e)
+        private async void BtnEsuInstall_Click(object sender, RoutedEventArgs e)
         {
+            if (_busy || _checkingEsuInstall) return;
             if (!_esuEligible)
             {
                 NavDevice.IsChecked = true;
@@ -618,7 +621,17 @@ namespace WindowsUpgradeTool.Gui
             }
             List<string> maks = null;
             int yearNow = Math.Max(1, Keys.EsuYearFor(DateTime.Today));
-            var activeYears = Licensing.ActiveEsuYears(yearNow);
+            int[] activeYears;
+            _checkingEsuInstall = true;
+            try
+            {
+                activeYears = await Task.Run(() => Licensing.ActiveEsuYears(yearNow));
+            }
+            finally
+            {
+                _checkingEsuInstall = false;
+            }
+            if (_busy) return;
             var missingYears = Enumerable.Range(1, yearNow).Where(y => !activeYears.Contains(y)).ToList();
             if (missingYears.Count > 0 && (source == null || !File.Exists(source + PackageIndex.EsuSuffix)))
             {

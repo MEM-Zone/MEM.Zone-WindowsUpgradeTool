@@ -68,7 +68,10 @@ namespace WindowsUpgradeTool.Gui
             Top = Math.Max(area.Top + ScreenMargin, Math.Min(Top, area.Bottom - ScreenMargin - ActualHeight));
         }
 
-        private void Title_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
+        private void Title_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+        }
 
         private void Accept()
         {

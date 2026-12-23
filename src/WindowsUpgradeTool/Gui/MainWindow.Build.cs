@@ -643,23 +643,20 @@ namespace WindowsUpgradeTool.Gui
                 int yearNow = Keys.EsuYearFor(DateTime.Today);
                 // The file, not the manifest: older manifests name no year.
                 int? stored = 0;
-                try
-                {
-                    if (File.Exists(_readyIso + PackageIndex.EsuSuffix)) stored = EsuBlob.Years(File.ReadAllText(_readyIso + PackageIndex.EsuSuffix)).DefaultIfEmpty(0).Max();
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException)
-                {
-                    stored = null;
-                }
                 string keysProblem = null;
-                try
+                var esuPath = _readyIso + PackageIndex.EsuSuffix;
+                if (File.Exists(esuPath))
                 {
-                    if (File.Exists(_readyIso + PackageIndex.EsuSuffix))
-                        keysProblem = EsuRefresh.KeysProblem(EsuBlob.Unprotect(File.ReadAllText(_readyIso + PackageIndex.EsuSuffix)).OrderBy(k => k.Year).Select(k => k.Mak).ToList(), Math.Max(1, yearNow));
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException || ex is CryptographicException)
-                {
-                    stored = null;
+                    try
+                    {
+                        var esuKeys = EsuBlob.Unprotect(File.ReadAllText(esuPath));
+                        stored = esuKeys.Select(k => k.Year).DefaultIfEmpty(0).Max();
+                        keysProblem = EsuRefresh.KeysProblem(esuKeys.OrderBy(k => k.Year).Select(k => k.Mak).ToList(), Math.Max(1, yearNow));
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is FormatException || ex is CryptographicException)
+                    {
+                        stored = null;
+                    }
                 }
                 TxtEsuKeysStatus.Text = stored == null ? "Keys can't be read"
                     : keysProblem != null ? "Keys need fixing: " + keysProblem

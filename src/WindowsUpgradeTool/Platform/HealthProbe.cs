@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Management;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using WindowsUpgradeTool.Core;
 
@@ -24,9 +25,19 @@ namespace WindowsUpgradeTool.Platform
             d.DiskFailurePredicted = Read("disk health", log, () =>
             {
                 using (var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
+                using (var results = searcher.Get())
                 {
-                    var disks = searcher.Get().Cast<ManagementObject>().ToList();
-                    return disks.Count == 0 ? (bool?)null : disks.Any(v => v["PredictFailure"] as bool? == true);
+                    int count = 0;
+                    bool predicted = false;
+                    foreach (ManagementObject v in results)
+                    {
+                        using (v)
+                        {
+                            count++;
+                            if (v["PredictFailure"] as bool? == true) predicted = true;
+                        }
+                    }
+                    return count == 0 ? (bool?)null : predicted;
                 }
             });
             d.UpgradeLeftovers = Read("earlier upgrade files", log, () => Leftovers(null));
@@ -57,33 +68,136 @@ namespace WindowsUpgradeTool.Platform
         }
 
         /// <summary>
-        /// The physical disk holding C: and its reliability counters, as Windows' storage stack reports them: unlike the older
-        /// SMART class it covers NVMe disks. Null when it can't be read (a disk behind RAID or Storage Spaces, say).
+        /// The physical disk holding C: and its reliability counters, queried directly via WMI (root\Microsoft\Windows\Storage)
+        /// without spawning PowerShell. Null when unavailable (e.g. RAID or Storage Spaces).
         /// </summary>
         private static DiskHealthFacts SystemDisk(Logger log)
         {
             var letter = Paths.SystemDriveRoot.Substring(0, 1);
-            var script = $@"
-$n = (Get-Partition -DriveLetter '{letter}').DiskNumber
-$p = Get-PhysicalDisk | Where-Object {{ $_.DeviceId -eq ""$n"" }} | Select-Object -First 1
-if ($p) {{
-  $r = $p | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
-  ""MODEL=$($p.FriendlyName)""
-  ""BUS=$($p.BusType)""
-  ""HEALTH=$($p.HealthStatus)""
-  ""OPS=$($p.OperationalStatus -join ', ')""
-  ""WEAR=$($r.Wear)""
-  ""UNCORRECTED=$($r.ReadErrorsUncorrected)""
-}}";
+            const string storageScope = @"root\Microsoft\Windows\Storage";
             try
             {
-                return DiskHealth.Parse(Proc.PowerShell(script, log));
+                string diskNumber = null;
+                using (var searcher = new ManagementObjectSearcher(storageScope, $"SELECT DiskNumber FROM MSFT_Partition WHERE DriveLetter = '{letter}'"))
+                using (var results = searcher.Get())
+                {
+                    foreach (ManagementObject part in results)
+                    {
+                        using (part)
+                        {
+                            diskNumber = part["DiskNumber"]?.ToString();
+                            if (!string.IsNullOrEmpty(diskNumber)) break;
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(diskNumber)) return null;
+
+                using (var searcher = new ManagementObjectSearcher(storageScope, $"SELECT * FROM MSFT_PhysicalDisk WHERE DeviceId = '{diskNumber}'"))
+                using (var results = searcher.Get())
+                {
+                    foreach (ManagementObject disk in results)
+                    {
+                        using (disk)
+                        {
+                            var health = MapHealthStatus(disk["HealthStatus"]);
+                            if (health == null) return null;
+                            var facts = new DiskHealthFacts
+                            {
+                                Model = disk["FriendlyName"] as string,
+                                Bus = MapBusType(disk["BusType"]),
+                                Health = health,
+                                Operational = MapOperationalStatus(disk["OperationalStatus"]),
+                            };
+                            if (!string.IsNullOrEmpty(disk.Path?.RelativePath))
+                            {
+                                try
+                                {
+                                    using (var relSearcher = new ManagementObjectSearcher(storageScope, $"ASSOCIATORS OF {{{disk.Path.RelativePath}}} WHERE AssocClass = MSFT_PhysicalDiskToStorageReliabilityCounter"))
+                                    using (var relResults = relSearcher.Get())
+                                    {
+                                        foreach (ManagementObject reliability in relResults)
+                                        {
+                                            using (reliability)
+                                            {
+                                                if (reliability["Wear"] != null) facts.Wear = Convert.ToInt32(reliability["Wear"]);
+                                                if (reliability["ReadErrorsUncorrected"] != null) facts.UncorrectedReadErrors = Convert.ToInt64(reliability["ReadErrorsUncorrected"]);
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                                catch (Exception ex) when (ex is ManagementException || ex is COMException || ex is InvalidCastException || ex is InvalidOperationException || ex is NotSupportedException)
+                                {
+                                    // Reliability counters aren't exposed by all controllers/VMs.
+                                }
+                            }
+                            return facts;
+                        }
+                    }
+                }
+                return null;
             }
-            catch (ToolException ex)
+            catch (Exception ex) when (ex is ManagementException || ex is COMException || ex is InvalidCastException || ex is InvalidOperationException || ex is NotSupportedException)
             {
                 log.Detail("Couldn't read the system disk's health: " + ex.Message);
                 return null;
             }
+        }
+
+        private static string MapHealthStatus(object value)
+        {
+            if (value == null) return null;
+            switch (Convert.ToUInt16(value))
+            {
+                case 0: return "Healthy";
+                case 1: return "Warning";
+                case 2: return "Unhealthy";
+                default: return "Unknown";
+            }
+        }
+
+        private static string MapBusType(object value)
+        {
+            if (value == null) return null;
+            switch (Convert.ToUInt16(value))
+            {
+                case 1: return "SCSI";
+                case 3: return "ATA";
+                case 7: return "USB";
+                case 8: return "RAID";
+                case 9: return "iSCSI";
+                case 10: return "SAS";
+                case 11: return "SATA";
+                case 12: return "SD";
+                case 13: return "MMC";
+                case 14: return "Virtual";
+                case 16: return "Spaces";
+                case 17: return "NVMe";
+                default: return null;
+            }
+        }
+
+        private static string MapOperationalStatus(object value)
+        {
+            if (!(value is ushort[] codes) || codes.Length == 0) return null;
+            string Label(ushort code)
+            {
+                switch (code)
+                {
+                    case 2: return "OK";
+                    case 3: return "Degraded";
+                    case 4: return "Stressed";
+                    case 5: return "Predictive Failure";
+                    case 6: return "Error";
+                    case 7: return "Non-Recoverable Error";
+                    case 8: return "Starting";
+                    case 9: return "Stopping";
+                    case 10: return "Stopped";
+                    case 11: return "In Service";
+                    default: return code.ToString();
+                }
+            }
+            return string.Join(", ", codes.Select(Label));
         }
 
         public static void FillRepairFacts(DeviceFacts d, Logger log)
@@ -98,20 +212,32 @@ if ($p) {{
             Read("system partition", log, () =>
             {
                 using (var searcher = new ManagementObjectSearcher("SELECT FreeSpace, FileSystem FROM Win32_Volume WHERE SystemVolume = TRUE"))
+                using (var results = searcher.Get())
                 {
-                    var volume = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
-                    if (volume == null) return false;
-                    d.SystemPartitionFreeBytes = (long)(ulong)volume["FreeSpace"];
-                    // An EFI system partition is FAT32; MBR's System Reserved partition is NTFS.
-                    d.SystemPartitionEfi = string.Equals(volume["FileSystem"] as string, "FAT32", StringComparison.OrdinalIgnoreCase);
+                    foreach (ManagementObject volume in results)
+                    {
+                        using (volume)
+                        {
+                            d.SystemPartitionFreeBytes = (long)(ulong)volume["FreeSpace"];
+                            // An EFI system partition is FAT32; MBR's System Reserved partition is NTFS.
+                            d.SystemPartitionEfi = string.Equals(volume["FileSystem"] as string, "FAT32", StringComparison.OrdinalIgnoreCase);
+                            return true;
+                        }
+                    }
+                    return false;
                 }
-                return true;
             });
             d.VolumeDirty = Read("dirty bit", log, () =>
             {
                 var letter = Paths.SystemDriveRoot.TrimEnd('\\');
                 using (var searcher = new ManagementObjectSearcher($"SELECT DirtyBitSet FROM Win32_Volume WHERE DriveLetter = '{letter}'"))
-                    return searcher.Get().Cast<ManagementObject>().Select(v => v["DirtyBitSet"] as bool?).FirstOrDefault();
+                using (var results = searcher.Get())
+                {
+                    foreach (ManagementObject v in results)
+                        using (v)
+                            return v["DirtyBitSet"] as bool?;
+                    return (bool?)null;
+                }
             });
             d.Uptime = DateTime.UtcNow - Native.LastBootUtc();
         }
@@ -198,15 +324,23 @@ if ($p) {{
         {
             var letters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var disks = new ManagementObjectSearcher("SELECT DeviceID FROM Win32_DiskDrive WHERE InterfaceType = 'USB'"))
+            using (var diskResults = disks.Get())
             {
-                foreach (ManagementObject disk in disks.Get())
+                foreach (ManagementObject disk in diskResults)
                 {
-                    var diskId = ((string)disk["DeviceID"]).Replace(@"\", @"\\");
-                    using (var parts = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_DiskDrive.DeviceID='{diskId}'}} WHERE AssocClass = Win32_DiskDriveToDiskPartition"))
-                    foreach (ManagementObject part in parts.Get())
-                    using (var volumes = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_DiskPartition.DeviceID='{part["DeviceID"]}'}} WHERE AssocClass = Win32_LogicalDiskToPartition"))
-                    foreach (ManagementObject volume in volumes.Get())
-                        letters.Add((string)volume["DeviceID"]);
+                    using (disk)
+                    {
+                        var diskId = ((string)disk["DeviceID"]).Replace(@"\", @"\\");
+                        using (var parts = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_DiskDrive.DeviceID='{diskId}'}} WHERE AssocClass = Win32_DiskDriveToDiskPartition"))
+                        using (var partResults = parts.Get())
+                        foreach (ManagementObject part in partResults)
+                        using (part)
+                        using (var volumes = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_DiskPartition.DeviceID='{part["DeviceID"]}'}} WHERE AssocClass = Win32_LogicalDiskToPartition"))
+                        using (var volumeResults = volumes.Get())
+                        foreach (ManagementObject volume in volumeResults)
+                        using (volume)
+                            letters.Add((string)volume["DeviceID"]);
+                    }
                 }
             }
             return letters;
@@ -247,11 +381,21 @@ if ($p) {{
         /// <summary>Present devices whose driver reports a problem; disabled ones (22) and disconnected ones (24, 45) aren't.</summary>
         private static List<string> DriverProblems()
         {
+            var found = new HashSet<string>(StringComparer.Ordinal);
             using (var searcher = new ManagementObjectSearcher("SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
-                return searcher.Get().Cast<ManagementObject>()
-                    .Where(p => !new uint?[] { 22, 24, 45 }.Contains(p["ConfigManagerErrorCode"] as uint?))
-                    .Select(p => $"{p["Name"] as string ?? "Unknown device"} (code {p["ConfigManagerErrorCode"]})")
-                    .Distinct().ToList();
+            using (var results = searcher.Get())
+            {
+                foreach (ManagementObject p in results)
+                {
+                    using (p)
+                    {
+                        var code = p["ConfigManagerErrorCode"] as uint?;
+                        if (code == 22 || code == 24 || code == 45) continue;
+                        found.Add($"{p["Name"] as string ?? "Unknown device"} (code {code})");
+                    }
+                }
+            }
+            return found.ToList();
         }
     }
 }

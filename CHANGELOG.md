@@ -3,6 +3,27 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.50.0] - 2026-12-23
+
+### Added
+
+- Added immediate **Cancel** during remote connection attempts (`ReachProbe`, SMB/SCM/DNS, and remote loops) with exact device cleanup reporting (`RemoteLeftovers`) stating what remains on the target device (or confirming nothing was copied or started).
+- Added a **Retry** button on `RunCard` for cancelled or failed runs, automatically re-prompting for credentials when access was denied.
+- Added regression tests for `AppleCombo` `ItemTemplateSelector` & `TextSearch.TextPath` parity, `PageScroll` ClearType preservation, `Options.Clone`, and `RemoteLeftovers` summaries.
+
+### Changed
+
+- Replaced PowerShell spawning in `HealthProbe.SystemDisk` with direct WMI queries (`root\Microsoft\Windows\Storage` `MSFT_Partition`, `MSFT_PhysicalDisk`, and `MSFT_PhysicalDiskToStorageReliabilityCounter`).
+- Cached hotfix/ESU queries briefly in `Licensing` (invalidated per run and after installation), switched `BtnEsuInstall_Click` and status/log dropdown refreshes to async, bounded the `ReadRemoteOsDescription` Remote Registry fallback to 3 seconds, reused single read-only SCM handles (`AttachReadOnly`) during remote probes, and used `/Compress:fast` for intermediate ISO WIM exports.
+- Replaced `PageScroll` `OpacityMask` with a top-edge fade overlay and replaced the `Switch` thumb `DropShadowEffect` with a border stroke so ClearType stays active across all scrollable pages.
+- Made bulk log collection parallel (`SemaphoreSlim(8)`) and preserved `ItemsSource` in place during refreshes.
+
+### Fixed
+
+- Fixed dropdowns bound via `DisplayMemberPath` (including **Settings › Updates & Upgrades › Target release** and log selectors) rendering `[key, value]` square brackets by binding `ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"` in `AppleCombo` and adding matching `TextSearch.TextPath` attributes; removed the `[Selected]` prefix in Maintenance full-list view.
+- Fixed `BatchFlow` pilot configuration forwarding (`pilotCount`, `manualPilot`, `isUpdate`, `noRestart`), stateful UTF-8 remote log tailing, incremental resilient log collection (`restart.log` included), `FetchPending` concurrency/access-denied handling, `RestartByPolicy` cleanup/cancellation, and `Watch` credential prompting.
+- Hardened offline/online update fallbacks (`UpgradeFlow`, `PatchIsoFlow`, `EsuFlow`), `DeployFlow` free-space checks, atomic manifest writes, `bootsect.exe` checks, and `BCD.BAK` restoration; hardened `WinSetup` log parsing, `ClearStagedWork` task cleanup, `mountvol /d` diagnostics, `SheetWindow.DragMove`, `LogWindow` clipboard/process guards, WMI/service handle disposal, and singular/plural wording (`1 second`, `1 log file`).
+
 ## [3.49.1] - 2026-12-22
 
 ### Fixed

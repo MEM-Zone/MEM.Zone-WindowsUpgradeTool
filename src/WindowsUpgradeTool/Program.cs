@@ -120,6 +120,7 @@ namespace WindowsUpgradeTool
         {
             Transfer.NewRun();
             Results.NewRun();
+            Licensing.InvalidateHotfixCache();
             // Builds, copies and upgrades run for an hour or more: the computer mustn't sleep under them.
             using (new KeepAwake())
             try

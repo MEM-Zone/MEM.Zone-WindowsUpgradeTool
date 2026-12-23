@@ -22,10 +22,6 @@ namespace WindowsUpgradeTool.Flows
         private readonly Logger _log;
         private readonly Dictionary<BatchDevice, Process> _processes = new Dictionary<BatchDevice, Process>();
         private readonly Timer _timer;
-        private readonly int _pilotTarget;
-        private readonly bool _manualPilot;
-        private readonly HashSet<string> _pilotNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private bool _pilotReleased;
 
         public BatchRun(Options o, Logger log) : this(o, log, 0, null) { }
 
@@ -37,26 +33,19 @@ namespace WindowsUpgradeTool.Flows
             _password = o.RemotePassword;
             _log = log;
             var computers = RemoteRun.Computers(o.Computer);
-            if (manualPilot != null && manualPilot.Count > 0)
-            {
-                var requested = new HashSet<string>(
-                    manualPilot.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => RemoteRun.Computer(p) ?? p.Trim()),
-                    StringComparer.OrdinalIgnoreCase);
-                var pilots = computers.Where(c => requested.Contains(c)).ToList();
-                if (pilots.Count > 0)
-                {
-                    foreach (var p in pilots) _pilotNames.Add(p);
-                    computers = pilots.Concat(computers.Where(c => !_pilotNames.Contains(c))).ToList();
-                    _manualPilot = _pilotNames.Count < computers.Count;
-                }
-            }
-            if (!_manualPilot && pilotCount > 0 && pilotCount < computers.Count)
-                _pilotTarget = pilotCount;
-
             bool needsIso = RemoteFlow.NeedsIso(o);
-            bool useBuiltInPilot = !_manualPilot && _pilotTarget == 0 && !o.AllAtOnce && needsIso;
+            bool hasManual = manualPilot != null && manualPilot.Any(p => !string.IsNullOrWhiteSpace(p));
+            bool usePilot = !hasManual && !o.AllAtOnce && (pilotCount > 0 || needsIso);
+            int effectivePilot = pilotCount > 0 ? pilotCount : Batch.DefaultPilotCount;
             bool highConcurrency = !needsIso || RemoteRun.IsShare(o.Iso);
-            Batch = new Batch(computers, useBuiltInPilot, highConcurrency);
+            Batch = new Batch(
+                computers,
+                testFirst: usePilot,
+                isoOnShare: highConcurrency,
+                pilotCount: effectivePilot,
+                manualPilot: manualPilot,
+                isUpdate: o.Command == Command.Esu,
+                noRestart: o.NoRestart);
             _timer = new Timer(_ => StartNext(), null, TimeSpan.Zero, TimeSpan.FromSeconds(15));
         }
 
@@ -70,11 +59,7 @@ namespace WindowsUpgradeTool.Flows
 
         public void Continue()
         {
-            lock (_gate)
-            {
-                _pilotReleased = true;
-                Batch.Continue();
-            }
+            lock (_gate) Batch.Continue();
             StartNext();
         }
 
@@ -109,21 +94,7 @@ namespace WindowsUpgradeTool.Flows
             lock (_gate)
             {
                 if (Batch.Held) return;
-                var next = Batch.Next(DateTime.UtcNow);
-                if (!_pilotReleased && _manualPilot)
-                {
-                    int pilotReady = Batch.Devices.Count(d => _pilotNames.Contains(d.Computer) && (d.State == BatchState.Ready || d.State == BatchState.Done));
-                    if (pilotReady < _pilotNames.Count)
-                        next = next.Where(d => _pilotNames.Contains(d.Computer)).ToList();
-                }
-                else if (!_pilotReleased && _pilotTarget > 0)
-                {
-                    int ready = Batch.Devices.Count(d => d.State == BatchState.Ready || d.State == BatchState.Done);
-                    int active = Batch.Devices.Count(d => d.Active);
-                    if (ready < _pilotTarget)
-                        next = next.Take(Math.Max(0, _pilotTarget - ready - active)).ToList();
-                }
-                foreach (var device in next)
+                foreach (var device in Batch.Next(DateTime.UtcNow))
                     Start(device);
             }
         }

@@ -744,7 +744,13 @@ namespace WindowsUpgradeTool.Gui
 
         private void BtnUpdateRestart_Click(object sender, RoutedEventArgs e)
         {
-            if (_busy || !MayStopBatch("Stop and Restart")) return;
+            if (_busy) return;
+            if (_bulkCollectingLogs)
+            {
+                Problem("Still working", "Wait for bulk log collection to finish before restarting the tool.");
+                return;
+            }
+            if (!MayStopBatch("Stop and Restart")) return;
             _batch?.Dispose();
             _batch = null;
             Process.Start(new ProcessStartInfo(Paths.RunningExe.EndsWith(".old", StringComparison.OrdinalIgnoreCase)

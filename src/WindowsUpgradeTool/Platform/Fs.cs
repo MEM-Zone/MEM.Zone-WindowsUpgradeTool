@@ -45,11 +45,15 @@ namespace WindowsUpgradeTool.Platform
             catch (IdentityNotMappedException) { return sid.Value; }
         }
 
-        public static void CopyFile(string source, string destination, Action<int> progress)
+        public static void CopyFile(string source, string destination, Action<int> progress) =>
+            CopyFile(source, destination, progress, out _);
+
+        public static bool CopyFile(string source, string destination, Action<int> progress, out bool partialRemoved)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             var partial = destination + ".partial";
             bool moved = false;
+            partialRemoved = true;
             try
             {
                 using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
@@ -63,13 +67,30 @@ namespace WindowsUpgradeTool.Platform
                 File.Move(partial, destination);
                 moved = true;
                 File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
+                return true;
             }
             finally
             {
-                // Best effort: a dropped network mustn't replace the copy's own error with the cleanup's.
+                // Best effort: a dropped network mustn't replace the copy's own error or stall Cancel with the cleanup's.
                 if (!moved)
-                    try { DeleteFileIfExists(partial); }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                {
+                    if (Cancellation.Requested && partial.StartsWith(@"\\", StringComparison.Ordinal))
+                    {
+                        partialRemoved = Cancellation.TryWithTimeout(() => DeleteFileIfExists(partial), TimeSpan.FromSeconds(2));
+                    }
+                    else
+                    {
+                        try
+                        {
+                            DeleteFileIfExists(partial);
+                            partialRemoved = true;
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            partialRemoved = false;
+                        }
+                    }
+                }
             }
         }
 

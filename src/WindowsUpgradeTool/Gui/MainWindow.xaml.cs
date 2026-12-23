@@ -260,9 +260,16 @@ namespace WindowsUpgradeTool.Gui
                 Problem("Still working", "Use Cancel to stop and clean up first. Windows Setup can't be stopped once it runs.");
                 e.Cancel = true;
             }
+            else if (_bulkCollectingLogs)
+            {
+                Problem("Still working", "Wait for bulk log collection to finish before closing.");
+                e.Cancel = true;
+            }
             else if (!MayStopBatch("Stop and Close")) e.Cancel = true;
             else
             {
+                _remoteProbeCts?.Cancel();
+                _bulkProbeCts?.Cancel();
                 _batch?.Dispose();
                 SaveSettings();
             }
@@ -429,6 +436,11 @@ namespace WindowsUpgradeTool.Gui
                 case Command.Remote:
                 case Command.RemoteRestart:
                     if (o.Computer == null && o.WatchRemote) return Page.Device;
+                    if (_page == Page.Maintenance && o.Computer != null)
+                    {
+                        _runOwnerMaintBulk = true;
+                        return Page.Maintenance;
+                    }
                     _runOwnerRemoteUpdates = o.Command == Command.Esu || _remoteForUpdates;
                     return Page.Remote;
                 case Command.Esu:
@@ -445,15 +457,15 @@ namespace WindowsUpgradeTool.Gui
                 case Command.GoBack:
                 case Command.Confirm:
                 case Command.Unlock:
+                    if (_page == Page.Maintenance)
+                    {
+                        _runOwnerMaintBulk = o.Computer != null;
+                        return Page.Maintenance;
+                    }
                     if (o.Computer != null)
                     {
                         _runOwnerRemoteUpdates = _remoteForUpdates;
                         return Page.Remote;
-                    }
-                    if (_page == Page.Maintenance)
-                    {
-                        _runOwnerMaintBulk = false;
-                        return Page.Maintenance;
                     }
                     return Page.Device;
                 default:
@@ -638,7 +650,7 @@ namespace WindowsUpgradeTool.Gui
                 ShowLocalSections(false);
                 ShowPage(Page.Device);
             }
-            if (o.Computer != null)
+            if (o.Computer != null && _runOwnerPage == Page.Remote)
             {
                 TxtRemoteStepsHeader.Text = o.RestartRemote ? "Restarting " + _runRemoteComputer
                     : o.WatchRemote ? "Following " + _runRemoteComputer
@@ -735,7 +747,7 @@ namespace WindowsUpgradeTool.Gui
                 PnlDeviceSteps.Visibility = Visibility.Visible;
                 RefreshStatus();
             }
-            else if (busy && (_runCommand == Command.Remote || _runCommand == Command.RemoteRestart))
+            else if (busy && _runOwnerPage == Page.Remote && (_runCommand == Command.Remote || _runCommand == Command.RemoteRestart))
             {
                 PnlRemote.Visibility = Visibility.Collapsed;
                 PnlRemoteSteps.Visibility = Visibility.Visible;
@@ -746,7 +758,11 @@ namespace WindowsUpgradeTool.Gui
             }
             BtnCancel.Visibility = Show(busy);
             BtnCancel.IsEnabled = busy;
-            if (busy) BtnRemoteRestart.Visibility = Visibility.Collapsed;
+            if (busy)
+            {
+                BtnRunRetry.Visibility = Visibility.Collapsed;
+                BtnRemoteRestart.Visibility = Visibility.Collapsed;
+            }
             BtnDismiss.Visibility = Show(!busy);
             PbProgress.Visibility = Show(busy);
             ResetStepBar();
@@ -764,9 +780,11 @@ namespace WindowsUpgradeTool.Gui
                 case Command.BootStick: return "The stick may be half written: make it again before using it.";
                 case Command.Stick: return "The copy on the stick may be incomplete: copy it again before using it.";
                 case Command.Share: return "The folder may be half copied or not shared yet: create the share again.";
-                case Command.Remote: return Flows.RemoteFlow.Started
-                    ? "The upgrade continues on the device. Only the progress display was stopped."
-                    : "Nothing was started on the device.";
+                case Command.Remote:
+                case Command.RemoteRestart:
+                    return Flows.RemoteFlow.Leftovers?.Summary() ?? (Flows.RemoteFlow.Started
+                        ? "The run continues on the device. Only the progress display was stopped."
+                        : "Nothing was started on the device.");
                 default: return "See the details for what was done before it stopped.";
             }
         }
@@ -884,6 +902,7 @@ namespace WindowsUpgradeTool.Gui
             WrapStepDetail(true);
             TxtElapsed.Text = "Took " + Words(DateTime.Now - _runStarted);
             BtnRemoteRestart.Visibility = Show((command == Command.Remote || command == Command.RemoteRestart) && Flows.RemoteFlow.NeedsRestart && !string.IsNullOrEmpty(Flows.RemoteFlow.Computer));
+            BtnRunRetry.Visibility = Show(CanRetryRun(exitCode) && BtnRemoteRestart.Visibility != Visibility.Visible);
             PnlOutcomeLogs.Visibility = Show(glyph == "GlyphProblem");
             BtnRunLog.Visibility = Show(glyph != "GlyphProblem");
             // The bundle holds this device's logs or the remote computer's collected folder: offered when one of them is there.
@@ -1071,6 +1090,39 @@ namespace WindowsUpgradeTool.Gui
             BtnCancel.IsEnabled = false;
             TxtStep.Text = "Cancelling…";
             TxtStepDetail.Text = message;
+        }
+
+        private bool CanRetryRun(int exitCode) =>
+            _runOptions != null
+            && !(_runOptions.WatchRemote && _runOptions.Computer == null)
+            && exitCode != Core.ExitCode.Ok
+            && exitCode != Core.ExitCode.RestartRequired;
+
+        private void BtnRunRetry_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _runOptions == null) return;
+            var retry = _runOptions.Clone();
+            if (!string.IsNullOrEmpty(retry.Computer))
+            {
+                bool accessDenied = ExitCode == Core.ExitCode.DeviceAccessDenied;
+                var computer = RemoteRun.Computer(retry.Computer) ?? retry.Computer;
+                var account = retry.RemoteUser ?? EffectiveRemoteUser();
+                if (accessDenied && account != null) _passwords.TryRemove(account, out _);
+                if (accessDenied || (account != null && string.IsNullOrEmpty(retry.RemotePassword)))
+                {
+                    if (account != null)
+                    {
+                        var reason = accessDenied
+                            ? $"Access was denied for {account}. Enter its password, switch to another account, or use your Windows credentials."
+                            : $"Enter the password for {account}, switch to another account, or use your Windows credentials.";
+                        if (!TryGetRemoteCredentials(computer, ref account, reason, out var password, forcePrompt: accessDenied))
+                            return;
+                        retry.RemoteUser = account;
+                        retry.RemotePassword = account == null ? null : password;
+                    }
+                }
+            }
+            Start(retry);
         }
 
         private void BtnDismiss_Click(object sender, RoutedEventArgs e) => SetRunCard(false);
@@ -1281,7 +1333,11 @@ namespace WindowsUpgradeTool.Gui
 
         private static string Words(TimeSpan t)
         {
-            if (t.TotalMinutes < 1) return $"{Math.Max(1, t.Seconds)} second{(t.Seconds == 1 ? "" : "s")}";
+            if (t.TotalMinutes < 1)
+            {
+                int secs = Math.Max(1, t.Seconds);
+                return $"{secs} second{(secs == 1 ? "" : "s")}";
+            }
             var minutes = $"{t.Minutes} minute{(t.Minutes == 1 ? "" : "s")}";
             if (t.TotalHours < 1) return $"{minutes} {t.Seconds} second{(t.Seconds == 1 ? "" : "s")}";
             return $"{(int)t.TotalHours} hour{((int)t.TotalHours == 1 ? "" : "s")} {minutes}";

@@ -129,8 +129,21 @@ namespace WindowsUpgradeTool.Gui
         private DateTime? _remoteProbeUtc;
         private bool _remoteProbing;
         private int _remoteProbeGen;
+        private CancellationTokenSource _remoteProbeCts;
+        private PendingDevices _pendingCache;
+        private DateTime _pendingCacheUtc;
         private bool? _lastNoRemotePilot;
         private string _lastRemoteDefaultAuth;
+
+        private PendingDevices CachedPending(bool force = false)
+        {
+            if (force || _pendingCache == null || DateTime.UtcNow - _pendingCacheUtc > TimeSpan.FromSeconds(2))
+            {
+                _pendingCache = Pending.Read();
+                _pendingCacheUtc = DateTime.UtcNow;
+            }
+            return _pendingCache;
+        }
 
         /// <summary>Several devices at once, beside whatever else the window does; null before the first, or once cleared.</summary>
         private BatchRun _batch;
@@ -369,7 +382,7 @@ namespace WindowsUpgradeTool.Gui
             if (computers.Count != 1) return RemoteAction.Upgrade;
             var pc = computers[0];
             if (_remoteRestartComputer != null && Same(pc, _remoteRestartComputer)) return RemoteAction.Restart;
-            if (Pending.Read().Find(pc) != null
+            if (CachedPending().Find(pc) != null
                 || _devices.Any(d => Same(d.Computer, pc.Split('.')[0]) && (d.Status == "InProgress" || d.Status == StatusText.NoContact))
                 || _batch?.Read(b => b.Devices.Any(d => Same(d.Computer, pc) && d.State == BatchState.Upgrading)) == true)
                 return RemoteAction.Follow;
@@ -402,6 +415,9 @@ namespace WindowsUpgradeTool.Gui
                 : _remoteProbeUtc.HasValue ? "Checked " + Ago(_remoteProbeUtc) : "";
             BtnRemoteClear.IsEnabled = totalRows > 0 && !_remoteProbing;
             BtnRemoteCheckConn.IsEnabled = totalRows > 0 && !_remoteProbing;
+            if (BtnRemoteImportCsv != null) BtnRemoteImportCsv.IsEnabled = !_busy && !_remoteProbing;
+            if (SegRemoteAuthCurrent != null) SegRemoteAuthCurrent.IsEnabled = !_busy && !_remoteProbing;
+            if (SegRemoteAuthAlt != null) SegRemoteAuthAlt.IsEnabled = !_busy && !_remoteProbing;
 
             BoxRemoteBatchWarn.Visibility = Show(multiBatch);
             if (multiBatch)
@@ -487,7 +503,7 @@ namespace WindowsUpgradeTool.Gui
                 TxtRemoteSubtitle.Text = _remoteRestartForRepairs && !_remoteRestartResumes
                     ? "Its repairs need a restart before the tool can continue."
                     : "Signed-in users get 2 minutes to save their work. The run continues automatically after the restart.";
-                BtnRemote.IsEnabled = !_busy;
+                BtnRemote.IsEnabled = !_busy && !_remoteProbing;
             }
             else if (action == RemoteAction.Follow)
             {
@@ -495,7 +511,7 @@ namespace WindowsUpgradeTool.Gui
                 System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Follow this device's remote run");
                 TxtRemoteTitle.Text = _remoteForUpdates ? $"Follow {computers[0]}'s update" : $"Follow {computers[0]}'s upgrade";
                 TxtRemoteSubtitle.Text = "A run is already active on this device. Follow its progress here.";
-                BtnRemote.IsEnabled = !_busy;
+                BtnRemote.IsEnabled = !_busy && !_remoteProbing;
             }
             else if (_remoteForUpdates)
             {
@@ -519,7 +535,7 @@ namespace WindowsUpgradeTool.Gui
                     : esuPinnedMonth != null ? $"Update to {esuPinnedMonth}…"
                     : "Update to Latest…";
                 System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Update remote devices");
-                BtnRemote.IsEnabled = !_busy && count > 0;
+                BtnRemote.IsEnabled = !_busy && !_remoteProbing && count > 0;
             }
             else
             {
@@ -531,7 +547,7 @@ namespace WindowsUpgradeTool.Gui
                     : multi ? $"Upgrade {count} Devices…"
                     : "Upgrade Now…";
                 System.Windows.Automation.AutomationProperties.SetName(BtnRemote, "Upgrade remote devices");
-                BtnRemote.IsEnabled = !_busy && count > 0;
+                BtnRemote.IsEnabled = !_busy && !_remoteProbing && count > 0;
             }
 
             ChkRemoteTest.IsEnabled = multi;
@@ -572,7 +588,12 @@ namespace WindowsUpgradeTool.Gui
                 return true;
             }).ToList();
 
-            LstRemoteTargets.ItemsSource = filtered;
+            if (!(LstRemoteTargets.ItemsSource is List<RemoteTargetRow> current)
+                || current.Count != filtered.Count
+                || !current.Select(r => r.Computer).SequenceEqual(filtered.Select(r => r.Computer), StringComparer.OrdinalIgnoreCase))
+            {
+                LstRemoteTargets.ItemsSource = filtered;
+            }
             ApplyRemoteListHeights();
         }
 
@@ -766,6 +787,10 @@ namespace WindowsUpgradeTool.Gui
                 return;
             }
             int gen = ++_remoteProbeGen;
+            _remoteProbeCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _remoteProbeCts = cts;
+            var token = cts.Token;
             _remoteProbing = true;
             var snapshot = _remoteTargets.ToList();
             foreach (var row in snapshot)
@@ -777,7 +802,7 @@ namespace WindowsUpgradeTool.Gui
             }
             RefreshRemote();
 
-            bool sawAccessDenied = false;
+            int sawAccessDenied = 0;
             var log = QuietLog();
             try
             {
@@ -785,14 +810,16 @@ namespace WindowsUpgradeTool.Gui
                 {
                     var tasks = snapshot.Select(row => Task.Run(async () =>
                     {
-                        await gate.WaitAsync();
+                        await gate.WaitAsync(token);
                         try
                         {
+                            if (token.IsCancellationRequested) return;
                             var probe = RemoteFlow.ProbeDevice(row.Computer, user, password, log);
-                            if (probe.AccessDenied) sawAccessDenied = true;
+                            if (probe.AccessDenied) Interlocked.Exchange(ref sawAccessDenied, 1);
+                            if (token.IsCancellationRequested) return;
                             await Dispatcher.BeginInvoke((Action)(() =>
                             {
-                                if (gen != _remoteProbeGen) return;
+                                if (gen != _remoteProbeGen || token.IsCancellationRequested) return;
                                 ApplyRemoteProbe(row, probe);
                                 RefreshRemoteTargetsView();
                             }));
@@ -801,17 +828,23 @@ namespace WindowsUpgradeTool.Gui
                         {
                             gate.Release();
                         }
-                    })).ToList();
+                    }, token)).ToList();
                     await Task.WhenAll(tasks);
                 }
             }
+            catch (OperationCanceledException)
+            {
+                // Cleared or window closing.
+            }
             finally
             {
+                if (ReferenceEquals(_remoteProbeCts, cts)) _remoteProbeCts = null;
+                cts.Dispose();
                 if (gen == _remoteProbeGen)
                 {
                     _remoteProbing = false;
                     _remoteProbeUtc = DateTime.UtcNow;
-                    if (sawAccessDenied && user != null && !_settings.NoRemoteClearBadPassword)
+                    if (Volatile.Read(ref sawAccessDenied) != 0 && user != null && !_settings.NoRemoteClearBadPassword)
                         _passwords.TryRemove(user, out _);
                     RefreshRemote();
                 }
@@ -821,6 +854,7 @@ namespace WindowsUpgradeTool.Gui
         private void BtnRemoteClear_Click(object sender, RoutedEventArgs e)
         {
             _remoteProbeGen++;
+            _remoteProbeCts?.Cancel();
             _remoteProbing = false;
             _remoteTargets.Clear();
             _manualPilots.Clear();
@@ -1190,7 +1224,7 @@ namespace WindowsUpgradeTool.Gui
         /// <summary>Remote runs not finished yet: started from this computer, or reported as in progress by any other.</summary>
         private void ShowRemoteRuns()
         {
-            var pending = Pending.Read();
+            var pending = CachedPending(force: true);
             var activeBatchNames = _batch?.Read(b => b.Devices
                 .Where(d => d.Active)
                 .Select(d => (d.Computer ?? "").Split('.')[0])
@@ -1320,21 +1354,24 @@ namespace WindowsUpgradeTool.Gui
             });
         }
 
-        private bool TryGetRemoteCredentials(string computer, ref string account, string reason, out string password)
+        private bool TryGetRemoteCredentials(string computer, ref string account, string reason, out string password, bool forcePrompt = false)
         {
             password = null;
             if (account == null) return true;
-            var typed = EffectiveRemoteUser();
-            if (Same(account, typed) && PwdRemote.Password.Length > 0)
+            if (!forcePrompt)
             {
-                password = PwdRemote.Password;
-                _passwords[account] = password;
-                return true;
-            }
-            if (_passwords.TryGetValue(account, out var known) && known.Length > 0)
-            {
-                password = known;
-                return true;
+                var typed = EffectiveRemoteUser();
+                if (Same(account, typed) && PwdRemote.Password.Length > 0)
+                {
+                    password = PwdRemote.Password;
+                    _passwords[account] = password;
+                    return true;
+                }
+                if (_passwords.TryGetValue(account, out var known) && known.Length > 0)
+                {
+                    password = known;
+                    return true;
+                }
             }
             var currentUser = CurrentAccountName();
             var rbWindows = new RadioButton

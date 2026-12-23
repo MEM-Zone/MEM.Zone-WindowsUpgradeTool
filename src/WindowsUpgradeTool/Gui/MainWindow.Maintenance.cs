@@ -83,6 +83,7 @@ namespace WindowsUpgradeTool.Gui
         private bool _bulkCollectingLogs;
         private bool _bulkBatchShown;
         private int _bulkProbeGen;
+        private CancellationTokenSource _bulkProbeCts;
 
         private void InitMaintenance()
         {
@@ -311,6 +312,9 @@ namespace WindowsUpgradeTool.Gui
                 : _bulkProbeUtc.HasValue ? "Checked " + Ago(_bulkProbeUtc) : "";
             BtnBulkClear.IsEnabled = total > 0 && !_bulkProbing && !_bulkCollectingLogs;
             BtnBulkCheckConn.IsEnabled = total > 0 && !_bulkProbing && !_bulkCollectingLogs;
+            if (BtnBulkImportCsv != null) BtnBulkImportCsv.IsEnabled = !_busy && !_bulkProbing && !_bulkCollectingLogs;
+            if (SegBulkAuthCurrent != null) SegBulkAuthCurrent.IsEnabled = !_busy && !_bulkProbing && !_bulkCollectingLogs;
+            if (SegBulkAuthAlt != null) SegBulkAuthAlt.IsEnabled = !_busy && !_bulkProbing && !_bulkCollectingLogs;
 
             BtnBulkFilterAll.Content = $"All ({total})";
             BtnBulkFilterReachable.Content = $"Reachable ({reachable})";
@@ -337,7 +341,12 @@ namespace WindowsUpgradeTool.Gui
                 if (BtnBulkFilterUnreachable.IsChecked == true) return r.Probe != null && !r.Probe.Reachable;
                 return true;
             }).ToList();
-            LstBulkTargets.ItemsSource = filtered;
+            if (!(LstBulkTargets.ItemsSource is List<BulkTargetRow> currentBulk)
+                || currentBulk.Count != filtered.Count
+                || !currentBulk.Select(r => r.Computer).SequenceEqual(filtered.Select(r => r.Computer), StringComparer.OrdinalIgnoreCase))
+            {
+                LstBulkTargets.ItemsSource = filtered;
+            }
             ApplyRemoteListHeights();
 
             var selectable = filtered.Where(r => r.CanSelect).ToList();
@@ -440,6 +449,10 @@ namespace WindowsUpgradeTool.Gui
                 return;
             }
             int gen = ++_bulkProbeGen;
+            _bulkProbeCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _bulkProbeCts = cts;
+            var token = cts.Token;
             _bulkProbing = true;
             var snapshot = _bulkTargets.ToList();
             foreach (var row in snapshot)
@@ -451,7 +464,7 @@ namespace WindowsUpgradeTool.Gui
             }
             RefreshBulkUi();
 
-            bool sawAccessDenied = false;
+            int sawAccessDenied = 0;
             var log = QuietLog();
             try
             {
@@ -459,14 +472,16 @@ namespace WindowsUpgradeTool.Gui
                 {
                     var tasks = snapshot.Select(row => Task.Run(async () =>
                     {
-                        await gate.WaitAsync();
+                        await gate.WaitAsync(token);
                         try
                         {
+                            if (token.IsCancellationRequested) return;
                             var probe = RemoteFlow.ProbeDevice(row.Computer, user, password, log);
-                            if (probe.AccessDenied) sawAccessDenied = true;
+                            if (probe.AccessDenied) Interlocked.Exchange(ref sawAccessDenied, 1);
+                            if (token.IsCancellationRequested) return;
                             await Dispatcher.BeginInvoke((Action)(() =>
                             {
-                                if (gen != _bulkProbeGen) return;
+                                if (gen != _bulkProbeGen || token.IsCancellationRequested) return;
                                 ApplyBulkProbe(row, probe);
                                 RefreshBulkUi();
                             }));
@@ -475,17 +490,23 @@ namespace WindowsUpgradeTool.Gui
                         {
                             gate.Release();
                         }
-                    })).ToList();
+                    }, token)).ToList();
                     await Task.WhenAll(tasks);
                 }
             }
+            catch (OperationCanceledException)
+            {
+                // Cleared or window closing.
+            }
             finally
             {
+                if (ReferenceEquals(_bulkProbeCts, cts)) _bulkProbeCts = null;
+                cts.Dispose();
                 if (gen == _bulkProbeGen)
                 {
                     _bulkProbing = false;
                     _bulkProbeUtc = DateTime.UtcNow;
-                    if (sawAccessDenied && user != null && !_settings.NoRemoteClearBadPassword)
+                    if (Volatile.Read(ref sawAccessDenied) != 0 && user != null && !_settings.NoRemoteClearBadPassword)
                         _passwords.TryRemove(user, out _);
                     RefreshBulkUi();
                 }
@@ -495,6 +516,7 @@ namespace WindowsUpgradeTool.Gui
         private void BtnBulkClear_Click(object sender, RoutedEventArgs e)
         {
             _bulkProbeGen++;
+            _bulkProbeCts?.Cancel();
             _bulkProbing = false;
             _bulkTargets.Clear();
             _bulkProbeUtc = null;
@@ -530,7 +552,8 @@ namespace WindowsUpgradeTool.Gui
                 + (reachable > 0 ? $" · {reachable} reachable" : "")
                 + (unreachable > 0 ? $" · {unreachable} unreachable" : "");
             var body = BuildFullTargetListBody(_bulkTargets.Select(r =>
-                new KeyValuePair<string, string>(r.Computer, (r.IsSelected ? "[Selected] " : "") + (string.IsNullOrEmpty(r.Detail) ? r.OsAndSpace : $"{r.OsAndSpace} · {r.Detail}"))));
+                new KeyValuePair<string, string>(r.Computer,
+                    string.Join(" · ", new[] { r.IsSelected ? "Selected" : null, r.OsAndSpace, r.Detail }.Where(s => !string.IsNullOrWhiteSpace(s))))));
             bool remove = unreachable > 0
                 ? SheetWindow.Ask(this, $"Maintenance Targets ({_bulkTargets.Count} devices)", summary,
                     $"Remove {unreachable} Unreachable", SheetRole.Destructive, body: body, cancel: "Close")
@@ -788,43 +811,59 @@ namespace WindowsUpgradeTool.Gui
             }
             RefreshBulkUi();
 
-            int ok = 0, failed = 0, done = 0;
-            bool sawAccessDenied = false;
+            int ok = 0, failed = 0, done = 0, sawAccessDenied = 0;
             var root = ResultsRoot;
             var log = QuietLog();
             try
             {
-                for (int i = 0; i < computers.Count; i++)
+                using (var gate = new SemaphoreSlim(8))
                 {
-                    var pc = computers[i];
-                    var row = rows[i];
-                    row.Glyph = Glyph("GlyphRunning");
-                    row.Status = "Collecting";
-                    row.Took = "Collecting…";
-                    row.Weight = FontWeights.SemiBold;
-                    row.Brush = label;
-                    int code = await Task.Run(() => RemoteFlow.CollectLogsOnly(pc, user, password, root, log));
-                    done++;
-                    if (code == Core.ExitCode.DeviceAccessDenied) sawAccessDenied = true;
-                    if (code == Core.ExitCode.Ok)
+                    var tasks = computers.Select((pc, i) => Task.Run(async () =>
                     {
-                        ok++;
-                        row.Glyph = Glyph("GlyphPassed");
-                        row.Status = "Collected";
-                        row.Took = "Collected";
-                    }
-                    else
-                    {
-                        failed++;
-                        row.Glyph = Glyph(code == Core.ExitCode.DeviceNoAnswer ? "GlyphWarning" : "GlyphProblem");
-                        row.Status = "Failed";
-                        row.Took = code == Core.ExitCode.DeviceAccessDenied ? "Access denied"
-                            : code == Core.ExitCode.DeviceNoAnswer ? "Offline" : "Failed";
-                    }
-                    row.Weight = FontWeights.Normal;
-                    TxtBulkStepsHeader.Text = $"Collecting logs ({done} of {computers.Count})";
+                        await gate.WaitAsync();
+                        try
+                        {
+                            var row = rows[i];
+                            await Dispatcher.BeginInvoke((Action)(() =>
+                            {
+                                row.Glyph = Glyph("GlyphRunning");
+                                row.Status = "Collecting";
+                                row.Took = "Collecting…";
+                                row.Weight = FontWeights.SemiBold;
+                                row.Brush = label;
+                            }));
+                            int code = RemoteFlow.CollectLogsOnly(pc, user, password, root, log);
+                            int doneNow = Interlocked.Increment(ref done);
+                            if (code == Core.ExitCode.DeviceAccessDenied) Interlocked.Exchange(ref sawAccessDenied, 1);
+                            if (code == Core.ExitCode.Ok) Interlocked.Increment(ref ok);
+                            else Interlocked.Increment(ref failed);
+                            await Dispatcher.BeginInvoke((Action)(() =>
+                            {
+                                if (code == Core.ExitCode.Ok)
+                                {
+                                    row.Glyph = Glyph("GlyphPassed");
+                                    row.Status = "Collected";
+                                    row.Took = "Collected";
+                                }
+                                else
+                                {
+                                    row.Glyph = Glyph(code == Core.ExitCode.DeviceNoAnswer ? "GlyphWarning" : "GlyphProblem");
+                                    row.Status = "Failed";
+                                    row.Took = code == Core.ExitCode.DeviceAccessDenied ? "Access denied"
+                                        : code == Core.ExitCode.DeviceNoAnswer ? "Offline" : "Failed";
+                                }
+                                row.Weight = FontWeights.Normal;
+                                TxtBulkStepsHeader.Text = $"Collecting logs ({doneNow} of {computers.Count})";
+                            }));
+                        }
+                        finally
+                        {
+                            gate.Release();
+                        }
+                    })).ToList();
+                    await Task.WhenAll(tasks);
                 }
-                if (sawAccessDenied && user != null && !_settings.NoRemoteClearBadPassword)
+                if (Volatile.Read(ref sawAccessDenied) != 0 && user != null && !_settings.NoRemoteClearBadPassword)
                     _passwords.TryRemove(user, out _);
                 LoadResults();
                 SheetWindow.Ask(this, "Log collection finished",

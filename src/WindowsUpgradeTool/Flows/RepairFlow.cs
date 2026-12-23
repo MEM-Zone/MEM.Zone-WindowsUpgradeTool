@@ -435,7 +435,9 @@ namespace WindowsUpgradeTool.Flows
             }
             finally
             {
-                Proc.Run(mountvol, $"{letter}: /d", log);
+                var unmount = Proc.Run(mountvol, $"{letter}: /d", log);
+                if (unmount.ExitCode != 0)
+                    log.Warn($"Couldn't remove drive letter {letter}: from the EFI system partition ({unmount.Hex}).");
             }
         }
 

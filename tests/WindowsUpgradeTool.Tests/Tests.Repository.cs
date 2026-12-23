@@ -187,6 +187,65 @@ namespace WindowsUpgradeTool.Tests
                 + string.Join("; ", found));
         }
 
+        /// <summary>
+        /// WPF's DisplayMemberPath sets ItemsControl.ItemTemplateSelector rather than SelectionBoxItemTemplate.
+        /// A custom ComboBox ControlTemplate must bind ContentTemplateSelector to ItemTemplateSelector so
+        /// KeyValuePair items don't fall back to ToString() ("[key, value]") in the closed selection box.
+        /// </summary>
+        public static void ComboBoxTemplateBindsItemTemplateSelector()
+        {
+            var gui = Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Gui");
+            int templates = 0;
+            var problems = new List<string>();
+            foreach (var file in Directory.GetFiles(gui, "*.xaml"))
+            {
+                var doc = XDocument.Load(file);
+                var name = Path.GetFileName(file);
+                foreach (var tpl in doc.Descendants().Where(e => e.Name.LocalName == "ControlTemplate"))
+                {
+                    var target = tpl.Attribute("TargetType")?.Value;
+                    if (target != "ComboBox" && target != "{x:Type ComboBox}") continue;
+                    templates++;
+                    foreach (var presenter in tpl.Descendants().Where(e => e.Name.LocalName == "ContentPresenter"))
+                    {
+                        var content = presenter.Attribute("Content")?.Value ?? "";
+                        if (!content.Contains("SelectionBoxItem")) continue;
+                        var contentTemplate = presenter.Attribute("ContentTemplate")?.Value ?? "";
+                        var selector = presenter.Attribute("ContentTemplateSelector")?.Value ?? "";
+                        if (!contentTemplate.Contains("SelectionBoxItemTemplate"))
+                            problems.Add($"{name}: SelectionBoxItem ContentPresenter missing ContentTemplate=\"{{TemplateBinding SelectionBoxItemTemplate}}\"");
+                        if (!selector.Contains("ItemTemplateSelector"))
+                            problems.Add($"{name}: SelectionBoxItem ContentPresenter missing ContentTemplateSelector=\"{{TemplateBinding ItemTemplateSelector}}\"");
+                    }
+                }
+                foreach (var combo in doc.Descendants().Where(e => e.Name.LocalName == "ComboBox"))
+                {
+                    var display = combo.Attribute("DisplayMemberPath")?.Value;
+                    if (string.IsNullOrEmpty(display)) continue;
+                    var textPath = combo.Attribute("TextSearch.TextPath")?.Value;
+                    if (!string.Equals(textPath, display, StringComparison.Ordinal))
+                        problems.Add($"{name}: ComboBox '{combo.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))?.Value}' has DisplayMemberPath=\"{display}\" without matching TextSearch.TextPath=\"{display}\"");
+                }
+            }
+            Assert.True(templates > 0, "At least one ComboBox ControlTemplate found in Gui/*.xaml");
+            Assert.True(problems.Count == 0, "ComboBox ControlTemplate/TextSearch binding issue: " + string.Join("; ", problems));
+        }
+
+        /// <summary>
+        /// OpacityMask on ScrollContentPresenter forces offscreen alpha compositing and silently disables ClearType across
+        /// every scrollable page.
+        /// </summary>
+        public static void PageScrollKeepsClearType()
+        {
+            var themePath = Path.Combine(RepositoryRoot(), "src", "WindowsUpgradeTool", "Gui", "Theme.xaml");
+            var doc = XDocument.Load(themePath);
+            var pageScroll = doc.Descendants().FirstOrDefault(e =>
+                e.Name.LocalName == "Style" && e.Attributes().Any(a => a.Name.LocalName == "Key" && a.Value == "PageScroll"));
+            Assert.True(pageScroll != null, "PageScroll style found in Theme.xaml");
+            var hasOpacityMask = pageScroll.Descendants().Any(e => e.Name.LocalName.EndsWith(".OpacityMask", StringComparison.Ordinal));
+            Assert.True(!hasOpacityMask, "PageScroll must not apply OpacityMask to ScrollContentPresenter (it disables ClearType)");
+        }
+
         private static readonly HashSet<string> TextExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".cs", ".xaml", ".csproj", ".props", ".targets", ".json", ".md", ".txt", ".ps1", ".psm1", ".cmd", ".bat", ".xml", ".yml", ".yaml", ".html", ".manifest",
