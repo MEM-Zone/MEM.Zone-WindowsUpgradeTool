@@ -304,7 +304,7 @@
       <Grid Grid.Row="2">
 
         <!-- Upgrade › This Device -->
-        <ScrollViewer x:Name="PageDevice" Style="{StaticResource PageScroll}">
+        <ScrollViewer x:Name="PageDevice" Style="{StaticResource PageScroll}" SizeChanged="DetailLayout_SizeChanged">
           <StackPanel Margin="28,18,28,24">
             <StackPanel Margin="4,0,4,14">
               <DockPanel HorizontalAlignment="Left" LastChildFill="True">
@@ -1401,8 +1401,9 @@
                 </ListBox>
               </DockPanel>
             </Border>
-            <ScrollViewer x:Name="PnlDeviceDetail" Grid.Column="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <ScrollViewer x:Name="PnlDeviceDetail" Grid.Column="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" SizeChanged="DetailLayout_SizeChanged">
               <StackPanel>
+                <StackPanel x:Name="PnlDetailAboveLogs" SizeChanged="DetailLayout_SizeChanged">
                 <Border Style="{StaticResource Group}" Padding="20">
                   <DockPanel>
                     <Image x:Name="ImgDetail" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Top"/>
@@ -1452,8 +1453,9 @@
                   </Border>
                   <TextBlock x:Name="TxtDetailFrom" Style="{StaticResource Sub}" Margin="4,8,0,0"/>
                 </StackPanel>
-                <StackPanel>
-                  <DockPanel Margin="4,22,0,6">
+                </StackPanel>
+                <StackPanel x:Name="SecDetailLogs">
+                  <DockPanel x:Name="SecDetailLogsHeader" Margin="4,22,0,6">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                       <TextBlock Text="Show" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                       <ComboBox x:Name="CmbDetailLogs" Width="190" VerticalContentAlignment="Center" DisplayMemberPath="Key"
@@ -1465,7 +1467,7 @@
                   <Border Style="{StaticResource Group}" Padding="10">
                     <TextBox x:Name="TxtDetailLog" Style="{StaticResource LogBox}" Height="220" BorderThickness="0" AutomationProperties.Name="Log"/>
                   </Border>
-                  <TextBlock Text="Logs copied to the results location when the run ended." Style="{StaticResource Sub}" Margin="4,8,0,0"/>
+                  <TextBlock x:Name="TxtDetailLogsFooter" Text="Logs copied to the results location when the run ended." Style="{StaticResource Sub}" Margin="4,8,0,0"/>
                 </StackPanel>
               </StackPanel>
             </ScrollViewer>
